@@ -94,5 +94,34 @@ ProjectLocator::GetToolkitRoot()
     return String();
 }
 
+//------------------------------------------------------------------------------
+/**
+    The build compiles shaders, frame scripts and materials into the
+    projectinfo DestDir of the project fips was run from, which need not be
+    root:export (nebula itself exports to toolkit:syswork/export). Only valid
+    while the resolved project is the one the binary was built for.
+*/
+String
+ProjectLocator::GetExportRoot()
+{
+    #if NEBULA_DEBUG
+    #if defined(NEBULA_EXPORT_ROOT) && defined(NEBULA_PROJECT_ROOT)
+    String builtFor = NEBULA_PROJECT_ROOT;
+    builtFor.ConvertBackslashes();
+    builtFor.TrimRight("/");
+    String projectRoot = GetProjectRoot();
+    projectRoot.ConvertBackslashes();
+    if (projectRoot == builtFor)
+    {
+        String exportRoot = NEBULA_EXPORT_ROOT;
+        exportRoot.ConvertBackslashes();
+        exportRoot.TrimRight("/");
+        return exportRoot;
+    }
+    #endif
+    #endif
+    return String();
+}
+
 } // namespace IO
 //------------------------------------------------------------------------------

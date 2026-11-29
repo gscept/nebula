@@ -1,0 +1,59 @@
+<rml>
+<head>
+    <title>Nebula RmlUi test</title>
+    <link type="text/rcss" href="rml.rcss"/>
+    <style>
+        body
+        {
+            font-family: LatoLatin;
+            font-size: 18dp;
+            color: #e8e8e8;
+            width: 520dp;
+            height: 440dp;
+            margin: auto;
+            padding: 20dp;
+            background-color: #1e2330e6;
+            border: 2dp #6a8cff;
+            border-radius: 10dp;
+        }
+        h1 { font-size: 30dp; font-weight: bold; color: #ffffff; margin-bottom: 10dp; }
+        button
+        {
+            display: inline-block;
+            padding: 8dp 18dp;
+            margin: 6dp 6dp 6dp 0;
+            background-color: #3a4a7a;
+            border-radius: 6dp;
+            transition: background-color 0.15s linear-in-out;
+        }
+        button:hover { background-color: #5a6fb0; }
+        button:active { background-color: #26325a; }
+        input.text { width: 300dp; padding: 4dp; background-color: #0d1018; border: 1dp #6a8cff; }
+        #scroller { height: 90dp; overflow-y: auto; background-color: #00000060; padding: 4dp; margin-top: 8dp; }
+        #spinner
+        {
+            display: inline-block; width: 48dp; height: 48dp; margin-left: 20dp;
+            background-color: #ffb347; border-radius: 6dp;
+            animation: 2s linear infinite spin;
+        }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        scrollbarvertical { width: 10dp; }
+        scrollbarvertical slidertrack { background-color: #ffffff20; }
+        scrollbarvertical sliderbar { background-color: #6a8cff; border-radius: 4dp; min-height: 20dp; }
+        img { width: 64dp; height: 64dp; vertical-align: middle; }
+    </style>
+</head>
+<body>
+    <h1>Hello from RmlUi</h1>
+    <p><img src="hello_world.png"/> <span id="spinner"/></p>
+    <p>
+        <button id="clicker">Click me</button>
+        <span id="count">clicked 0 times</span>
+    </p>
+    <p><input type="text" class="text" value="type here"/></p>
+    <div id="scroller">
+        Line 1<br/>Line 2<br/>Line 3<br/>Line 4<br/>Line 5<br/>Line 6<br/>Line 7<br/>Line 8<br/>Line 9<br/>Line 10
+    </div>
+    <p style="font-size: 14dp; color: #9aa; margin-top: 10dp;">Ctrl+F8 toggles the RmlUi debugger</p>
+</body>
+</rml>

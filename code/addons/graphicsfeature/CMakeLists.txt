@@ -6,6 +6,7 @@ if(N_EDITOR)
     fips_deps(neweditor editorassets)
 endif()
 add_addon_hook(tbui)
+add_addon_hook(rmlui)
 target_precompile_headers(graphicsfeature PRIVATE <application/stdneb.h>)
 fips_ide_group(features)
 fips_files(

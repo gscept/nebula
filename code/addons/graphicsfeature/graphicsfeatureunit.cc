@@ -13,6 +13,9 @@
 #if WITH_NEBULA_ADDON_TBUI
 #include "tbui/tbuicontext.h"
 #endif
+#if WITH_NEBULA_ADDON_RMLUI
+#include "rmlui/rmluicontext.h"
+#endif
 #include "characters/charactercontext.h"
 #include "dynui/im3d/im3dcontext.h"
 #include "appgame/gameapplication.h"
@@ -166,6 +169,9 @@ GraphicsFeatureUnit::OnActivate()
 #if WITH_NEBULA_ADDON_TBUI
     TBUI::TBUIContext::Create();
 #endif
+#if WITH_NEBULA_ADDON_RMLUI
+    RmlUi::RmlUiContext::Create();
+#endif
 
     CameraContext::Create();
     ModelContext::Create();
@@ -229,6 +235,9 @@ GraphicsFeatureUnit::OnActivate()
         Dynui::ImguiContext::NewFrame,
 #if WITH_NEBULA_ADDON_TBUI
         TBUI::TBUIContext::FrameUpdate,
+#endif
+#if WITH_NEBULA_ADDON_RMLUI
+        RmlUi::RmlUiContext::FrameUpdate,
 #endif
         CameraContext::UpdateCameras,
         ModelContext::UpdateTransforms,
@@ -322,6 +331,9 @@ GraphicsFeatureUnit::OnDeactivate()
     Dynui::ImguiContext::Discard();
 #if WITH_NEBULA_ADDON_TBUI
     TBUI::TBUIContext::Discard();
+#endif
+#if WITH_NEBULA_ADDON_RMLUI
+    RmlUi::RmlUiContext::Discard();
 #endif
     FeatureUnit::OnDeactivate();
     CoreGraphics::DestroyWindow(this->mainWindow);

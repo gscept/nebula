@@ -39,6 +39,8 @@ public:
     static Util::String GetProjectRoot();
     /// resolve the toolkit (nebula root) directory, empty if not found
     static Util::String GetToolkitRoot();
+    /// resolve the export directory the build wrote this project's assets to, empty if unknown
+    static Util::String GetExportRoot();
     /// walk up from startDir looking for the project info file
     static Util::String FindProjectRoot(const Util::String& startDir);
 };

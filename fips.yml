@@ -36,6 +36,8 @@ imports:
     #    git: https://github.com/gscept/fips-ultralight.git
     fips-turbobadger:
         git: https://github.com/gscept/fips-turbobadger.git
+    fips-rmlui:
+        git: https://github.com/gscept/fips-rmlui.git
     gpulang:
         git: https://github.com/gscept/GPULang.git
         group: gpulang

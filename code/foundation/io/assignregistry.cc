@@ -143,7 +143,16 @@ AssignRegistry::SetupProjectAssigns()
 
     String rootDir = Core::CoreServer::Instance()->GetRootDirectory().AsString();
     this->SetAssign(Assign("root", rootDir));
-    this->SetAssign(Assign("export", "root:export"));
+    // development builds know where the build put this project's assets
+    String exportRoot = ProjectLocator::GetExportRoot();
+    if (!exportRoot.IsEmpty())
+    {
+        this->SetAssign(Assign("export", exportRoot));
+    }
+    else
+    {
+        this->SetAssign(Assign("export", "root:export"));
+    }
     
     // setup content assigns
     this->SetAssign(Assign("msh",   "export:meshes"));

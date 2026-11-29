@@ -1,0 +1,104 @@
+//------------------------------------------------------------------------------
+//  rmlui.gpul
+//
+//  Shader for RmlUi rendering
+//
+//  (C) 2026 Individual contributors, see AUTHORS file
+//------------------------------------------------------------------------------
+
+#include "lib/std.gpuh"
+#include "lib/shared.gpuh"
+#include "lib/defaultsamplers.gpuh"
+
+struct RmlUiData
+{
+    // Projection * RmlUi element transform
+    Transform : f32x4x4;
+    // Translation applied to the geometry before the transform
+    Translation : f32x2;
+    Texture : u32;
+};
+@Visibility("VS|PS")
+inline RmlUi : *RmlUiData;
+
+group(BATCH_GROUP) sampler_state TextureSampler
+{
+    Filter = FilterMode.Linear;
+    AddressU = AddressMode.Clamp;
+    AddressV = AddressMode.Clamp;
+};
+
+// RmlUi works with premultiplied alpha
+render_state RmlState
+{
+    BlendEnabled[0] = true;
+    SourceBlend[0] = BlendFactor.One;
+    DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    DepthWriteEnabled = false;
+    DepthTestEnabled = false;
+    Cull = CullFace.None;
+    ScissorEnabled = true;
+};
+
+//------------------------------------------------------------------------------
+/**
+    One channel from sRGB to linear, the exact curve rather than a 2.2 power
+*/
+SrgbToLinear(c : f32) f32
+{
+    if c <= 0.04045f { return c / 12.92f; }
+    return pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+entry_point
+vsMain(
+    binding(0) in position : f32x2,
+    binding(1) in color : f32x4,
+    binding(2) in uv : f32x2,
+    out UV : f32x2,
+    out Color : f32x4
+) void
+{
+    const pos = f32x4(position + RmlUi.Translation, 0, 1);
+    vertexExportCoordinates(RmlUi.Transform * pos);
+
+    // RmlUi colors are sRGB with premultiplied alpha, and the UI is drawn into an sRGB target which
+    // encodes on write. Unpremultiply, take to linear, and premultiply again
+    var straight = color.rgb;
+    if color.a > 0.0f { straight = color.rgb / color.a; }
+    const linear = f32x3(SrgbToLinear(straight.r), SrgbToLinear(straight.g), SrgbToLinear(straight.b));
+    Color = f32x4(linear * color.a, color.a);
+    UV = uv;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+entry_point
+psMain(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    // Textures are kept with straight alpha in sRGB formats, so the sample is linear and gets
+    // premultiplied here
+    var texColor = sample2D(RmlUi.Texture, TextureSampler, UV);
+    texColor = f32x4(texColor.rgb * texColor.a, texColor.a);
+    pixelExportColor(Color * texColor, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+@Mask("Static")
+program Default
+{
+    VertexShader = vsMain;
+    PixelShader = psMain;
+    RenderState = RmlState;
+};
