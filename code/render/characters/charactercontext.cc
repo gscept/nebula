@@ -1213,19 +1213,19 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
                     Models::CharacterSkinNode* sparent = reinterpret_cast<Models::CharacterSkinNode*>(renderables.nodes[node]);
                     if (sparent->skinFragments.IsEmpty())
                         continue;
+                    // Without a skeleton there is no palette yet, the node keeps the identity joints the model context set
+                    if (jointPalette.IsEmpty())
+                        continue;
+
                     const Util::Array<IndexT>& usedIndices = sparent->skinFragments[0].jointPalette;
                     Util::FixedArray<Math::mat4, true> usedMatrices(usedIndices.Size());
 
-                    // update joints, which is stored in character context
-                    if (!jointPalette.IsEmpty())
+                    // copy the joints of the active matrix palette the skin fragment uses
+                    IndexT j;
+                    for (j = 0; j < usedIndices.Size(); j++)
                     {
-                        // copy active matrix palette, or set identity
-                        IndexT j;
-                        for (j = 0; j < usedIndices.Size(); j++)
-                        {
-                            const IndexT lookup = usedIndices[j];
-                            usedMatrices[j] = jointPalette[lookup];
-                        }
+                        const IndexT lookup = usedIndices[j];
+                        usedMatrices[j] = jointPalette[lookup];
                     }
 
                     // Update skinning palette
@@ -1234,7 +1234,8 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
                 }
             }
 
-        }, characterSkinNodeIndices.Size(), 64, { &animationCounter }, &ConstantUpdateCounter, &CharacterContext::totalCompletionEvent);
+            // Runs after the model constants job, which sets every skinned node to the identity joints first
+        }, characterSkinNodeIndices.Size(), 64, { &animationCounter, &Models::ModelContext::ConstantsUpdateCounter }, &ConstantUpdateCounter, &CharacterContext::totalCompletionEvent);
     }
     else // If we have no jobs, just signal completion event
         CharacterContext::totalCompletionEvent.Signal();

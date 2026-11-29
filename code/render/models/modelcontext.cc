@@ -1174,6 +1174,7 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
         [
             nodeInstanceTransformRanges = nodeInstanceTransformRanges.ConstBegin()
             , nodeInstanceStateRanges = nodeInstanceStateRanges.ConstBegin()
+            , defaultJointsOffset
         ]
     (SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset)
     {
@@ -1202,12 +1203,13 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
                 uint offset = CoreGraphics::SetConstants(block, CoreGraphics::GraphicsQueueType);
                 NodeInstances.renderable.nodeStates[j].resourceTableOffsets[NodeInstances.renderable.nodeStates[j].objectConstantsIndex] = offset;
 
-                /*
+                // The joint palette is in this frame's constant memory, so the offset has to be set every frame. Without it,
+                // a skinned model with no character, or one whose skeleton hasn't loaded, reads its joints from whatever
+                // this frame put at the old offset. The character jobs run after this job and set the animated palettes
                 if (NodeInstances.renderable.nodeStates[j].skinningConstantsIndex != InvalidIndex)
                 {
                     NodeInstances.renderable.nodeStates[j].resourceTableOffsets[NodeInstances.renderable.nodeStates[j].skinningConstantsIndex] = defaultJointsOffset;
                 }
-                */
             }
         }
     }, nodeInstanceStateRanges.Size(), 256, { &lodUpdateCounter }, &ConstantsUpdateCounter, &ModelContext::completionEvent);
