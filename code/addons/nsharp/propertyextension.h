@@ -96,6 +96,11 @@ public:
     /// the text with the named paths' references put as the given guids, as "path\tguid" pairs
     static void Remap(const char* text, const char* pairs, Util::String& out);
 
+    /// the mirror this extension keeps of a world, dropped. This is the only way the side that owns the
+    /// mirror can be told that a world was emptied and refilled, because the formats cannot know which
+    /// world an extension mirrors
+    static void ClearMirror(uint32_t worldId);
+
     // -- The editor contract --
 
     /// the property section, drawn by the managed side through the editor's ImGui surface. Only called from
@@ -146,6 +151,7 @@ private:
     static void* setRefContext;
     static void* textRefs;
     static void* remapRefs;
+    static void* clearWorldMirror;
 
     static ChangeFunc changeCallback;
     static RevertFunc revertCallback;

@@ -13,6 +13,9 @@ __ImplementClass(Base::GamePadBase, 'IGPB', Input::InputHandler);
 using namespace Input;
 using namespace Util;
 
+Util::Dictionary<Util::String, GamePadBase::Button> GamePadBase::buttonDict;
+Util::Dictionary<Util::String, GamePadBase::Axis> GamePadBase::axisDict;
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -50,6 +53,21 @@ GamePadBase::OnAttach()
     ButtonState initialButtonState;
     this->buttonStates.Fill(initialButtonState);
     this->axisValues.Fill(0.0f);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GamePadBase::OnBeginFrame()
+{
+    InputHandler::OnBeginFrame();
+
+    for (IndexT i = 0; i < this->buttonStates.Size(); i++)
+    {
+        this->buttonStates[i].down = false;
+        this->buttonStates[i].up = false;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -134,6 +152,73 @@ GamePadBase::AxisAsString(Axis axis)
             n_error("GamePadBase::AxisAsString(): invalid axis code!\n");
             return "";
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+GamePadBase::Button
+GamePadBase::ButtonFromString(const Util::String& str)
+{
+    if (buttonDict.IsEmpty())
+    {
+        SetupDicts();
+    }
+    if (!buttonDict.Contains(str))
+        return InvalidButton;
+    return buttonDict[str];
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+GamePadBase::Axis
+GamePadBase::AxisFromString(const Util::String& str)
+{
+    if (axisDict.IsEmpty())
+    {
+        SetupDicts();
+    }
+    if (!axisDict.Contains(str))
+        return InvalidAxis;
+    return axisDict[str];
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GamePadBase::SetupDicts()
+{
+    buttonDict.Add("DPadUpButton", DPadUpButton);
+    buttonDict.Add("DPadDownButton", DPadDownButton);
+    buttonDict.Add("DPadLeftButton", DPadLeftButton);
+    buttonDict.Add("DPadRightButton", DPadRightButton);
+    buttonDict.Add("StartButton", StartButton);
+    buttonDict.Add("BackButton", BackButton);
+    buttonDict.Add("LeftThumbButton", LeftThumbButton);
+    buttonDict.Add("RightThumbButton", RightThumbButton);
+    buttonDict.Add("LeftShoulderButton", LeftShoulderButton);
+    buttonDict.Add("RightShoulderButton", RightShoulderButton);
+    buttonDict.Add("AButton", AButton);
+    buttonDict.Add("BButton", BButton);
+    buttonDict.Add("XButton", XButton);
+    buttonDict.Add("YButton", YButton);
+    buttonDict.Add("HomeButton", HomeButton);
+    buttonDict.Add("PlusButton", PlusButton);
+    buttonDict.Add("MinusButton", MinusButton);
+    buttonDict.Add("OneButton", OneButton);
+    buttonDict.Add("TwoButton", TwoButton);
+    buttonDict.Add("ZButton", ZButton);
+    buttonDict.Add("CButton", CButton);
+    buttonDict.Add("SelectButton", SelectButton);
+
+    axisDict.Add("LeftTriggerAxis", LeftTriggerAxis);
+    axisDict.Add("RightTriggerAxis", RightTriggerAxis);
+    axisDict.Add("LeftThumbXAxis", LeftThumbXAxis);
+    axisDict.Add("LeftThumbYAxis", LeftThumbYAxis);
+    axisDict.Add("RightThumbXAxis", RightThumbXAxis);
+    axisDict.Add("RightThumbYAxis", RightThumbYAxis);
 }
 
 //------------------------------------------------------------------------------

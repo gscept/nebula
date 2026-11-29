@@ -4622,6 +4622,18 @@ Scene::RebuildSimWorld()
     Game::GameServer::Instance()->SetupEmptyWorld(this->simWorld);
     Game::World::Override(this->authoringWorld, this->simWorld);
 
+    // An extension that mirrors a world has to be told when that world is emptied and refilled, because
+    // the mirror is not the world. A mirror that keeps the entities of the content that was there before
+    // runs their properties against the content that is there now, and the ids are the same, because a
+    // world that is emptied starts from index 0 again. The mirror is otherwise only dropped when the
+    // world itself goes, which a rebuild is not.
+    const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+    for (IndexT e = 0; e < extensions.Size(); e++)
+    {
+        if (extensions[e].clearMirror != nullptr)
+            extensions[e].clearMirror(this->simWorld->GetWorldId());
+    }
+
     Game::Filter filter = Game::FilterBuilder().Including<Game::Entity>().Build();
     Game::Dataset data = this->simWorld->Query(filter);
 
@@ -4670,13 +4682,9 @@ Scene::RebuildSimWorld()
     }
     Game::DestroyFilter(filter);
 
-    // An extension writes its text with the scene's guids and applies it onto the mirror entity, so
-    // a
-    // reference has to answer as the mirror entity. The two maps are the same guids read against
-    // the
-    // two worlds.
-    const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
-
+    // An extension writes its text with the scene's guids and applies it onto the mirror entity, so a
+    // reference has to answer as the mirror entity. The two maps are the same guids read against the two
+    // worlds. The extensions are the ones declared above the copy.
     Util::HashTable<Util::Guid, Game::Entity> authoringMap;
     this->BuildSceneMap(authoringMap);
 

@@ -10,6 +10,7 @@
 #include "game/frameevent.h"
 #include "coreclr_delegates.h"
 #include "propertyextension.h"
+#include "memoryprofile.h"
 #if WITH_NEBULA_EDITOR
 #include "editor/scripteditor.h"
 #endif
@@ -180,6 +181,11 @@ ScriptFeatureUnit::OnActivate()
         // plugin does can write a level
         PropertyLevelExtension::Register(this->server, this->engineAssemblyId);
 
+        // The memory panel reads through these. They are resolved here rather than by the panel, because
+        // the panel is not the only thing that can be open when the runtime is, and a panel has no business
+        // resolving an entry point every frame
+        MemoryProfile::Register(this->server, this->engineAssemblyId);
+
         // The managed physics phase runs inside the physics frame event rather than at the managed frame.
         // The managed frame events happen before the frame pipeline runs, so a property that reads a body
         // from OnFrame sees the step of the previous frame. PhysX only allows a body to be read after
@@ -239,6 +245,9 @@ ScriptFeatureUnit::OnDeactivate()
     this->flushEntityCreates = nullptr;
     this->collectGarbage = nullptr;
     this->clearWorld = nullptr;
+
+    // The panel holds nothing itself, but these pointers go stale when the server closes below
+    MemoryProfile::Clear();
 
     if (this->engineAssemblyId == Scripting::AssemblyId::Invalid())
     {

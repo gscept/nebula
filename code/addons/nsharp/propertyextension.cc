@@ -24,6 +24,7 @@ typedef int(CORECLR_DELEGATE_CALLTYPE* ResolveJsonFn)(const char*, int, const ch
 typedef void(CORECLR_DELEGATE_CALLTYPE* SetRefContextFn)(const char*, int);
 typedef int(CORECLR_DELEGATE_CALLTYPE* TextRefsFn)(const char*, int, void*, int);
 typedef int(CORECLR_DELEGATE_CALLTYPE* RemapRefsFn)(const char*, int, const char*, int, void*, int);
+typedef int(CORECLR_DELEGATE_CALLTYPE* ClearWorldMirrorFn)(uint32_t);
 
 void* PropertyLevelExtension::serializeProperties = nullptr;
 void* PropertyLevelExtension::applyProperties = nullptr;
@@ -37,6 +38,7 @@ void* PropertyLevelExtension::resolveJson = nullptr;
 void* PropertyLevelExtension::setRefContext = nullptr;
 void* PropertyLevelExtension::textRefs = nullptr;
 void* PropertyLevelExtension::remapRefs = nullptr;
+void* PropertyLevelExtension::clearWorldMirror = nullptr;
 PropertyLevelExtension::ChangeFunc PropertyLevelExtension::changeCallback = nullptr;
 PropertyLevelExtension::RevertFunc PropertyLevelExtension::revertCallback = nullptr;
 PropertyLevelExtension::AuthoredFunc PropertyLevelExtension::authoredCallback = nullptr;
@@ -81,6 +83,8 @@ PropertyLevelExtension::Register(Scripting::NSharpServer* server, Scripting::Ass
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::TextRefs()");
     PropertyLevelExtension::remapRefs =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::RemapRefs()");
+    PropertyLevelExtension::clearWorldMirror =
+        server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::ClearWorldMirror()");
 
     if (PropertyLevelExtension::registered)
         return;
@@ -97,6 +101,7 @@ PropertyLevelExtension::Register(Scripting::NSharpServer* server, Scripting::Ass
     extension.refContext = &PropertyLevelExtension::SetRefContext;
     extension.refs = &PropertyLevelExtension::TextRefs;
     extension.remap = &PropertyLevelExtension::Remap;
+    extension.clearMirror = &PropertyLevelExtension::ClearMirror;
 
     Game::LevelExtensionRegistry::Register(extension);
     PropertyLevelExtension::registered = true;
@@ -485,6 +490,22 @@ PropertyLevelExtension::Remap(const char* text, const char* pairs, Util::String&
 
         PropertyLevelExtension::buffer.Resize((SizeT)written);
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+    The mirror this extension keeps of a world, dropped. The formats cannot know which world an extension
+    mirrors, so this is how a build that empties and refills a world tells this side that the mirror has to
+    go with the content it had.
+*/
+void
+PropertyLevelExtension::ClearMirror(uint32_t worldId)
+{
+    if (PropertyLevelExtension::clearWorldMirror == nullptr)
+        return;
+
+    ClearWorldMirrorFn fn = (ClearWorldMirrorFn)PropertyLevelExtension::clearWorldMirror;
+    fn(worldId);
 }
 
 //------------------------------------------------------------------------------

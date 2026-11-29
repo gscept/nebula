@@ -12,7 +12,9 @@
 #include "neweditor/base/drawsurface.h"
 #include "neweditor/extensions/propertyrecorder.h"
 #include "neweditor/model/scene.h"
+#include "nsharp/memoryprofile.h"
 #include "nsharp/propertyextension.h"
+#include "nsharp/editor/memorypanel.h"
 #include "util/delegate.h"
 #include "util/guid.h"
 #include "util/hashtable.h"
@@ -119,6 +121,8 @@ OnIsAuthored(uint64_t entityId, const char* path)
 void
 RegisterEditorContributions()
 {
+    Editor::EditorFeatureRegistry::RegisterPanel(MemoryProfilerPanel::Create());
+
     Editor::EditorFeatureRegistry::RegisterInspectorSection(
         Util::Delegate<void(Game::Entity)>::FromFunction<&DrawProperties>());
     Editor::EditorFeatureRegistry::RegisterInspectorAddEntries(

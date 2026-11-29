@@ -24,6 +24,11 @@
 #include "input/mouse.h"
 #include "input/key.h"
 #include "input/mousebutton.h"
+#include "input/actionmap.h"
+
+#include "io/ioserver.h"
+#include "io/stream.h"
+#include "io/uri.h"
 
 namespace Test
 {
@@ -145,6 +150,99 @@ NEBULA_EXPORT int
 InputTestMouseButtonCount()
 {
     return (int)Input::MouseButton::NumMouseButtons;
+}
+
+// The action mirror is the same kind of contract: the entry size and the two constants are stated on both
+// sides, and this is where the test compares them
+NEBULA_EXPORT int
+ActionTestEntrySize()
+{
+    return (int)sizeof(Scripting::Api::ActionStateEntry);
+}
+
+NEBULA_EXPORT int
+ActionTestMaxActions()
+{
+    return (int)Input::MaxActions;
+}
+
+NEBULA_EXPORT int
+ActionTestMaxPlayers()
+{
+    return (int)Input::MaxPlayers;
+}
+
+// Put an action on the map the mirror reads. The test registers it here and reads it through the mirror,
+// because that is the only way to compare the two sides
+NEBULA_EXPORT int
+ActionTestRegister(const char* name, int kind, float deadzone)
+{
+    if (!Input::ActionMap::HasInstance())
+        return -1;
+
+    return (int)Input::ActionMap::Instance()->Register(Util::String(name), (Input::ActionKind)kind, deadzone);
+}
+
+NEBULA_EXPORT void
+ActionTestAddBinding(int action, int source, int code)
+{
+    if (!Input::ActionMap::HasInstance())
+        return;
+
+    Input::ActionMap::Instance()->AddBinding((Input::ActionId)action, (Input::SourceType)source, code,
+        Input::Modifier::NoModifier, 1.0f);
+}
+
+// The keymap's two files. The test points the map at its own files, because the test app is not a project
+// app and the managed side cannot name them
+NEBULA_EXPORT void
+ActionTestSetPaths(const char* defaultPath, const char* userPath)
+{
+    if (!Input::ActionMap::HasInstance())
+        return;
+
+    Input::ActionMap::Instance()->SetDefaultPath(Util::String(defaultPath));
+    Input::ActionMap::Instance()->SetUserPath(Util::String(userPath));
+}
+
+NEBULA_EXPORT int
+ActionTestWriteFile(const char* path, const char* text)
+{
+    const Util::String fileText(text);
+
+    const IO::URI uri(path);
+    IO::EnsureDirectoriesForFile(uri);
+
+    Ptr<IO::Stream> stream = IO::CreateStream(uri);
+    if (!stream.isvalid())
+        return 0;
+
+    stream->SetAccessMode(IO::Stream::WriteAccess);
+    if (!stream->Open())
+        return 0;
+
+    stream->Write(fileText.AsCharPtr(), (IO::Stream::Size)fileText.Length());
+    stream->Close();
+    return 1;
+}
+
+NEBULA_EXPORT void
+ActionTestRemoveFile(const char* path)
+{
+    const IO::URI uri(path);
+    if (IO::FileExists(uri))
+        IO::DeleteFile(uri);
+}
+
+// The action state is built after the events have been pumped, which is what OnFrame does. A test that reads
+// the mirror has to run the frame, not only put an event in it
+NEBULA_EXPORT void
+InputTestPollFrame()
+{
+    if (!testInputServer.isvalid())
+        return;
+
+    testInputServer->OnFrame();
 }
 
 // A key code as the engine's own dictionary reads it. The managed enum is written out by hand, so this is

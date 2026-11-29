@@ -100,6 +100,11 @@ public:
     /// lets the formats move a text from one file's guids to another's. A path the text does not name is
     /// left alone, and a path given with no guid is written as nothing
     using RemapFunc = void(*)(const char* text, const char* pairs, Util::String& out);
+    /// the mirror this extension keeps of a world, dropped. An extension cannot know when a world is
+    /// emptied and refilled, and a refilled world produces the same ids its entities had before, so a
+    /// mirror that keeps them keeps things that are no longer on anything in the world. Null when the
+    /// extension has no mirror
+    using ClearMirrorFunc = void(*)(uint32_t worldId);
 
     /// the node name the extension writes under an entity
     Util::StringAtom name;
@@ -114,6 +119,7 @@ public:
     RefContextFunc refContext = nullptr;
     RefsFunc refs = nullptr;
     RemapFunc remap = nullptr;
+    ClearMirrorFunc clearMirror = nullptr;
 };
 
 //------------------------------------------------------------------------------

@@ -55,6 +55,8 @@ nebula_begin_lib(nsharp)
         nsharpserver.cc
         nsharpserver.h
         nsbindings.h
+        memoryprofile.h
+        memoryprofile.cc
         propertyextension.h
         propertyextension.cc
     )
@@ -75,6 +77,8 @@ nebula_begin_lib(nsharp)
         fips_files(
             scripteditor.h
             scripteditor.cc
+            memorypanel.h
+            memorypanel.cc
         )
 nebula_end_lib()
 

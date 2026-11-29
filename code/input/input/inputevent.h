@@ -75,6 +75,10 @@ public:
     void SetMouseButton(MouseButton::Code button);
     /// get button code
     MouseButton::Code GetMouseButton() const;
+    /// set the game pad button
+    void SetGamePadButton(IndexT button);
+    /// get the game pad button
+    IndexT GetGamePadButton() const;
     /// set the modifiers held when the event happened
     void SetMods(Modifier::Code mods);
     /// get the modifiers held when the event happened
@@ -100,6 +104,7 @@ private:
     Char character;
     IndexT deviceIndex;
     MouseButton::Code mouseButton;
+    IndexT gamepadButton;
     Modifier::Code mods;
     //CoreGraphics::WindowId window;
     Math::vec2 absMousePos;
@@ -116,6 +121,7 @@ InputEvent::InputEvent() :
     character(0),
     deviceIndex(0),
     mouseButton(MouseButton::InvalidMouseButton),
+    gamepadButton(InvalidIndex),
     mods(Modifier::NoModifier),
     absMousePos(0.0f, 0.0f),
     normMousePos(0.0f, 0.0f)
@@ -211,6 +217,24 @@ inline MouseButton::Code
 InputEvent::GetMouseButton() const
 {
     return this->mouseButton;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+InputEvent::SetGamePadButton(IndexT btn)
+{
+    this->gamepadButton = btn;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline IndexT
+InputEvent::GetGamePadButton() const
+{
+    return this->gamepadButton;
 }
 
 //------------------------------------------------------------------------------

@@ -133,6 +133,15 @@ InputHandler::OnEvent(const InputEvent& inputEvent)
 
 //------------------------------------------------------------------------------
 /**
+*/
+void
+InputHandler::Poll()
+{
+    // empty
+}
+
+//------------------------------------------------------------------------------
+/**
     OnReset is called when the app loses or gains focus (amongst other
     occasions). The input handler should reset its  state
     to prevent keys from sticking down, etc...

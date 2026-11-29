@@ -788,6 +788,35 @@ namespace NST
         [DllImport("__Internal", EntryPoint = "InputTestCaptureKeyboard")]
         public static extern void InputTestCaptureKeyboard([MarshalAs(UnmanagedType.I1)] bool capture);
 
+        // The action mirror. The entry size and the two constants are stated on both sides, and an action is
+        // put on the map through these so the read can be compared.
+        [DllImport("__Internal", EntryPoint = "ActionTestEntrySize")]
+        public static extern int ActionTestEntrySize();
+
+        [DllImport("__Internal", EntryPoint = "ActionTestMaxActions")]
+        public static extern int ActionTestMaxActions();
+
+        [DllImport("__Internal", EntryPoint = "ActionTestMaxPlayers")]
+        public static extern int ActionTestMaxPlayers();
+
+        [DllImport("__Internal", EntryPoint = "ActionTestRegister")]
+        public static extern int ActionTestRegister(string name, int kind, float deadzone);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestAddBinding")]
+        public static extern void ActionTestAddBinding(int action, int source, int code);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestSetPaths")]
+        public static extern void ActionTestSetPaths(string defaultPath, string userPath);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestWriteFile")]
+        public static extern int ActionTestWriteFile(string path, string text);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestRemoveFile")]
+        public static extern void ActionTestRemoveFile(string path);
+
+        [DllImport("__Internal", EntryPoint = "InputTestPollFrame")]
+        public static extern void InputTestPollFrame();
+
         // The layout the engine has for a component. The generator builds the managed struct from its
         // own size table, so the test compares that table against these numbers, which come from the
         // compiler. An id that was never registered has no layout to read, so the caller checks it first
@@ -1171,6 +1200,117 @@ namespace NST
             // back as the text it was given
             Verify(RemappedTextMatches(text, "RefTestProperty.other\t" + targetGuid, text));
             Verify(RemappedTextMatches(text, "", text));
+        }
+
+        /// <summary>
+        /// The same reference across two worlds, which is what play-in-editor does: the text is written from
+        /// the entity the editor is authoring and applied onto its mirror in the sim world, and the two maps
+        /// are the same guids read against the two worlds. A reference has to answer as the mirror entity
+        /// rather than as the entity the text was written from, so the map it is read against has to name the
+        /// world the entity being applied to is in.
+        /// </summary>
+        public static void TestPropertyRefsAcrossWorlds()
+        {
+            uint simWorld = Tests.CreateTestWorld();
+            World authoring = World.Get(World.DEFAULT_WORLD);
+            World sim = World.Get(simWorld);
+            Verify(sim != null);
+            Verify(!Object.ReferenceEquals(sim, authoring));
+            if (sim == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            const string sourceGuid = "33333333-3333-3333-3333-333333333333";
+            const string targetGuid = "44444444-4444-4444-4444-444444444444";
+
+            Entity source = authoring.CreateEntity();
+            Entity target = authoring.CreateEntity();
+            Verify(source != null && target != null);
+            if (source == null || target == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            RefTestProperty property = new();
+            property.target = target;
+            source.AddProperty(property);
+
+            // The scene's map read against the authoring world, which is what the capture writes against
+            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + source.Id + ";" + targetGuid + ":" + target.Id);
+
+            string text = PropertyLevelFormat.BuildJsonText(source, null);
+            Verify(text == "{\"RefTestProperty\":{\"target\":\"" + targetGuid + "\"}}");
+
+            // The same guids read against the sim world. These are the mirror entities the scene's map gives
+            Entity simSource = sim.CreateEntity();
+            Entity simTarget = sim.CreateEntity();
+            Verify(simSource != null && simTarget != null);
+            if (simSource == null || simTarget == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + simSource.Id + ";" + targetGuid + ":" + simTarget.Id);
+
+            ApplyEntityText(simSource.Id, text);
+
+            RefTestProperty applied = simSource.GetProperty<RefTestProperty>();
+            Verify(applied != null);
+            Verify(applied != null && Object.ReferenceEquals(applied.target, simTarget));
+
+            Tests.DestroyTestWorld();
+        }
+
+        /// <summary>
+        /// A world that is emptied and refilled. The ids the refilled world produces are the same ones its
+        /// entities had before, so a mirror that keeps the entities of the content that was there before
+        /// keeps properties that are no longer on anything in the world, and those properties run against
+        /// the content that is there now. This is what a play-in-editor rebuild does to the sim world, and
+        /// it is why the mirror has to be dropped with the content rather than only when the world goes.
+        /// </summary>
+        public static void TestWorldMirrorRebuild()
+        {
+            uint simWorld = Tests.CreateTestWorld();
+            World world = World.Get(simWorld);
+            Verify(world != null);
+            if (world == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            Entity entity = world.CreateEntity();
+            Verify(entity != null);
+            if (entity == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            RefTestProperty property = new();
+            entity.AddProperty(property);
+            Verify(entity.GetProperty<RefTestProperty>() != null);
+
+            UInt64 id = entity.Id;
+
+            world.ClearEntities();
+
+            // The content is gone but the world is the same object, which is the difference from Clear. A
+            // world that is destroyed takes its slot with it, and a world that is refilled keeps it
+            Verify(world.GetEntity(id) == null);
+            Verify(world.Entities.Count == 0);
+            Verify(Object.ReferenceEquals(World.Get(simWorld), world));
+
+            // The property was taken out of the manager with the entity it was attached to, so nothing runs
+            // against it for the content that comes after
+            Verify(!property.IsValid());
+            Verify(!entity.IsValid());
+
+            Tests.DestroyTestWorld();
         }
 
         /// <summary>
@@ -1936,6 +2076,8 @@ namespace NST
             else if (this.syncPhase == 24)
             {
                 Tests.TestPropertyRefs();
+                Tests.TestPropertyRefsAcrossWorlds();
+                Tests.TestWorldMirrorRebuild();
                 this.syncPhase = 25;
             }
             else if (this.syncPhase == 25)
@@ -1953,6 +2095,63 @@ namespace NST
                 Tests.Verify((int)Key.W == Tests.InputTestKeyCode("W"));
                 Tests.Verify((int)Key.F11 == Tests.InputTestKeyCode("F11"));
                 Tests.Verify((int)MouseButton.LeftButton == Tests.InputTestMouseButtonCode("LeftButton"));
+
+                // The action mirror is the same kind of contract: an entry size and two constants, stated on
+                // both sides
+                Tests.Verify(Input.MaxActions == Tests.ActionTestMaxActions());
+                Tests.Verify(Input.MaxPlayers == Tests.ActionTestMaxPlayers());
+                Tests.Verify(Input.ActionSnapshotSize ==
+                    Tests.ActionTestEntrySize() * Tests.ActionTestMaxActions() * Tests.ActionTestMaxPlayers());
+
+                int interact = Tests.ActionTestRegister("Interact", 0, 0.0f);
+                Tests.Verify(interact >= 0);
+                Tests.Verify(Input.ResolveAction("Interact") == interact);
+                Tests.Verify(Input.ResolveAction("Nothing") == -1);
+
+                // KeySource is 1 on the engine side
+                Tests.ActionTestAddBinding(interact, 1, Tests.InputTestKeyCode("E"));
+
+                // The action state is built by the frame, not by the event, so run the frame before reading the
+                // mirror
+                Tests.InputTestBeginFrame();
+                Tests.InputTestPutKey(Tests.InputTestKeyCode("E"), true);
+                Tests.InputTestPollFrame();
+                Input.Sync();
+                Tests.Verify(Input.IsActionPressed(interact, 0));
+                Tests.Verify(Input.IsActionHeld(interact, 0));
+                Tests.Verify(!Input.IsActionReleased(interact, 0));
+                Tests.Verify(Input.GetActionValue(interact, 0) == 1.0f);
+                Tests.Verify(Input.GetLastActionPlayer(interact) == 0);
+                Tests.InputTestEndFrame();
+
+                // A player the map does not have reads as nothing, rather than as a read outside the mirror
+                Tests.Verify(!Input.IsActionHeld(interact, Input.MaxPlayers));
+                Tests.Verify(Input.GetActionValue(-1, 0) == 0.0f);
+
+                // The two files. The test app is not a project app, so the map is pointed at the test's own
+                const string defaultPath = "temp:nsharp-actionmap-default.json";
+                const string userPath = "temp:nsharp-actionmap-user.json";
+                Tests.ActionTestRemoveFile(defaultPath);
+                Tests.ActionTestRemoveFile(userPath);
+                Tests.ActionTestSetPaths(defaultPath, userPath);
+
+                // Nothing is there, so a load reads nothing
+                Tests.Verify(!Input.LoadKeymap());
+
+                Tests.ActionTestWriteFile(defaultPath,
+                    "{\"actions\":{\"ReloadTest\":{\"kind\":\"digital\",\"bindings\":[{\"source\":\"key\",\"code\":\"R\"}]}}}");
+                Tests.Verify(Input.LoadKeymap());
+
+                int reloadTest = Input.ResolveAction("ReloadTest");
+                Tests.Verify(reloadTest >= 0);
+
+                // Save writes the player file as the map is now. An id you keep is still the same action after
+                // a reload, because a reload only adds at the end
+                Tests.Verify(Input.SaveKeymap());
+                Tests.Verify(Input.ResolveAction("ReloadTest") == reloadTest);
+
+                Tests.ActionTestRemoveFile(defaultPath);
+                Tests.ActionTestRemoveFile(userPath);
 
                 // A key pressed during the frame. The frame is what an edge belongs to
                 Tests.InputTestBeginFrame();

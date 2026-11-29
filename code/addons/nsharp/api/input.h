@@ -77,6 +77,55 @@ static_assert(sizeof(InputSnapshot) == 136, "managed input mirror layout");
 
 //------------------------------------------------------------------------------
 /**
+	The action state as C# reads it. This is the same layout as Input::ActionState, with the bools as single
+	bytes. Both sides state the size, and the test compares the two.
+*/
+struct ActionStateEntry
+{
+    uint8_t held;
+    uint8_t down;
+    uint8_t released;
+    uint8_t pad;
+    float value;
+};
+
+static_assert(sizeof(ActionStateEntry) == 8, "managed action mirror entry");
+
+//------------------------------------------------------------------------------
+/**
+	Copy this frame's action state into the buffers C# owns
+*/
+NEBULA_EXPORT int ActionSync(void* stateBuffer, int stateSize, void* lastPlayerBuffer, int lastPlayerSize);
+
+//------------------------------------------------------------------------------
+/**
+	The id a name refers to, or -1 when the map does not have it
+*/
+NEBULA_EXPORT int ActionResolve(const char* name);
+
+//------------------------------------------------------------------------------
+/**
+	The size of the mirror on both sides
+*/
+NEBULA_EXPORT int ActionMaxActions();
+NEBULA_EXPORT int ActionMaxPlayers();
+
+//------------------------------------------------------------------------------
+/**
+	Read the definitions and then the player's file over them. Returns 1 when a file was read. An id C# kept is
+	still the same action afterwards, because a reload only adds actions at the end
+*/
+NEBULA_EXPORT int ActionLoad();
+
+//------------------------------------------------------------------------------
+/**
+	Write every action as it is now, to the player's file. The definitions file is never written. Returns 1 when
+	the file was written
+*/
+NEBULA_EXPORT int ActionSave();
+
+//------------------------------------------------------------------------------
+/**
 	Copy the state of the default keyboard and mouse handlers into the buffer C# owns. Returns the number of
 	bytes written, or 0 when there is no input server, which is what a build with no window has. The managed
 	side clears its mirror when nothing is written, so a windowless run reads nothing rather than the state the

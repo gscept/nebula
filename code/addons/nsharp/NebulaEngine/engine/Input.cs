@@ -258,11 +258,50 @@ namespace Nebula
             private static readonly byte[] charBuffer = new byte[MaxCharInput];
             private static readonly GCHandle charHandle = GCHandle.Alloc(charBuffer, GCHandleType.Pinned);
 
+            /// <summary>
+            /// The sizes the action mirror is built on. The engine states the same numbers and the test
+            /// compares them, because the layout is the whole contract between the two sides.
+            /// </summary>
+            public const int MaxActions = 256;
+            public const int MaxPlayers = 4;
+
+            /// <summary>
+            /// One action for one player, as the engine wrote it: held, pressed, released, and the analog
+            /// value. Three bytes, one spare byte, then the float. That order makes the entry 8 bytes on both
+            /// sides.
+            /// </summary>
+            [StructLayout(LayoutKind.Sequential)]
+            private struct ActionStateEntry
+            {
+                internal byte held;
+                internal byte down;
+                internal byte released;
+                internal byte pad;
+                internal float value;
+            }
+
+            private static readonly ActionStateEntry[] actionStates = new ActionStateEntry[MaxActions * MaxPlayers];
+            private static readonly int[] lastActionPlayer = new int[MaxActions];
+            private static readonly GCHandle actionHandle = GCHandle.Alloc(actionStates, GCHandleType.Pinned);
+            private static readonly GCHandle lastPlayerHandle = GCHandle.Alloc(lastActionPlayer, GCHandleType.Pinned);
+
             [DllImport("__Internal", EntryPoint = "InputSync")]
             private static extern int SyncCall(IntPtr buffer, int bufferSize);
 
             [DllImport("__Internal", EntryPoint = "InputCharInput")]
             private static extern int CharInputCall(IntPtr outBuffer, int outLen);
+
+            [DllImport("__Internal", EntryPoint = "ActionSync")]
+            private static extern int ActionSyncCall(IntPtr stateBuffer, int stateSize, IntPtr lastPlayerBuffer, int lastPlayerSize);
+
+            [DllImport("__Internal", EntryPoint = "ActionResolve")]
+            private static extern int ActionResolveCall(string name);
+
+            [DllImport("__Internal", EntryPoint = "ActionLoad")]
+            private static extern int ActionLoadCall();
+
+            [DllImport("__Internal", EntryPoint = "ActionSave")]
+            private static extern int ActionSaveCall();
 
             /// <summary>
             /// The size of the layout on this side. The engine asserts the same number, and the test compares
@@ -280,6 +319,17 @@ namespace Nebula
                 int written = SyncCall(handle.AddrOfPinnedObject(), Marshal.SizeOf<Snapshot>());
                 if (written == 0)
                     Array.Clear(buffer, 0, buffer.Length);
+
+                int actionWritten = ActionSyncCall(
+                    actionHandle.AddrOfPinnedObject(),
+                    Marshal.SizeOf<ActionStateEntry>() * MaxActions * MaxPlayers,
+                    lastPlayerHandle.AddrOfPinnedObject(),
+                    Marshal.SizeOf<int>() * MaxActions);
+                if (actionWritten == 0)
+                {
+                    Array.Clear(actionStates, 0, actionStates.Length);
+                    Array.Clear(lastActionPlayer, 0, lastActionPlayer.Length);
+                }
             }
 
             /// <summary>
@@ -415,6 +465,106 @@ namespace Nebula
             {
                 int length = CharInputCall(charHandle.AddrOfPinnedObject(), MaxCharInput);
                 return length > 0 ? Encoding.UTF8.GetString(charBuffer, 0, length) : string.Empty;
+            }
+
+            /// <summary>
+            /// The size of the action mirror on this side. The engine states the same number and the test
+            /// compares them.
+            /// </summary>
+            public static int ActionSnapshotSize => Marshal.SizeOf<ActionStateEntry>() * MaxActions * MaxPlayers;
+
+            /// <summary>
+            /// The id a name refers to, or -1 when the map does not have it. Resolve once and keep the id: a
+            /// reload changes bindings but never the order the actions are in, so an id you keep is still the
+            /// same action. The name is marshalled, so call this at setup rather than in the frame.
+            /// </summary>
+            public static int ResolveAction(string name) => ActionResolveCall(name);
+
+            /// <summary>
+            /// Read the definitions file and then the player's file over it. Returns true when a file was read.
+            /// An id you keep is still the same action afterwards, because a reload only adds actions at the
+            /// end. A settings menu can rebind and reload without resolving again. The mirror is refreshed by
+            /// the next Sync.
+            /// </summary>
+            public static bool LoadKeymap() => ActionLoadCall() != 0;
+
+            /// <summary>
+            /// Write every action as it is now, to the player's file. The definitions file is never written.
+            /// </summary>
+            public static bool SaveKeymap() => ActionSaveCall() != 0;
+
+            /// <summary>
+            /// The entry an action and a player decide. The mirror is one block per player, each MaxActions
+            /// entries long, which is the layout the engine writes.
+            /// </summary>
+            private static int Entry(int action, int player) => player * MaxActions + action;
+
+            /// <summary>
+            /// Held at the time of the sync. An action answers for a player through the device that player is
+            /// on, so a game pad binding does not answer for a player on the keyboard.
+            /// </summary>
+            public static bool IsActionHeld(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return false;
+
+                return actionStates[Entry(action, player)].held != 0;
+            }
+
+            public static bool IsActionPressed(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return false;
+
+                return actionStates[Entry(action, player)].down != 0;
+            }
+
+            public static bool IsActionReleased(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return false;
+
+                return actionStates[Entry(action, player)].released != 0;
+            }
+
+            /// <summary>
+            /// The analog value of one action: 1.0 or -1.0 for a digital action, and the deadzoned value for a
+            /// stick, a trigger, or the mouse.
+            /// </summary>
+            public static float GetActionValue(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return 0.0f;
+
+                return actionStates[Entry(action, player)].value;
+            }
+
+            /// <summary>
+            /// Two actions as one axis: the positive value minus the negative one.
+            /// </summary>
+            public static float GetAxis(int negativeAction, int positiveAction, int player = 0)
+            {
+                return GetActionValue(positiveAction, player) - GetActionValue(negativeAction, player);
+            }
+
+            /// <summary>
+            /// Two axes as a pair.
+            /// </summary>
+            public static Vector2 GetAxis2(int negativeX, int positiveX, int negativeY, int positiveY, int player = 0)
+            {
+                return new Vector2(GetAxis(negativeX, positiveX, player), GetAxis(negativeY, positiveY, player));
+            }
+
+            /// <summary>
+            /// The player that last triggered an action, or -1 when none has. This is what a shared action
+            /// answers with when the game does not know who asked for it.
+            /// </summary>
+            public static int GetLastActionPlayer(int action)
+            {
+                if (action < 0 || action >= MaxActions)
+                    return -1;
+
+                return lastActionPlayer[action];
             }
         }
     }

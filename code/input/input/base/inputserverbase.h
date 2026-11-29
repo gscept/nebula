@@ -23,6 +23,7 @@ namespace Input
     class Keyboard;
     class GamePad;
     class InputHandler;
+    class ActionMap;
 }    
 
 //------------------------------------------------------------------------------
@@ -59,6 +60,9 @@ public:
     const Ptr<Input::Mouse>& GetDefaultMouse() const;
     /// get default gamepad handler (playerIndex is valid up to MaxNumLocalPlayers)
     Ptr<Input::GamePad> GetDefaultGamePad(IndexT playerIndex) const;
+
+    /// returns the action map
+    const Ptr<Input::ActionMap>& GetActionMap() const;
 
     /// attach an input handler
     void AttachInputHandler(Input::InputPriority::Code pri, const Ptr<Input::InputHandler>& inputHandler);
@@ -111,6 +115,7 @@ protected:
     Ptr<Input::InputHandler> keyboardCaptureHandler;
     Ptr<Input::Keyboard> defaultKeyboard;
     Ptr<Input::Mouse> defaultMouse;
+    Ptr<Input::ActionMap> actionMap;
     Util::FixedArray<Ptr<Input::GamePad> > defaultGamePad; 
     Threading::CriticalSection critSect;    
     Threading::ThreadId creatorThreadId;
@@ -170,6 +175,15 @@ InputServerBase::GetDefaultMouse() const
 {
     n_assert2(creatorThreadId == Threading::Thread::GetMyThreadId(), "GetDefaultMouse can't be called from any thread but the creator thread!");
     return this->defaultMouse;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline const Ptr<Input::ActionMap>&
+InputServerBase::GetActionMap() const
+{
+    return this->actionMap;
 }
 
 //------------------------------------------------------------------------------

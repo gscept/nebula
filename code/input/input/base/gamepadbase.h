@@ -13,6 +13,7 @@
 #include "threading/criticalsection.h"
 #include "threading/thread.h"
 #include "math/mat4.h"
+#include "util/dictionary.h"
 
 #define MAX_GAMEPADS 4
 
@@ -93,6 +94,10 @@ public:
     static Util::String ButtonAsString(Button btn);
     /// convert axis to string
     static Util::String AxisAsString(Axis a);
+    /// convert string to button code. InvalidButton when the string is not one of the buttons
+    static Button ButtonFromString(const Util::String& str);
+    /// convert string to axis code. InvalidAxis when the string is not one of the axes
+    static Axis AxisFromString(const Util::String& str);
 
     /// return true if this game pad is currently connected
     bool IsConnected() const;
@@ -131,6 +136,8 @@ public:
 protected:   
     /// called when the handler is attached to the input server
     virtual void OnAttach();
+    /// called on InputServer::BeginFrame()
+    virtual void OnBeginFrame();
     /// reset the input handler
     virtual void OnReset();
 
@@ -156,6 +163,11 @@ protected:
     Threading::CriticalSection critSect;
     Threading::ThreadId creatorThreadId;
     Math::mat4 transform;
+
+private:
+    static Util::Dictionary<Util::String, Button> buttonDict;
+    static Util::Dictionary<Util::String, Axis> axisDict;
+    static void SetupDicts();
 };
 
 //------------------------------------------------------------------------------

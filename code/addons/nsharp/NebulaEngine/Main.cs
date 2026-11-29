@@ -427,6 +427,34 @@ namespace NebulaEngine
         }
 
         /// <summary>
+        /// Called by a level extension when a world it mirrors is emptied and refilled. The world stays and
+        /// its entities do not: the ids the refilled world produces are the same ones the previous content
+        /// had, so an entity left in the mirror here is a property running against content it was not
+        /// authored on.
+        /// </summary>
+        [UnmanagedCallersOnly]
+        public static int ClearWorldMirror(uint worldId)
+        {
+            try
+            {
+                World world = World.Get(worldId);
+                if (world == null)
+                {
+                    return 0;
+                }
+
+                world.ClearEntities();
+            }
+            catch (Exception exception)
+            {
+                FaultReporter.Report("AppEntry.ClearWorldMirror", exception);
+                return 1;
+            }
+
+            return 0;
+        }
+
+        /// <summary>
         /// Called by the level format for every entity it writes. The json is written into a buffer the
         /// native side owns, and the length needed is answered when that buffer was too small.
         /// </summary>
@@ -642,6 +670,40 @@ namespace NebulaEngine
             {
                 FaultReporter.Report("AppEntry.ResolveJson", exception);
                 return 0;
+            }
+        }
+
+        /// <summary>
+        /// One read of the managed heap, written into a buffer the engine owns. Called by the editor's
+        /// memory panel while it draws.
+        /// </summary>
+        [UnmanagedCallersOnly]
+        public static void ReadMemorySample(IntPtr outBuffer)
+        {
+            try
+            {
+                MemoryProfile.Read(outBuffer);
+            }
+            catch (Exception exception)
+            {
+                FaultReporter.Report("AppEntry.ReadMemorySample", exception);
+            }
+        }
+
+        /// <summary>
+        /// Run a full collection. Called by the editor's memory panel, which is the only side that asks for
+        /// one.
+        /// </summary>
+        [UnmanagedCallersOnly]
+        public static void CollectManagedGarbage()
+        {
+            try
+            {
+                MemoryProfile.Collect();
+            }
+            catch (Exception exception)
+            {
+                FaultReporter.Report("AppEntry.CollectManagedGarbage", exception);
             }
         }
     }

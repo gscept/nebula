@@ -9,6 +9,7 @@
 
     @see Editor::EditorFeatureRegistry
     @see Scripting::PropertyLevelExtension
+    @see Scripting::MemoryProfilerPanel
 
     @copyright
     (C) 2026 Individual contributors, see AUTHORS file

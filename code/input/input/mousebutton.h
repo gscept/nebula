@@ -33,6 +33,8 @@ public:
     static Util::String ToString(Code code);
     /// convert from string
     static Code FromString(const Util::String& str);
+    /// return true when a string is one of the buttons
+    static bool IsValid(const Util::String& str);
 };
 
 } // namespace Input

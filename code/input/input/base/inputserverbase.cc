@@ -5,6 +5,7 @@
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "input/base/inputserverbase.h"
+#include "input/actionmap.h"
 #include "input/inputhandler.h"
 #include "input/keyboard.h"
 #include "input/mouse.h"
@@ -68,6 +69,10 @@ InputServerBase::Open()
     n_assert(!this->inBeginFrame);
     this->isOpen = true;
     this->hasFocus = true; // Assume we have focus when opening
+
+    // The action map sits above the handlers, so open it with the server that has them
+    this->actionMap = Input::ActionMap::Create();
+    this->actionMap->Open();
 }
 
 //------------------------------------------------------------------------------
@@ -92,6 +97,12 @@ InputServerBase::Close()
     this->defaultKeyboard = nullptr;
     this->defaultMouse = nullptr;
     this->defaultGamePad.Fill(nullptr);
+
+    if (this->actionMap.isvalid())
+    {
+        this->actionMap->Close();
+        this->actionMap = nullptr;
+    }
 
     this->isOpen = false;
 }
@@ -192,7 +203,29 @@ InputServerBase::BeginFrame()
 void
 InputServerBase::OnFrame()
 {
-    // empty
+    this->inputHandlersLockCount++;
+    for (IndexT i = 0; i < this->inputHandlers.Size(); i++)
+    {
+        this->inputHandlers[i].Value()->Poll();
+    }
+    this->inputHandlersLockCount--;
+
+    for (IndexT i = 0; i < this->defaultGamePad.Size(); i++)
+    {
+        if (!this->defaultGamePad[i].isvalid())
+            continue;
+
+        const Array<InputEvent> events = this->defaultGamePad[i]->GetStateAsInputEvents();
+        for (IndexT j = 0; j < events.Size(); j++)
+        {
+            this->PutEvent(events[j]);
+        }
+    }
+
+    if (Input::ActionMap::HasInstance())
+    {
+        Input::ActionMap::Instance()->Evaluate();
+    }
 }
 
 //------------------------------------------------------------------------------

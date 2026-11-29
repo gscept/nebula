@@ -3,10 +3,12 @@ nebula_begin_module(input)
 #get_filename_component(PARENT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../ ABSOLUTE)
 target_include_directories(input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_precompile_headers(input PRIVATE <foundation/stdneb.h>)
-fips_deps(foundation)
+fips_deps(foundation glfw3)
 
 fips_dir(input)
 fips_files(
+	actionmap.cc
+	actionmap.h
 	char.h
 	gamepad.cc
 	gamepad.h
@@ -40,6 +42,8 @@ fips_dir(input/base GROUP "input/base")
 	)
 fips_dir(input/glfw GROUP "input/glfw")
 	fips_files(
+		glfwgamepad.cc
+		glfwgamepad.h
 		glfwinputserver.cc
 		glfwinputserver.h
 	)
