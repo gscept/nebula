@@ -52,7 +52,7 @@ jobs:
           vulkan-components: SPIRV-Tools, Vulkan-Headers, Vulkan-Loader
           vulkan-use-cache: true
 
-      - name: install pythong dependencies
+      - name: install python dependencies
         run: python -m pip install fonttools
       
       - name: Clone dependencies
