@@ -518,12 +518,12 @@ RegisterEditorContributions()
         IO::AssignRegistry::Instance()->SetAssign(IO::Assign("work", "proj:work"));
     }
 
-    Editor::Gizmo::Interface interface;
-    interface.line = Editor::Gizmo::LineDelegate::FromFunction<&DrawLine>();
-    interface.box = Editor::Gizmo::BoxDelegate::FromFunction<&DrawBox>();
-    interface.point = Editor::Gizmo::PointDelegate::FromFunction<&DrawPoint>();
-    interface.bounds = Editor::Gizmo::BoundsDelegate::FromFunction<&ModelBounds>();
-    Editor::Gizmo::Fill(interface);
+    Editor::Gizmo::Interface gizmoInterface;
+    gizmoInterface.line = Editor::Gizmo::LineDelegate::FromFunction<&DrawLine>();
+    gizmoInterface.box = Editor::Gizmo::BoxDelegate::FromFunction<&DrawBox>();
+    gizmoInterface.point = Editor::Gizmo::PointDelegate::FromFunction<&DrawPoint>();
+    gizmoInterface.bounds = Editor::Gizmo::BoundsDelegate::FromFunction<&ModelBounds>();
+    Editor::Gizmo::Fill(gizmoInterface);
 
     Dynui::ImguiContext::SetKeyCallback(
         Util::Delegate<bool(Input::Key::Code, bool, Input::Modifier::Code)>::FromFunction<&ForwardKey>());
