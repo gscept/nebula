@@ -537,9 +537,9 @@ private:
     /// overridden
     void WriteComponentValue(Game::Entity entity, Game::ComponentId component, const void* value);
     /// the index of a field by its reflected name, or InvalidIndex
-    static IndexT FindFieldIndex(Game::ComponentInterface* interface, const Util::String& field);
+    static IndexT FindFieldIndex(Game::ComponentInterface* componentInterface, const Util::String& field);
     /// how many bytes a field spans in the component, including the padding to the next field
-    static SizeT FieldSpan(Game::ComponentInterface* interface, Game::ComponentId component, IndexT field);
+    static SizeT FieldSpan(Game::ComponentInterface* componentInterface, Game::ComponentId component, IndexT field);
     /// fill an entity from a document record: the chain merged under the record's own overrides,
     /// the components
     /// added, and the entity references fixed. The hops may be empty

@@ -50,9 +50,9 @@ static const float PlaneEpsilon = 1e-6f;
 /**
 */
 void
-Fill(const Interface& interface)
+Fill(const Interface& gizmoInterface)
 {
-    filled = interface;
+    filled = gizmoInterface;
 }
 
 //------------------------------------------------------------------------------

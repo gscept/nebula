@@ -85,7 +85,7 @@ struct Interface
 };
 
 /// Fill the struct with what a renderer can do. A shape that is not filled is not drawn.
-void Fill(const Interface& interface);
+void Fill(const Interface& gizmoInterface);
 /// Take the struct back.
 void Clear();
 

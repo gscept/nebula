@@ -2324,9 +2324,9 @@ EditorCore::HandlePrefab(const Util::Array<Util::String>& args)
             return;
         }
 
-        Game::ComponentInterface* interface =
+        Game::ComponentInterface* componentInterface =
             static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-        if (interface == nullptr)
+        if (componentInterface == nullptr)
         {
             this->Log(LogMessageType::N_WARNING, Util::String("No component interface for ") + args[2]);
             return;
@@ -2342,7 +2342,7 @@ EditorCore::HandlePrefab(const Util::Array<Util::String>& args)
                 source += " / " + sources[field].record;
 
             Util::String line;
-            line.Format("%s.%s = %s", interface->GetName(), interface->GetFieldNames()[field],
+            line.Format("%s.%s = %s", componentInterface->GetName(), componentInterface->GetFieldNames()[field],
                 source.IsEmpty() ? "this scene" : source.AsCharPtr());
             this->Log(LogMessageType::N_SYSTEM, line);
         }
@@ -2376,14 +2376,14 @@ EditorCore::HandlePrefab(const Util::Array<Util::String>& args)
             // there is nothing to say. This is the same rule the inspector's rows use
             bool saysSomething = state.componentAdded || state.componentRemoved;
 
-            Game::ComponentInterface* interface = nullptr;
+            Game::ComponentInterface* componentInterface = nullptr;
             if (state.component != Game::ComponentId::Invalid())
             {
-                interface = static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(state.component));
-                if (interface == nullptr)
+                componentInterface = static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(state.component));
+                if (componentInterface == nullptr)
                     continue;
 
-                for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+                for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
                 {
                     if (state.overriddenFields.IsSet((uint64_t)field))
                         saysSomething = true;
@@ -2400,23 +2400,23 @@ EditorCore::HandlePrefab(const Util::Array<Util::String>& args)
             Util::String line;
             if (state.component != Game::ComponentId::Invalid())
             {
-                Game::ComponentInterface* interface =
+                Game::ComponentInterface* componentInterface =
                     static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(state.component));
-                if (interface == nullptr)
+                if (componentInterface == nullptr)
                     continue;
 
-                line.Format("%s:", interface->GetName());
+                line.Format("%s:", componentInterface->GetName());
                 if (state.componentAdded)
                     line += " added";
                 if (state.componentRemoved)
                     line += " removed";
 
-                for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+                for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
                 {
                     if (!state.overriddenFields.IsSet((uint64_t)field))
                         continue;
                     line += " ";
-                    line += interface->GetFieldNames()[field];
+                    line += componentInterface->GetFieldNames()[field];
                 }
             }
             else
@@ -2703,14 +2703,14 @@ EditorCore::HandleSetComponent(const Util::Array<Util::String>& args)
         return;
     }
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
     const SizeT typeSize = MemDb::AttributeRegistry::TypeSize(component);
 
     IndexT field = InvalidIndex;
-    for (IndexT i = 0; i < (IndexT)interface->GetNumFields(); i++)
+    for (IndexT i = 0; i < (IndexT)componentInterface->GetNumFields(); i++)
     {
-        if (args[2] == interface->GetFieldNames()[i])
+        if (args[2] == componentInterface->GetFieldNames()[i])
         {
             field = i;
             break;
@@ -2742,9 +2742,9 @@ EditorCore::HandleSetComponent(const Util::Array<Util::String>& args)
         return;
     }
 
-    byte* at = (byte*)value.GetPtr() + interface->GetFieldByteOffsets()[field];
+    byte* at = (byte*)value.GetPtr() + componentInterface->GetFieldByteOffsets()[field];
 
-    if (Util::StringAtom(interface->GetFieldTypenames()[field]) == "Game::Entity"_atm)
+    if (Util::StringAtom(componentInterface->GetFieldTypenames()[field]) == "Game::Entity"_atm)
     {
         const Game::Entity target = this->EntityNamed(args[3]);
         if (target == Game::Entity::Invalid())
@@ -2754,7 +2754,7 @@ EditorCore::HandleSetComponent(const Util::Array<Util::String>& args)
         }
         Memory::Copy(&target, at, sizeof(Game::Entity));
     }
-    else if (!ParseFieldValue(interface->GetFieldTypenames()[field], args[3], at))
+    else if (!ParseFieldValue(componentInterface->GetFieldTypenames()[field], args[3], at))
     {
         this->Log(LogMessageType::N_WARNING,
             Util::String("'") + args[3] + "' is not a value " + args[2] + " can hold");
@@ -2864,21 +2864,21 @@ EditorCore::HandleGetComponent(const Util::Array<Util::String>& args)
         return;
     }
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
     const byte* value = (const byte*)scene->GetComponentData(entity, component);
 
-    for (IndexT i = 0; i < (IndexT)interface->GetNumFields(); i++)
+    for (IndexT i = 0; i < (IndexT)componentInterface->GetNumFields(); i++)
     {
-        if (args.Size() > 2 && args[2] != interface->GetFieldNames()[i])
+        if (args.Size() > 2 && args[2] != componentInterface->GetFieldNames()[i])
             continue;
 
-        const void* at = value + interface->GetFieldByteOffsets()[i];
+        const void* at = value + componentInterface->GetFieldByteOffsets()[i];
         Util::String text;
 
         // An entity reference is worth more as the name it points at than as an index, which
         // is what makes a prefab's hierarchy readable from a command script
-        if (Util::StringAtom(interface->GetFieldTypenames()[i]) == "Game::Entity"_atm)
+        if (Util::StringAtom(componentInterface->GetFieldTypenames()[i]) == "Game::Entity"_atm)
         {
             const Game::Entity target = *(const Game::Entity*)at;
             if (target == Game::Entity::Invalid())
@@ -2889,10 +2889,10 @@ EditorCore::HandleGetComponent(const Util::Array<Util::String>& args)
                 text.Format("%d", (int)target.index);
         }
         else
-            text = FieldValueText(interface->GetFieldTypenames()[i], at);
+            text = FieldValueText(componentInterface->GetFieldTypenames()[i], at);
 
         Util::String line;
-        line.Format("%s.%s = %s", args[1].AsCharPtr(), interface->GetFieldNames()[i], text.AsCharPtr());
+        line.Format("%s.%s = %s", args[1].AsCharPtr(), componentInterface->GetFieldNames()[i], text.AsCharPtr());
         this->Log(LogMessageType::N_SYSTEM, line);
     }
 }

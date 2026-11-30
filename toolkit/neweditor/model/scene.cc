@@ -550,9 +550,9 @@ Scene::MarkPrefabOverrides(Game::Entity entity, Game::ComponentId component, con
     if (!this->authoringWorld->HasComponent(entity, component))
         return;
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-    const IndexT numFields = (IndexT)interface->GetNumFields();
+    const IndexT numFields = (IndexT)componentInterface->GetNumFields();
 
     // A component the chain does not have is one the instance added, and every field of it is the
     // instance's own.
@@ -601,9 +601,9 @@ Scene::MarkPrefabOverrides(Game::Entity entity, Game::ComponentId component, con
 
     for (IndexT field = 0; field < numFields; field++)
     {
-        const SizeT offset = (SizeT)interface->GetFieldByteOffsets()[field];
+        const SizeT offset = (SizeT)componentInterface->GetFieldByteOffsets()[field];
         const SizeT size = (field + 1 < numFields)
-            ? (SizeT)interface->GetFieldByteOffsets()[field + 1] - offset
+            ? (SizeT)componentInterface->GetFieldByteOffsets()[field + 1] - offset
             : typeSize - offset;
 
         if (BytesDiffer(baseValue + offset, value + offset, size))
@@ -1162,11 +1162,11 @@ Scene::WriteComponentValue(Game::Entity entity, Game::ComponentId component, con
 /**
 */
 IndexT
-Scene::FindFieldIndex(Game::ComponentInterface* interface, const Util::String& field)
+Scene::FindFieldIndex(Game::ComponentInterface* componentInterface, const Util::String& field)
 {
-    for (IndexT i = 0; i < (IndexT)interface->GetNumFields(); i++)
+    for (IndexT i = 0; i < (IndexT)componentInterface->GetNumFields(); i++)
     {
-        if (field == interface->GetFieldNames()[i])
+        if (field == componentInterface->GetFieldNames()[i])
             return i;
     }
     return InvalidIndex;
@@ -1177,11 +1177,11 @@ Scene::FindFieldIndex(Game::ComponentInterface* interface, const Util::String& f
     The bytes a field spans, up to the next field or the end of the component.
 */
 SizeT
-Scene::FieldSpan(Game::ComponentInterface* interface, Game::ComponentId component, IndexT field)
+Scene::FieldSpan(Game::ComponentInterface* componentInterface, Game::ComponentId component, IndexT field)
 {
-    const SizeT offset = (SizeT)interface->GetFieldByteOffsets()[field];
-    if (field + 1 < (IndexT)interface->GetNumFields())
-        return (SizeT)interface->GetFieldByteOffsets()[field + 1] - offset;
+    const SizeT offset = (SizeT)componentInterface->GetFieldByteOffsets()[field];
+    if (field + 1 < (IndexT)componentInterface->GetNumFields())
+        return (SizeT)componentInterface->GetFieldByteOffsets()[field + 1] - offset;
     return MemDb::AttributeRegistry::TypeSize(component) - offset;
 }
 
@@ -1219,17 +1219,17 @@ Scene::MergeRecordComponent(const DocumentComponent& component, bool& present, U
     if (typeSize == 0 || !component.value.IsValid())
         return;
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(componentId));
     byte* dst = (byte*)value.GetPtr();
     const byte* src = (const byte*)component.value.GetPtr();
 
-    for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+    for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
     {
         if (!component.presentFields.IsSet((uint64_t)field))
             continue;
-        Memory::Copy(src + interface->GetFieldByteOffsets()[field], dst + interface->GetFieldByteOffsets()[field],
-            FieldSpan(interface, componentId, field));
+        Memory::Copy(src + componentInterface->GetFieldByteOffsets()[field], dst + componentInterface->GetFieldByteOffsets()[field],
+            FieldSpan(componentInterface, componentId, field));
     }
 }
 
@@ -1684,9 +1684,9 @@ Scene::PatchRecordEntityRefs(IndexT docEntity, Game::Entity entity, const Ptr<Sc
         if (!this->authoringWorld->HasComponent(entity, ref.component))
             continue;
 
-        Game::ComponentInterface* interface =
+        Game::ComponentInterface* componentInterface =
             static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(ref.component));
-        const IndexT field = FindFieldIndex(interface, ref.field);
+        const IndexT field = FindFieldIndex(componentInterface, ref.field);
         if (field == InvalidIndex)
         {
             n_warning("Entity reference on '%s' names field '%s' which the component does not have\n",
@@ -1705,7 +1705,7 @@ Scene::PatchRecordEntityRefs(IndexT docEntity, Game::Entity entity, const Ptr<Sc
         }
 
         byte* data = (byte*)this->GetComponentData(entity, ref.component);
-        Memory::Copy(&target, data + interface->GetFieldByteOffsets()[field], sizeof(Game::Entity));
+        Memory::Copy(&target, data + componentInterface->GetFieldByteOffsets()[field], sizeof(Game::Entity));
     }
 }
 
@@ -1746,12 +1746,12 @@ Scene::PatchRecordValueRefs(const ChainHop& hop, const DocumentEntity& record,
         if (componentIndex == InvalidIndex)
             continue;
 
-        Game::ComponentInterface* interface =
+        Game::ComponentInterface* componentInterface =
             static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(ref.component));
-        if (interface == nullptr)
+        if (componentInterface == nullptr)
             continue;
 
-        const IndexT field = FindFieldIndex(interface, ref.field);
+        const IndexT field = FindFieldIndex(componentInterface, ref.field);
         if (field == InvalidIndex || !record.components[componentIndex].presentFields.IsSet((uint64_t)field))
             continue;
 
@@ -1760,7 +1760,7 @@ Scene::PatchRecordValueRefs(const ChainHop& hop, const DocumentEntity& record,
         if (mapIndex != InvalidIndex)
             target = hop.fileMap.ValueAtIndex(ref.target, mapIndex);
 
-        byte* dst = (byte*)values[value].GetPtr() + interface->GetFieldByteOffsets()[field];
+        byte* dst = (byte*)values[value].GetPtr() + componentInterface->GetFieldByteOffsets()[field];
         Memory::Copy(&target, dst, sizeof(Game::Entity));
     }
 }
@@ -2085,12 +2085,12 @@ Scene::PrepareDocumentForWrite(const Ptr<SceneDocument>& doc, Util::Array<Util::
         if (!component.value.IsValid())
             continue;
 
-        Game::ComponentInterface* interface =
+        Game::ComponentInterface* componentInterface =
             static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(ref.component));
-        if (interface == nullptr)
+        if (componentInterface == nullptr)
             continue;
 
-        const IndexT field = FindFieldIndex(interface, ref.field);
+        const IndexT field = FindFieldIndex(componentInterface, ref.field);
         if (field == InvalidIndex || !component.presentFields.IsSet((uint64_t)field))
             continue;
 
@@ -2099,7 +2099,7 @@ Scene::PrepareDocumentForWrite(const Ptr<SceneDocument>& doc, Util::Array<Util::
         if (targetIndex != InvalidIndex)
             placeholder = Game::Entity(this->authoringWorld->GetWorldId(), 0, (uint64_t)targetIndex);
 
-        byte* dst = (byte*)component.value.GetPtr() + interface->GetFieldByteOffsets()[field];
+        byte* dst = (byte*)component.value.GetPtr() + componentInterface->GetFieldByteOffsets()[field];
         Memory::Copy(&placeholder, dst, sizeof(Game::Entity));
     }
 }
@@ -2142,9 +2142,9 @@ Scene::ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, con
             continue;
         }
 
-        Game::ComponentInterface* interface =
+        Game::ComponentInterface* componentInterface =
             static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-        if (interface == nullptr)
+        if (componentInterface == nullptr)
             continue;
 
         const SizeT typeSize = MemDb::AttributeRegistry::TypeSize(component);
@@ -2163,16 +2163,16 @@ Scene::ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, con
         }
 
         Util::BitField<MAX_COMPONENT_FIELDS> present;
-        const IndexT numFields = (IndexT)interface->GetNumFields();
+        const IndexT numFields = (IndexT)componentInterface->GetNumFields();
 
         for (IndexT field = 0; field < numFields; field++)
         {
             if (!state.componentAdded && !state.overriddenFields.IsSet((uint64_t)field))
                 continue;
 
-            const SizeT offset = (SizeT)interface->GetFieldByteOffsets()[field];
+            const SizeT offset = (SizeT)componentInterface->GetFieldByteOffsets()[field];
 
-            if (Util::StringAtom(interface->GetFieldTypenames()[field]) == "Game::Entity"_atm)
+            if (Util::StringAtom(componentInterface->GetFieldTypenames()[field]) == "Game::Entity"_atm)
             {
                 Game::Entity target = Game::Entity::Invalid();
                 if (current != nullptr)
@@ -2204,7 +2204,7 @@ Scene::ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, con
             else if (current != nullptr)
             {
                 Memory::Copy(current + offset, (byte*)value.GetPtr() + offset,
-                    this->FieldSpan(interface, component, field));
+                    this->FieldSpan(componentInterface, component, field));
             }
 
             present.SetBit((uint64_t)field);
@@ -2508,9 +2508,9 @@ Scene::ApplyInstanceToPrefab(Game::Entity entity)
             if (typeSize == 0 || !this->GetPrefabBaseValue(instanceEntity, component, base) || !base.IsValid())
                 continue;
 
-            Game::ComponentInterface* interface =
+            Game::ComponentInterface* componentInterface =
                 static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-            if (interface == nullptr)
+            if (componentInterface == nullptr)
                 continue;
 
             const byte* current = (const byte*)this->GetComponentData(instanceEntity, component);
@@ -2518,15 +2518,15 @@ Scene::ApplyInstanceToPrefab(Game::Entity entity)
             byte* dst = (byte*)merged.GetPtr();
 
             bool changed = false;
-            for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+            for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
             {
                 if (!state.overriddenFields.IsSet((uint64_t)field))
                     continue;
-                if (Util::StringAtom(interface->GetFieldTypenames()[field]) == "Game::Entity"_atm)
+                if (Util::StringAtom(componentInterface->GetFieldTypenames()[field]) == "Game::Entity"_atm)
                     continue;
 
-                const SizeT offset = (SizeT)interface->GetFieldByteOffsets()[field];
-                const SizeT size = this->FieldSpan(interface, component, field);
+                const SizeT offset = (SizeT)componentInterface->GetFieldByteOffsets()[field];
+                const SizeT size = this->FieldSpan(componentInterface, component, field);
                 if (BytesDiffer(current + offset, (const byte*)base.GetPtr() + offset, size))
                 {
                     Memory::Copy((const byte*)base.GetPtr() + offset, dst + offset, size);
@@ -2676,9 +2676,9 @@ Scene::AddRecordToDocument(Editable& editable, IndexT instanceIndex, const Ptr<S
         if (component == ownerId)
             continue;
 
-        Game::ComponentInterface* interface =
+        Game::ComponentInterface* componentInterface =
             static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-        if (interface == nullptr)
+        if (componentInterface == nullptr)
             continue;
 
         DocumentComponent recordComponent;
@@ -2690,15 +2690,15 @@ Scene::AddRecordToDocument(Editable& editable, IndexT instanceIndex, const Ptr<S
             recordComponent.value = Util::Blob(this->GetComponentData(editable.entity, component), typeSize);
 
             const byte* current = (const byte*)recordComponent.value.GetPtr();
-            const IndexT numFields = (IndexT)interface->GetNumFields();
+            const IndexT numFields = (IndexT)componentInterface->GetNumFields();
             for (IndexT field = 0; field < numFields; field++)
             {
                 recordComponent.presentFields.SetBit((uint64_t)field);
 
-                if (Util::StringAtom(interface->GetFieldTypenames()[field]) != "Game::Entity"_atm)
+                if (Util::StringAtom(componentInterface->GetFieldTypenames()[field]) != "Game::Entity"_atm)
                     continue;
 
-                const Game::Entity target = *(const Game::Entity*)(current + interface->GetFieldByteOffsets()[field]);
+                const Game::Entity target = *(const Game::Entity*)(current + componentInterface->GetFieldByteOffsets()[field]);
                 if (target == Game::Entity::Invalid())
                     continue;
 
@@ -2720,7 +2720,7 @@ Scene::AddRecordToDocument(Editable& editable, IndexT instanceIndex, const Ptr<S
                 DocumentEntityRef ref;
                 ref.entity = docIndex;
                 ref.component = component;
-                ref.field = interface->GetFieldNames()[field];
+                ref.field = componentInterface->GetFieldNames()[field];
                 ref.target = targetRecord;
                 doc->entityRefs.Append(ref);
             }
@@ -3364,12 +3364,12 @@ Scene::PasteDocument(const Ptr<SceneDocument>& doc, const Util::Guid& collection
             if (ref.extension.IsValid())
                 continue;
 
-            Game::ComponentInterface* interface =
+            Game::ComponentInterface* componentInterface =
                 static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(ref.component));
-            if (interface == nullptr)
+            if (componentInterface == nullptr)
                 continue;
 
-            const IndexT field = FindFieldIndex(interface, ref.field);
+            const IndexT field = FindFieldIndex(componentInterface, ref.field);
             if (field == InvalidIndex)
                 continue;
 
@@ -3384,7 +3384,7 @@ Scene::PasteDocument(const Ptr<SceneDocument>& doc, const Util::Guid& collection
             if (data == nullptr)
                 continue;
 
-            Memory::Copy(&target, data + interface->GetFieldByteOffsets()[field], sizeof(Game::Entity));
+            Memory::Copy(&target, data + componentInterface->GetFieldByteOffsets()[field], sizeof(Game::Entity));
         }
 
         // The values were written to the authoring world, so the mirror has to be written again
@@ -4023,7 +4023,7 @@ Scene::UpdatePrefabInstances(const Util::String& path)
             if (typeSize == 0 || !values[c].IsValid())
                 continue;
 
-            Game::ComponentInterface* interface =
+            Game::ComponentInterface* componentInterface =
                 static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
             const byte* base = (const byte*)values[c].GetPtr();
 
@@ -4036,13 +4036,13 @@ Scene::UpdatePrefabInstances(const Util::String& path)
             byte* dst = (byte*)merged.GetPtr();
 
             bool changed = false;
-            for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+            for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
             {
                 if (overrideState.overriddenFields.IsSet((uint64_t)field))
                     continue;
 
-                const SizeT offset = (SizeT)interface->GetFieldByteOffsets()[field];
-                const SizeT size = this->FieldSpan(interface, component, field);
+                const SizeT offset = (SizeT)componentInterface->GetFieldByteOffsets()[field];
+                const SizeT size = this->FieldSpan(componentInterface, component, field);
                 if (BytesDiffer(current + offset, base + offset, size))
                 {
                     Memory::Copy(base + offset, dst + offset, size);
@@ -4210,9 +4210,9 @@ Scene::GetFieldSources(Game::Entity entity, Game::ComponentId component, Util::A
     if (entity.index >= this->editables.Size())
         return;
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-    if (interface == nullptr)
+    if (componentInterface == nullptr)
         return;
 
     const Editable& editable = this->editables[entity.index];
@@ -4245,7 +4245,7 @@ Scene::GetFieldSources(Game::Entity entity, Game::ComponentId component, Util::A
             break;
     }
 
-    out.Resize(interface->GetNumFields());
+    out.Resize(componentInterface->GetNumFields());
     for (IndexT field = 0; field < out.Size(); field++)
     {
         if (state.component == component && state.overriddenFields.IsSet((uint64_t)field))

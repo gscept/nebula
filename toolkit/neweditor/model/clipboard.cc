@@ -237,27 +237,27 @@ Clipboard::BuildDocument(Scene* scene, const Util::Array<Game::Entity>& entities
             // the way the parse records them, because the paste resolves the reference against the
             // entities
             // it makes and not against the entities the copy came from
-            Game::ComponentInterface* interface =
+            Game::ComponentInterface* componentInterface =
                 static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-            if (interface == nullptr)
+            if (componentInterface == nullptr)
             {
                 docEntity.components.Append(docComponent);
                 continue;
             }
 
-            const IndexT numFields = (IndexT)interface->GetNumFields();
+            const IndexT numFields = (IndexT)componentInterface->GetNumFields();
             for (IndexT field = 0; field < numFields; field++)
             {
-                const Util::StringAtom type(interface->GetFieldTypenames()[field]);
+                const Util::StringAtom type(componentInterface->GetFieldTypenames()[field]);
                 if (type != EntityType)
                     continue;
 
-                const Game::Entity target = *(const Game::Entity*)((const byte*)value + interface->GetFieldByteOffsets()[field]);
+                const Game::Entity target = *(const Game::Entity*)((const byte*)value + componentInterface->GetFieldByteOffsets()[field]);
 
                 DocumentEntityRef ref;
                 ref.entity = docIndex;
                 ref.component = component;
-                ref.field = Util::String(interface->GetFieldNames()[field]);
+                ref.field = Util::String(componentInterface->GetFieldNames()[field]);
                 ref.target = (target != Game::Entity::Invalid() && target.index < num) ?
                     guidByEntityIndex[target.index] : Util::Guid();
                 doc->entityRefs.Append(ref);

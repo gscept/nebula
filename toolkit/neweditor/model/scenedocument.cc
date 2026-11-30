@@ -227,8 +227,8 @@ ParseLevel(IO::JsonReader* reader)
                     {
                         const Util::String componentName = reader->GetChildNodeName(componentIndex);
                         const Game::ComponentId componentId = Game::GetComponentId(componentName);
-                        Game::ComponentInterface* interface = GetComponentInterface(componentId);
-                        if (interface == nullptr)
+                        Game::ComponentInterface* componentInterface = GetComponentInterface(componentId);
+                        if (componentInterface == nullptr)
                         {
                             WarnUnknownComponent(entity.name, componentName);
                             continue;
@@ -252,9 +252,9 @@ ParseLevel(IO::JsonReader* reader)
                             component.removedFromPrefab = reader->GetOptBool("removedFromPrefab", false);
                             if (!component.removedFromPrefab)
                             {
-                                for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+                                for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
                                 {
-                                    if (reader->HasAttr(interface->GetFieldNames()[field]))
+                                    if (reader->HasAttr(componentInterface->GetFieldNames()[field]))
                                         component.presentFields.SetBit((uint64_t)field);
                                 }
                             }
@@ -531,11 +531,11 @@ WriteLevel(const SceneDocument* doc, IO::JsonWriter* writer, const Util::Array<U
                 for (IndexT c = 0; c < entity.components.Size(); c++)
                 {
                     const DocumentComponent& component = entity.components[c];
-                    Game::ComponentInterface* interface = GetComponentInterface(component.component);
-                    if (interface == nullptr)
+                    Game::ComponentInterface* componentInterface = GetComponentInterface(component.component);
+                    if (componentInterface == nullptr)
                         continue;
 
-                    writer->BeginObject(interface->name.Value());
+                    writer->BeginObject(componentInterface->name.Value());
 
                     if (component.removedFromPrefab)
                     {
@@ -550,15 +550,15 @@ WriteLevel(const SceneDocument* doc, IO::JsonWriter* writer, const Util::Array<U
                         if (typeSize > 0 && component.value.IsValid())
                         {
                             const byte* base = (const byte*)component.value.GetPtr();
-                            const IndexT numFields = (IndexT)interface->GetNumFields();
+                            const IndexT numFields = (IndexT)componentInterface->GetNumFields();
                             for (IndexT field = 0; field < numFields; field++)
                             {
                                 if (!component.presentFields.IsSet((uint64_t)field))
                                     continue;
 
-                                WriteField(writer, interface->GetFieldTypenames()[field],
-                                    base + interface->GetFieldByteOffsets()[field],
-                                    Util::String(interface->GetFieldNames()[field]));
+                                WriteField(writer, componentInterface->GetFieldTypenames()[field],
+                                    base + componentInterface->GetFieldByteOffsets()[field],
+                                    Util::String(componentInterface->GetFieldNames()[field]));
                             }
                         }
                     }

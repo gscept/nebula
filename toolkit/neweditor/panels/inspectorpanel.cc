@@ -487,9 +487,9 @@ InspectorPanel::DrawPrefab(Game::Entity entity)
             if (!override.componentRemoved)
                 continue;
 
-            Game::ComponentInterface* interface =
+            Game::ComponentInterface* componentInterface =
                 static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(override.component));
-            const char* name = interface != nullptr ? interface->GetName() : "component";
+            const char* name = componentInterface != nullptr ? componentInterface->GetName() : "component";
 
             this->DrawRow("Removed", name);
 
@@ -595,9 +595,9 @@ InspectorPanel::DrawPrefabMarker(Game::Entity entity, Game::ComponentId componen
         (state.overriddenFields.IsNull() && !state.componentAdded && !state.componentRemoved))
         return;
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-    if (interface == nullptr)
+    if (componentInterface == nullptr)
         return;
 
     ImGui::SameLine();
@@ -612,14 +612,14 @@ InspectorPanel::DrawPrefabMarker(Game::Entity entity, Game::ComponentId componen
     // it came from. The tooltip is where the panel says which parts the level wrote itself
     {
         Util::String tip;
-        for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+        for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
         {
             if (!state.overriddenFields.IsSet((uint64_t)field))
                 continue;
 
             if (!tip.IsEmpty())
                 tip += ", ";
-            tip += interface->GetFieldNames()[field];
+            tip += componentInterface->GetFieldNames()[field];
         }
         if (state.componentAdded)
         {
@@ -640,13 +640,13 @@ InspectorPanel::DrawPrefabMarker(Game::Entity entity, Game::ComponentId componen
             this->QueueAction(Util::Delegate<void()>::FromMethod<InspectorPanel, &InspectorPanel::ApplyRevertComponent>(this));
         }
 
-        for (IndexT field = 0; field < (IndexT)interface->GetNumFields(); field++)
+        for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
         {
             if (!state.overriddenFields.IsSet((uint64_t)field))
                 continue;
 
             Util::String item;
-            item.Format("Reset %s to Prefab", interface->GetFieldNames()[field]);
+            item.Format("Reset %s to Prefab", componentInterface->GetFieldNames()[field]);
             if (ImGui::MenuItem(item.AsCharPtr()))
             {
                 this->pendingFieldEntity = entity;
@@ -675,9 +675,9 @@ InspectorPanel::DrawChainSource(Game::Entity entity, Game::ComponentId component
     Scene* scene = this->core->GetScene();
     const PrefabInstance& instance = scene->GetPrefabInstance(entity);
 
-    Game::ComponentInterface* interface =
+    Game::ComponentInterface* componentInterface =
         static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
-    if (interface == nullptr)
+    if (componentInterface == nullptr)
         return;
 
     Util::Array<ChainRecord> sources;
@@ -695,7 +695,7 @@ InspectorPanel::DrawChainSource(Game::Entity entity, Game::ComponentId component
         above = true;
         if (!tip.IsEmpty())
             tip += "\n";
-        tip += interface->GetFieldNames()[field];
+        tip += componentInterface->GetFieldNames()[field];
         tip += " from ";
         tip += sources[field].source;
         tip += " / ";
@@ -801,17 +801,17 @@ InspectorPanel::DrawAdd(Game::Entity entity)
         if (!this->IsAddableComponent(component))
             continue;
 
-        Game::ComponentInterface* interface = static_cast<Game::ComponentInterface*>(attr);
+        Game::ComponentInterface* componentInterface = static_cast<Game::ComponentInterface*>(attr);
 
         // attr->name is the registry key, which is the full name. The panel shows and
         // filters on the component name on its own, with the namespace as the group
-        if (!FuzzyNameMatches(interface->GetName(), this->filterBuffer))
+        if (!FuzzyNameMatches(componentInterface->GetName(), this->filterBuffer))
             continue;
 
         InspectorEntry entry;
         entry.component = component;
-        entry.name = interface->GetName();
-        const char* ns = interface->GetNamespace();
+        entry.name = componentInterface->GetName();
+        const char* ns = componentInterface->GetNamespace();
         entry.group = ns != nullptr ? ns : "";
         entry.isComponent = true;
         entry.present = this->HasComponent(entity, component);
@@ -1251,9 +1251,9 @@ InspectorPanel::ApplyRevertField()
     if (!scene->GetPrefabBaseValue(this->pendingFieldEntity, this->pendingFieldComponent, base))
         return;
 
-    Game::ComponentInterface* interface = static_cast<Game::ComponentInterface*>(
+    Game::ComponentInterface* componentInterface = static_cast<Game::ComponentInterface*>(
         MemDb::AttributeRegistry::GetAttribute(this->pendingFieldComponent));
-    if (interface == nullptr || this->pendingField < 0 || this->pendingField >= (IndexT)interface->GetNumFields())
+    if (componentInterface == nullptr || this->pendingField < 0 || this->pendingField >= (IndexT)componentInterface->GetNumFields())
         return;
 
     const void* current = scene->GetComponentData(this->pendingFieldEntity, this->pendingFieldComponent);
@@ -1265,9 +1265,9 @@ InspectorPanel::ApplyRevertField()
 
     // The field runs to the next one, and the last one to the end of the component, which is the
     // field together with the padding that belongs to it
-    const SizeT offset = (SizeT)interface->GetFieldByteOffsets()[this->pendingField];
-    const SizeT size = this->pendingField + 1 < (IndexT)interface->GetNumFields()
-        ? (SizeT)interface->GetFieldByteOffsets()[this->pendingField + 1] - offset
+    const SizeT offset = (SizeT)componentInterface->GetFieldByteOffsets()[this->pendingField];
+    const SizeT size = this->pendingField + 1 < (IndexT)componentInterface->GetNumFields()
+        ? (SizeT)componentInterface->GetFieldByteOffsets()[this->pendingField + 1] - offset
         : typeSize - offset;
 
     Memory::Copy((const byte*)base.GetPtr() + offset, (byte*)value.GetPtr() + offset, size);
