@@ -31,7 +31,7 @@ public:
 
 private:
     /// no OS clipboard in nebula yet, keep it in process
-    Rml::String clipboard;
+    Util::String clipboard;
 };
 
 } // namespace RmlUi

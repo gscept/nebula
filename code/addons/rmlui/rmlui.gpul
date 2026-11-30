@@ -1,7 +1,12 @@
 //------------------------------------------------------------------------------
 //  rmlui.gpul
 //
-//  Shader for RmlUi rendering
+//  Shaders for RmlUi rendering
+//
+//  RmlUi renders into its own offscreen targets (unorm RGBA8), and like RmlUi's
+//  reference renderers all blending there happens with premultiplied alpha in
+//  sRGB space. The Present program converts the result to linear when it is
+//  composited onto the sRGB color buffer.
 //
 //  (C) 2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
@@ -10,6 +15,21 @@
 #include "lib/shared.gpuh"
 #include "lib/defaultsamplers.gpuh"
 
+const MAX_NUM_STOPS = 16;
+const BLUR_SIZE = 7;
+const BLUR_NUM_WEIGHTS = 4;
+
+// Gradient functions, must match RmlUiRenderInterface
+const GRADIENT_LINEAR = 0u;
+const GRADIENT_RADIAL = 1u;
+const GRADIENT_CONIC = 2u;
+const GRADIENT_REPEATING_LINEAR = 3u;
+const GRADIENT_REPEATING_RADIAL = 4u;
+const GRADIENT_REPEATING_CONIC = 5u;
+
+// Draw flags, must match RmlUiRenderInterface
+const FLAG_LINEAR_TEXTURE = 1u;
+
 struct RmlUiData
 {
     // Projection * RmlUi element transform
@@ -17,9 +37,34 @@ struct RmlUiData
     // Translation applied to the geometry before the transform
     Translation : f32x2;
     Texture : u32;
+    MaskTexture : u32;
+    // Index into RmlUiDraws, for programs that need more than fits here
+    DrawIndex : u32;
+    Flags : u32;
 };
 @Visibility("VS|PS")
 inline RmlUi : *RmlUiData;
+
+struct RmlUiDraw
+{
+    ColorMatrix : f32x4x4;
+    StopColors : [16]f32x4;
+    // 16 stop positions packed in 4 vectors
+    StopPositions : [4]f32x4;
+    Color : f32x4;
+    Weights : f32x4;
+    // linear: starting point, radial: center, conic: center
+    P : f32x2;
+    // linear: vector to ending point, radial: 2d curvature (inverse radius), conic: angled unit vector
+    V : f32x2;
+    TexCoordMin : f32x2;
+    TexCoordMax : f32x2;
+    TexelOffset : f32x2;
+    Func : u32;
+    NumStops : u32;
+    Factor : f32;
+};
+group(BATCH_GROUP) uniform RmlUiDraws : *[] mutable RmlUiDraw;
 
 group(BATCH_GROUP) sampler_state TextureSampler
 {
@@ -28,8 +73,8 @@ group(BATCH_GROUP) sampler_state TextureSampler
     AddressV = AddressMode.Clamp;
 };
 
-// RmlUi works with premultiplied alpha
-render_state RmlState
+// Premultiplied alpha blending
+render_state BlendState
 {
     BlendEnabled[0] = true;
     SourceBlend[0] = BlendFactor.One;
@@ -42,14 +87,109 @@ render_state RmlState
     ScissorEnabled = true;
 };
 
+// Premultiplied alpha blending, only where the stencil equals the dynamic reference
+render_state BlendClipState
+{
+    BlendEnabled[0] = true;
+    SourceBlend[0] = BlendFactor.One;
+    DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    DepthWriteEnabled = false;
+    DepthTestEnabled = false;
+    Cull = CullFace.None;
+    ScissorEnabled = true;
+    StencilEnabled = true;
+    StencilFront.CompareFunction = CompareMode.Equal;
+    StencilFront.Pass = StencilOp.Keep;
+    StencilFront.Fail = StencilOp.Keep;
+    StencilFront.DepthFail = StencilOp.Keep;
+    StencilBack.CompareFunction = CompareMode.Equal;
+    StencilBack.Pass = StencilOp.Keep;
+    StencilBack.Fail = StencilOp.Keep;
+    StencilBack.DepthFail = StencilOp.Keep;
+};
+
+// Overwrites the destination
+render_state ReplaceState
+{
+    BlendEnabled[0] = false;
+    DepthWriteEnabled = false;
+    DepthTestEnabled = false;
+    Cull = CullFace.None;
+    ScissorEnabled = true;
+};
+
+// Writes the dynamic stencil reference, leaves color untouched (blends with zero/one)
+render_state ClipReplaceState
+{
+    BlendEnabled[0] = true;
+    SourceBlend[0] = BlendFactor.Zero;
+    DestinationBlend[0] = BlendFactor.One;
+    SourceAlphaBlend[0] = BlendFactor.Zero;
+    DestinationAlphaBlend[0] = BlendFactor.One;
+    DepthWriteEnabled = false;
+    DepthTestEnabled = false;
+    Cull = CullFace.None;
+    ScissorEnabled = true;
+    StencilEnabled = true;
+    StencilFront.CompareFunction = CompareMode.Always;
+    StencilFront.Pass = StencilOp.Replace;
+    StencilFront.Fail = StencilOp.Keep;
+    StencilFront.DepthFail = StencilOp.Keep;
+    StencilBack.CompareFunction = CompareMode.Always;
+    StencilBack.Pass = StencilOp.Replace;
+    StencilBack.Fail = StencilOp.Keep;
+    StencilBack.DepthFail = StencilOp.Keep;
+};
+
+// Increments the stencil, leaves color untouched
+render_state ClipIncrementState
+{
+    BlendEnabled[0] = true;
+    SourceBlend[0] = BlendFactor.Zero;
+    DestinationBlend[0] = BlendFactor.One;
+    SourceAlphaBlend[0] = BlendFactor.Zero;
+    DestinationAlphaBlend[0] = BlendFactor.One;
+    DepthWriteEnabled = false;
+    DepthTestEnabled = false;
+    Cull = CullFace.None;
+    ScissorEnabled = true;
+    StencilEnabled = true;
+    StencilFront.CompareFunction = CompareMode.Always;
+    StencilFront.Pass = StencilOp.Increment;
+    StencilFront.Fail = StencilOp.Keep;
+    StencilFront.DepthFail = StencilOp.Keep;
+    StencilBack.CompareFunction = CompareMode.Always;
+    StencilBack.Pass = StencilOp.Increment;
+    StencilBack.Fail = StencilOp.Keep;
+    StencilBack.DepthFail = StencilOp.Keep;
+};
+
 //------------------------------------------------------------------------------
 /**
     One channel from sRGB to linear, the exact curve rather than a 2.2 power
 */
 SrgbToLinear(c : f32) f32
 {
-    if c <= 0.04045f { return c / 12.92f; }
+    if c <= 0.04045f
+    {
+        return c / 12.92f;
+    }
     return pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+//------------------------------------------------------------------------------
+/**
+    One channel from linear to sRGB
+*/
+LinearToSrgb(c : f32) f32
+{
+    if c <= 0.0031308f
+    {
+        return c * 12.92f;
+    }
+    return 1.055f * pow(c, 1.0f / 2.4f) - 0.055f;
 }
 
 //------------------------------------------------------------------------------
@@ -66,39 +206,256 @@ vsMain(
 {
     const pos = f32x4(position + RmlUi.Translation, 0, 1);
     vertexExportCoordinates(RmlUi.Transform * pos);
-
-    // RmlUi colors are sRGB with premultiplied alpha, and the UI is drawn into an sRGB target which
-    // encodes on write. Unpremultiply, take to linear, and premultiply again
-    var straight = color.rgb;
-    if color.a > 0.0f { straight = color.rgb / color.a; }
-    const linear = f32x3(SrgbToLinear(straight.r), SrgbToLinear(straight.g), SrgbToLinear(straight.b));
-    Color = f32x4(linear * color.a, color.a);
+    Color = color;
     UV = uv;
 }
 
 //------------------------------------------------------------------------------
 /**
+    Geometry, textured or with the white texture
 */
 entry_point
-psMain(
+psDraw(
     in UV : f32x2,
     in Color : f32x4
 ) void
 {
-    // Textures are kept with straight alpha in sRGB formats, so the sample is linear and gets
-    // premultiplied here
+    // the texture holds premultiplied sRGB. Textures in sRGB formats (engine textures) come out
+    // linear with straight alpha and are converted
     var texColor = sample2D(RmlUi.Texture, TextureSampler, UV);
-    texColor = f32x4(texColor.rgb * texColor.a, texColor.a);
+    if (RmlUi.Flags & FLAG_LINEAR_TEXTURE) != 0u
+    {
+        const srgb = f32x3(LinearToSrgb(texColor.r), LinearToSrgb(texColor.g), LinearToSrgb(texColor.b));
+        texColor = f32x4(srgb * texColor.a, texColor.a);
+    }
     pixelExportColor(Color * texColor, 0);
 }
 
 //------------------------------------------------------------------------------
 /**
 */
-@Mask("Static")
-program Default
+StopPosition(i : u32) f32
 {
-    VertexShader = vsMain;
-    PixelShader = psMain;
-    RenderState = RmlState;
-};
+    const v = bufferLoad(RmlUiDraws, RmlUi.DrawIndex).StopPositions[i / 4u];
+    const c = i % 4u;
+    if c == 0u
+    {
+        return v.x;
+    }
+    if c == 1u
+    {
+        return v.y;
+    }
+    if c == 2u
+    {
+        return v.z;
+    }
+    return v.w;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Linear, radial and conic gradients (RmlUi decorators)
+*/
+entry_point
+psGradient(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const draw = bufferLoad(RmlUiDraws, RmlUi.DrawIndex);
+    const func = draw.Func;
+    var t = 0.0f;
+
+    if func == GRADIENT_LINEAR || func == GRADIENT_REPEATING_LINEAR
+    {
+        const distSquare = dot(draw.V, draw.V);
+        const v = UV - draw.P;
+        t = dot(draw.V, v) / distSquare;
+    }
+    else if func == GRADIENT_RADIAL || func == GRADIENT_REPEATING_RADIAL
+    {
+        const v = UV - draw.P;
+        t = length(draw.V * v);
+    }
+    else
+    {
+        const d = UV - draw.P;
+        const v = f32x2(draw.V.x * d.x + draw.V.y * d.y, -draw.V.y * d.x + draw.V.x * d.y);
+        t = 0.5f + atan2(-v.x, v.y) / (2.0f * 3.14159265f);
+    }
+
+    if func == GRADIENT_REPEATING_LINEAR || func == GRADIENT_REPEATING_RADIAL || func == GRADIENT_REPEATING_CONIC
+    {
+        const t0 = StopPosition(0u);
+        const t1 = StopPosition(draw.NumStops - 1u);
+        const range = t1 - t0;
+        t = t0 + (t - t0) - range * floor((t - t0) / range);
+    }
+
+    var color = draw.StopColors[0];
+    for (var i = 1u; i < draw.NumStops; i++)
+    {
+        color = lerp(color, draw.StopColors[i], smoothstep(StopPosition(i - 1u), StopPosition(i), t));
+    }
+    pixelExportColor(Color * color, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Writes nothing, used with the clip states to fill the stencil
+*/
+entry_point
+psClip(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    pixelExportColor(f32x4(0), 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Fullscreen copy of a layer, scaled by a factor (opacity filter)
+*/
+entry_point
+psCopy(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const factor = bufferLoad(RmlUiDraws, RmlUi.DrawIndex).Factor;
+    pixelExportColor(sample2D(RmlUi.Texture, TextureSampler, UV) * factor, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Color matrix filters (brightness, contrast, grayscale, sepia, hue...).
+    Done in premultiplied space since alpha isn't transformed.
+*/
+entry_point
+psColorMatrix(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const texColor = sample2D(RmlUi.Texture, TextureSampler, UV);
+    const transformed = (bufferLoad(RmlUiDraws, RmlUi.DrawIndex).ColorMatrix * texColor).xyz;
+    pixelExportColor(f32x4(transformed, texColor.a), 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Multiplies a layer with the alpha of a mask layer (mask-image)
+*/
+entry_point
+psBlendMask(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const texColor = sample2D(RmlUi.Texture, TextureSampler, UV);
+    const maskAlpha = sample2D(RmlUi.MaskTexture, TextureSampler, UV).a;
+    pixelExportColor(texColor * maskAlpha, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    One direction of a separable gaussian blur
+*/
+entry_point
+psBlur(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const draw = bufferLoad(RmlUiDraws, RmlUi.DrawIndex);
+    var color = f32x4(0);
+    for (var i = 0; i < BLUR_SIZE; i++)
+    {
+        const offset = i - (BLUR_NUM_WEIGHTS - 1);
+        const uv = UV - f32(offset) * draw.TexelOffset;
+        const inRegion = step(draw.TexCoordMin, uv) * step(uv, draw.TexCoordMax);
+        const w = abs(offset);
+        var weight = draw.Weights.x;
+        if w == 1
+        {
+            weight = draw.Weights.y;
+        }
+        else if w == 2
+        {
+            weight = draw.Weights.z;
+        }
+        else if w == 3
+        {
+            weight = draw.Weights.w;
+        }
+        color += sample2D(RmlUi.Texture, TextureSampler, uv) * inRegion.x * inRegion.y * weight;
+    }
+    pixelExportColor(color, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Drop shadow: alpha of the layer tinted with the shadow color
+*/
+entry_point
+psDropShadow(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const draw = bufferLoad(RmlUiDraws, RmlUi.DrawIndex);
+    const inRegion = step(draw.TexCoordMin, UV) * step(UV, draw.TexCoordMax);
+    pixelExportColor(sample2D(RmlUi.Texture, TextureSampler, UV).a * inRegion.x * inRegion.y * draw.Color, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Composites the UI onto the sRGB color buffer. The UI holds premultiplied
+    sRGB values, the color buffer encodes on write, so take them to linear.
+*/
+entry_point
+psPresent(
+    in UV : f32x2,
+    in Color : f32x4
+) void
+{
+    const texColor = sample2D(RmlUi.Texture, TextureSampler, UV);
+    var straight = texColor.rgb;
+    if texColor.a > 0.0f
+    {
+        straight = texColor.rgb / texColor.a;
+    }
+    const linear = f32x3(SrgbToLinear(straight.r), SrgbToLinear(straight.g), SrgbToLinear(straight.b));
+    pixelExportColor(f32x4(linear * texColor.a, texColor.a), 0);
+}
+
+@Mask("Draw")
+program Draw { VertexShader = vsMain; PixelShader = psDraw; RenderState = BlendState; };
+@Mask("DrawClip")
+program DrawClip { VertexShader = vsMain; PixelShader = psDraw; RenderState = BlendClipState; };
+@Mask("Gradient")
+program Gradient { VertexShader = vsMain; PixelShader = psGradient; RenderState = BlendState; };
+@Mask("GradientClip")
+program GradientClip { VertexShader = vsMain; PixelShader = psGradient; RenderState = BlendClipState; };
+@Mask("ClipReplace")
+program ClipReplace { VertexShader = vsMain; PixelShader = psClip; RenderState = ClipReplaceState; };
+@Mask("ClipIncrement")
+program ClipIncrement { VertexShader = vsMain; PixelShader = psClip; RenderState = ClipIncrementState; };
+@Mask("CopyReplace")
+program CopyReplace { VertexShader = vsMain; PixelShader = psCopy; RenderState = ReplaceState; };
+@Mask("CopyBlend")
+program CopyBlend { VertexShader = vsMain; PixelShader = psCopy; RenderState = BlendState; };
+@Mask("CopyBlendClip")
+program CopyBlendClip { VertexShader = vsMain; PixelShader = psCopy; RenderState = BlendClipState; };
+@Mask("ColorMatrix")
+program ColorMatrix { VertexShader = vsMain; PixelShader = psColorMatrix; RenderState = ReplaceState; };
+@Mask("BlendMask")
+program BlendMask { VertexShader = vsMain; PixelShader = psBlendMask; RenderState = ReplaceState; };
+@Mask("Blur")
+program Blur { VertexShader = vsMain; PixelShader = psBlur; RenderState = ReplaceState; };
+@Mask("DropShadow")
+program DropShadow { VertexShader = vsMain; PixelShader = psDropShadow; RenderState = ReplaceState; };
+@Mask("Present")
+program Present { VertexShader = vsMain; PixelShader = psPresent; RenderState = BlendState; };

@@ -7,6 +7,9 @@
 #include "graphicsfeature/graphicsfeatureunit.h"
 #include "appgame/gameapplication.h"
 #include "rmluifeatureunit.h"
+#if WITH_SCRIPT_TESTS
+#include "nsharp/scriptfeatureunit.h"
+#endif
 
 ImplementNebulaApplication();
 
@@ -22,10 +25,21 @@ private:
 
         this->testFeature = Tests::RmlUiFeatureUnit::Create();
         this->gameServer->AttachGameFeature(this->testFeature);
+
+#if WITH_SCRIPT_TESTS
+        // attached last, so the UI and the test player exist when the plugin loads
+        this->scriptFeature = Scripting::ScriptFeatureUnit::Create();
+        this->scriptFeature->SetScriptAssembly("bin:RmlUiScriptTests.dll");
+        this->gameServer->AttachGameFeature(this->scriptFeature);
+#endif
     }
     /// cleanup game features
     void CleanupGameFeatures() override
     {
+#if WITH_SCRIPT_TESTS
+        this->gameServer->RemoveGameFeature(this->scriptFeature);
+        this->scriptFeature = nullptr;
+#endif
         this->gameServer->RemoveGameFeature(this->testFeature);
         this->gameServer->RemoveGameFeature(this->graphicsFeature);
         this->testFeature = nullptr;
@@ -34,6 +48,9 @@ private:
 
     Ptr<GraphicsFeature::GraphicsFeatureUnit> graphicsFeature;
     Ptr<Tests::RmlUiFeatureUnit> testFeature;
+#if WITH_SCRIPT_TESTS
+    Ptr<Scripting::ScriptFeatureUnit> scriptFeature;
+#endif
 };
 
 //------------------------------------------------------------------------------
@@ -47,7 +64,9 @@ NebulaMain(const Util::CommandLineArgs& args)
     app.SetAppTitle("RmlUi test");
     app.SetCmdLineArgs(args);
     if (!app.Open())
+    {
         return;
+    }
     app.Run();
     app.Close();
     Core::SysFunc::Exit(0);

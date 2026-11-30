@@ -72,7 +72,7 @@ RmlUiSystemInterface::JoinPath(Rml::String& translatedPath, const Rml::String& d
 void
 RmlUiSystemInterface::SetClipboardText(const Rml::String& text)
 {
-    this->clipboard = text;
+    this->clipboard = text.c_str();
 }
 
 //------------------------------------------------------------------------------
@@ -81,7 +81,7 @@ RmlUiSystemInterface::SetClipboardText(const Rml::String& text)
 void
 RmlUiSystemInterface::GetClipboardText(Rml::String& text)
 {
-    text = this->clipboard;
+    text = this->clipboard.AsCharPtr();
 }
 
 } // namespace RmlUi

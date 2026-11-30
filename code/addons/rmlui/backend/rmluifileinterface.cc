@@ -26,6 +26,7 @@ RmlUiFileInterface::Open(const Rml::String& path)
     stream->SetAccessMode(IO::Stream::ReadAccess);
     if (!stream->Open())
     {
+        n_warning("RmlUi: failed to open '%s'\n", path.c_str());
         return 0;
     }
 
@@ -41,11 +42,9 @@ void
 RmlUiFileInterface::Close(Rml::FileHandle file)
 {
     IndexT i = this->openFiles.FindIndex(file);
-    if (i != InvalidIndex)
-    {
-        this->openFiles.ValueAtIndex(i)->Close();
-        this->openFiles.EraseAtIndex(i);
-    }
+    n_assert(i != InvalidIndex);
+    this->openFiles.ValueAtIndex(i)->Close();
+    this->openFiles.EraseAtIndex(i);
 }
 
 //------------------------------------------------------------------------------
@@ -55,7 +54,8 @@ IO::Stream*
 RmlUiFileInterface::Get(Rml::FileHandle file)
 {
     IndexT i = this->openFiles.FindIndex(file);
-    return i != InvalidIndex ? this->openFiles.ValueAtIndex(i).get() : nullptr;
+    n_assert(i != InvalidIndex);
+    return this->openFiles.ValueAtIndex(i).get();
 }
 
 //------------------------------------------------------------------------------
@@ -64,8 +64,7 @@ RmlUiFileInterface::Get(Rml::FileHandle file)
 size_t
 RmlUiFileInterface::Read(void* buffer, size_t size, Rml::FileHandle file)
 {
-    IO::Stream* stream = this->Get(file);
-    return stream ? (size_t)stream->Read(buffer, (IO::Stream::Size)size) : 0;
+    return (size_t)this->Get(file)->Read(buffer, (IO::Stream::Size)size);
 }
 
 //------------------------------------------------------------------------------
@@ -74,11 +73,6 @@ RmlUiFileInterface::Read(void* buffer, size_t size, Rml::FileHandle file)
 bool
 RmlUiFileInterface::Seek(Rml::FileHandle file, long offset, int origin)
 {
-    IO::Stream* stream = this->Get(file);
-    if (!stream)
-    {
-        return false;
-    }
     IO::Stream::SeekOrigin seekOrigin = IO::Stream::Begin;
     if (origin == SEEK_CUR)
     {
@@ -88,7 +82,7 @@ RmlUiFileInterface::Seek(Rml::FileHandle file, long offset, int origin)
     {
         seekOrigin = IO::Stream::End;
     }
-    stream->Seek(offset, seekOrigin);
+    this->Get(file)->Seek(offset, seekOrigin);
     return true;
 }
 
@@ -98,8 +92,7 @@ RmlUiFileInterface::Seek(Rml::FileHandle file, long offset, int origin)
 size_t
 RmlUiFileInterface::Tell(Rml::FileHandle file)
 {
-    IO::Stream* stream = this->Get(file);
-    return stream ? (size_t)stream->GetPosition() : 0;
+    return (size_t)this->Get(file)->GetPosition();
 }
 
 //------------------------------------------------------------------------------
@@ -108,8 +101,7 @@ RmlUiFileInterface::Tell(Rml::FileHandle file)
 size_t
 RmlUiFileInterface::Length(Rml::FileHandle file)
 {
-    IO::Stream* stream = this->Get(file);
-    return stream ? (size_t)stream->GetSize() : 0;
+    return (size_t)this->Get(file)->GetSize();
 }
 
 } // namespace RmlUi

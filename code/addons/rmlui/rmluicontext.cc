@@ -8,6 +8,10 @@
 #include "backend/rmluirenderinterface.h"
 #include "backend/rmluisysteminterface.h"
 #include "backend/rmluifileinterface.h"
+#include "rmluidatabinding.h"
+#if WITH_RMLUI_NSHARP
+#include "nsharp/rmluiapi.h"
+#endif
 #include "input/inputserver.h"
 #include "input/keyboard.h"
 #include "graphics/graphicsserver.h"
@@ -30,29 +34,11 @@ struct State
     RmlUiFileInterface fileInterface;
     Rml::Context* context = nullptr;
     Ptr<RmlUiInputHandler> inputHandler;
-    bool initialized = false;
     bool debuggerInitialized = false;
+    /// RmlUi only applies the debugger's visibility on the next update, so track it here
+    bool debuggerVisible = false;
 };
 State* state = nullptr;
-
-//------------------------------------------------------------------------------
-/**
-*/
-int
-GetKeyModifiers()
-{
-    int modifiers = 0;
-    const Ptr<Input::Keyboard>& kb = Input::InputServer::Instance()->GetDefaultKeyboard();
-    if (kb->KeyPressed(Input::Key::Shift))
-        modifiers |= Rml::Input::KM_SHIFT;
-    if (kb->KeyPressed(Input::Key::Control))
-        modifiers |= Rml::Input::KM_CTRL;
-    if (kb->KeyPressed(Input::Key::Menu))
-        modifiers |= Rml::Input::KM_ALT;
-    if (kb->KeyPressed(Input::Key::LeftWindows) || kb->KeyPressed(Input::Key::RightWindows))
-        modifiers |= Rml::Input::KM_META;
-    return modifiers;
-}
 
 //------------------------------------------------------------------------------
 /**
@@ -64,13 +50,21 @@ ToRmlKey(Input::Key::Code code)
     using Input::Key;
 
     if (code >= Key::A && code <= Key::Z)
+    {
         return (KeyIdentifier)(KI_A + (code - Key::A));
+    }
     if (code >= Key::Key0 && code <= Key::Key9)
+    {
         return (KeyIdentifier)(KI_0 + (code - Key::Key0));
+    }
     if (code >= Key::NumPad0 && code <= Key::NumPad9)
+    {
         return (KeyIdentifier)(KI_NUMPAD0 + (code - Key::NumPad0));
+    }
     if (code >= Key::F1 && code <= Key::F12)
+    {
         return (KeyIdentifier)(KI_F1 + (code - Key::F1));
+    }
 
     switch (code)
     {
@@ -177,12 +171,8 @@ RmlUiContext::Create()
     Rml::SetRenderInterface(&state->renderInterface);
     Rml::SetSystemInterface(&state->systemInterface);
     Rml::SetFileInterface(&state->fileInterface);
-    if (!Rml::Initialise())
-    {
-        n_warning("RmlUi: failed to initialise\n");
-        return;
-    }
-    state->initialized = true;
+    const bool initialised = Rml::Initialise();
+    n_assert2(initialised, "RmlUi failed to initialise");
 
     state->renderInterface.Setup();
 
@@ -190,13 +180,19 @@ RmlUiContext::Create()
     state->context = Rml::CreateContext("main", Rml::Vector2i(mode.GetWidth(), mode.GetHeight()));
     n_assert(state->context != nullptr);
 
+    // The UI renders into its own targets outside of any pass, so it can switch targets for layers and filters...
+    FrameScript_default::RegisterSubgraph_StaticUI_Compute([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+    {
+        RmlUiContext::Render(cmdBuf, viewport, frame, bufferIndex);
+    });
+    // ...and is composited onto the color buffer at the end of the frame
     FrameScript_default::RegisterSubgraphPipelines_StaticUIToBackbuffer_Render([](const CoreGraphics::RenderPassId pass)
     {
-        state->renderInterface.CreatePipeline(pass);
+        state->renderInterface.CreatePresentPipeline(pass);
     });
     FrameScript_default::RegisterSubgraph_StaticUIToBackbuffer_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
     {
-        RmlUiContext::Render(cmdBuf, viewport, frame, bufferIndex);
+        RmlUiContext::Present(cmdBuf, viewport);
     });
 
     state->inputHandler = RmlUiInputHandler::Create();
@@ -209,23 +205,24 @@ RmlUiContext::Create()
 void
 RmlUiContext::Discard()
 {
-    if (state == nullptr)
-        return;
+    n_assert(state != nullptr);
 
-    if (state->inputHandler.isvalid())
-    {
-        Input::InputServer::Instance()->RemoveInputHandler(state->inputHandler.upcast<Input::InputHandler>());
-        state->inputHandler = nullptr;
-    }
+    Input::InputServer::Instance()->RemoveInputHandler(state->inputHandler.upcast<Input::InputHandler>());
+    state->inputHandler = nullptr;
 
-    if (state->initialized)
+    if (state->debuggerInitialized)
     {
-        if (state->debuggerInitialized)
-            Rml::Debugger::Shutdown();
-        // releases all documents, geometry and textures through the render interface
-        Rml::Shutdown();
-        state->renderInterface.Discard();
+        Rml::Debugger::Shutdown();
     }
+    // releases all documents, geometry and textures through the render interface
+    Rml::Shutdown();
+    // the data models are gone, so nothing refers to the bindings anymore
+    DiscardComponentBindings();
+#if WITH_RMLUI_NSHARP
+    // the elements are gone, drop the handles the managed side held
+    Api::DiscardHandles();
+#endif
+    state->renderInterface.Discard();
 
     delete state;
     state = nullptr;
@@ -237,8 +234,8 @@ RmlUiContext::Discard()
 void
 RmlUiContext::FrameUpdate(const Graphics::FrameContext& ctx)
 {
-    if (state == nullptr || state->context == nullptr)
-        return;
+    n_assert(state != nullptr);
+    UpdateComponentBindings();
     state->context->Update();
 }
 
@@ -248,7 +245,7 @@ RmlUiContext::FrameUpdate(const Graphics::FrameContext& ctx)
 bool
 RmlUiContext::LoadFontFace(const Util::String& path, bool fallback)
 {
-    n_assert(state != nullptr && state->initialized);
+    n_assert(state != nullptr);
     return Rml::LoadFontFace(path.AsCharPtr(), fallback);
 }
 
@@ -258,10 +255,12 @@ RmlUiContext::LoadFontFace(const Util::String& path, bool fallback)
 Rml::ElementDocument*
 RmlUiContext::LoadDocument(const Util::String& path)
 {
-    n_assert(state != nullptr && state->context != nullptr);
+    n_assert(state != nullptr);
     Rml::ElementDocument* document = state->context->LoadDocument(path.AsCharPtr());
     if (document == nullptr)
+    {
         n_warning("RmlUi: failed to load document '%s'\n", path.AsCharPtr());
+    }
     return document;
 }
 
@@ -271,9 +270,18 @@ RmlUiContext::LoadDocument(const Util::String& path)
 void
 RmlUiContext::CloseDocument(Rml::ElementDocument* document)
 {
-    // after Discard, RmlUi has shut down and already destroyed every document
-    if (document != nullptr && state != nullptr && state->initialized)
-        document->Close();
+    n_assert(state != nullptr);
+    n_assert(document != nullptr);
+    document->Close();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+RmlUiContext::IsActive()
+{
+    return state != nullptr;
 }
 
 //------------------------------------------------------------------------------
@@ -282,7 +290,8 @@ RmlUiContext::CloseDocument(Rml::ElementDocument* document)
 Rml::Context*
 RmlUiContext::GetContext()
 {
-    return state != nullptr ? state->context : nullptr;
+    n_assert(state != nullptr);
+    return state->context;
 }
 
 //------------------------------------------------------------------------------
@@ -291,15 +300,18 @@ RmlUiContext::GetContext()
 void
 RmlUiContext::SetDebuggerVisible(bool visible)
 {
-    if (state == nullptr || state->context == nullptr)
-        return;
+    n_assert(state != nullptr);
     if (!state->debuggerInitialized)
     {
         if (!visible)
+        {
             return;
+        }
         state->debuggerInitialized = Rml::Debugger::Initialise(state->context);
+        n_assert(state->debuggerInitialized);
     }
     Rml::Debugger::SetVisible(visible);
+    state->debuggerVisible = visible;
 }
 
 //------------------------------------------------------------------------------
@@ -308,7 +320,8 @@ RmlUiContext::SetDebuggerVisible(bool visible)
 bool
 RmlUiContext::IsDebuggerVisible()
 {
-    return state != nullptr && state->debuggerInitialized && Rml::Debugger::IsVisible();
+    n_assert(state != nullptr);
+    return state->debuggerVisible;
 }
 
 //------------------------------------------------------------------------------
@@ -318,11 +331,27 @@ RmlUiContext::IsDebuggerVisible()
 bool
 RmlUiContext::ProcessInput(const Input::InputEvent& inputEvent)
 {
-    if (state == nullptr || state->context == nullptr)
-        return false;
-
+    n_assert(state != nullptr);
     Rml::Context* context = state->context;
-    const int modifiers = GetKeyModifiers();
+
+    int modifiers = 0;
+    const Ptr<Input::Keyboard>& keyboard = Input::InputServer::Instance()->GetDefaultKeyboard();
+    if (keyboard->KeyPressed(Input::Key::Shift))
+    {
+        modifiers |= Rml::Input::KM_SHIFT;
+    }
+    if (keyboard->KeyPressed(Input::Key::Control))
+    {
+        modifiers |= Rml::Input::KM_CTRL;
+    }
+    if (keyboard->KeyPressed(Input::Key::Menu))
+    {
+        modifiers |= Rml::Input::KM_ALT;
+    }
+    if (keyboard->KeyPressed(Input::Key::LeftWindows) || keyboard->KeyPressed(Input::Key::RightWindows))
+    {
+        modifiers |= Rml::Input::KM_META;
+    }
 
     switch (inputEvent.GetType())
     {
@@ -346,7 +375,9 @@ RmlUiContext::ProcessInput(const Input::InputEvent& inputEvent)
         const Rml::Character c = (Rml::Character)inputEvent.GetChar();
         // control characters are handled as key events
         if ((char32_t)c < 32 || (char32_t)c == 127)
+        {
             return false;
+        }
         return !context->ProcessTextInput(c);
     }
     case Input::InputEvent::MouseMove:
@@ -382,12 +413,12 @@ RmlUiContext::ProcessInput(const Input::InputEvent& inputEvent)
 void
 RmlUiContext::Render(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
 {
-    if (state == nullptr || state->context == nullptr)
-        return;
-
+    n_assert(state != nullptr);
     const Rml::Vector2i dims(viewport.width(), viewport.height());
     if (state->context->GetDimensions() != dims)
+    {
         state->context->SetDimensions(dims);
+    }
 
     N_CMD_SCOPE(cmdBuf, NEBULA_MARKER_GRAPHICS, "RmlUi");
     state->renderInterface.BeginFrame(cmdBuf, viewport, bufferIndex);
@@ -399,10 +430,21 @@ RmlUiContext::Render(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectang
 /**
 */
 void
+RmlUiContext::Present(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport)
+{
+    n_assert(state != nullptr);
+    N_CMD_SCOPE(cmdBuf, NEBULA_MARKER_GRAPHICS, "RmlUi Present");
+    state->renderInterface.Present(cmdBuf, viewport);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 RmlUiContext::OnViewportResized(const uint framescriptHash, SizeT width, SizeT height)
 {
-    if (state != nullptr && state->context != nullptr)
-        state->context->SetDimensions(Rml::Vector2i(width, height));
+    n_assert(state != nullptr);
+    state->context->SetDimensions(Rml::Vector2i(width, height));
 }
 
 } // namespace RmlUi
