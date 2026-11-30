@@ -331,7 +331,7 @@ OutlineInput(const Editor::ToolView& view)
         return false;
 
     const Game::ComponentId component = Game::GetComponentId<NavigationFeature::NavArea>();
-    const SizeT capacity = ((const NavigationFeature::NavArea*)scene->GetComponentData(outline.target, component))->points.size();
+    const SizeT capacity = (SizeT)((const NavigationFeature::NavArea*)scene->GetComponentData(outline.target, component))->points.size();
     const bool removeHovered = outline.hovered != InvalidIndex &&
         (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || (view.ctrl && view.pressed));
     if (removeHovered)
