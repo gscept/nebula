@@ -20,11 +20,14 @@ __ImplementClass(Editor::CommandPalette, 'CPAL', Core::RefCounted);
 // The popup is named by this, so the open and the begin have to say the same thing
 static const char* CommandPalettePopup = "command_palette";
 
-// The size the popup takes on appearing. The input and the hint are fixed and the list is the part
-// that
-// scrolls, so the height is what makes the list worth having
-static const float PaletteWidth = 560.0f;
-static const float PaletteHeight = 400.0f;
+// The size the popup takes on appearing, as a part of the window it is drawn in. The input and the hint are
+// fixed and the list is the part that scrolls, so the height is what makes the list worth having
+static const float PaletteWidthFraction = 0.4f;
+static const float PaletteHeightFraction = 0.6f;
+
+// The width the name column costs plus the room a description needs beside it, which is what the popup does
+// not go below on a small window
+static const float MinPaletteWidth = 450.0f;
 
 // The width the name costs inside a row, which is what makes the descriptions line up between rows.
 // A name
@@ -491,9 +494,9 @@ CommandPalette::Reset()
 
 //------------------------------------------------------------------------------
 /**
-    The popup centers on the viewport and takes its size on appearing, so a palette the user resized
-    keeps that shape until the layout is reset. The input stays at the top and the hint at the
-    bottom, and the list is the scroll region in between.
+    The popup centers on the viewport and takes its size on appearing, which is a part of the window rather
+    than a fixed number, so a palette the user resized keeps that shape until the layout is reset. The input
+    stays at the top and the hint at the bottom, and the list is the scroll region in between.
 */
 void
 CommandPalette::Draw()
@@ -508,9 +511,16 @@ CommandPalette::Draw()
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
+    // The work area is the part of the window the editor draws in, which is what the palette centers on and
+    // what the size is measured against
+    float width = viewport->WorkSize.x * PaletteWidthFraction;
+    if (width < MinPaletteWidth)
+        width = MinPaletteWidth;
+
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
         viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(PaletteWidth, PaletteHeight), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(width, viewport->WorkSize.y * PaletteHeightFraction), ImGuiCond_Appearing);
 
     bool open = true;
     if (ImGui::BeginPopupModal(CommandPalettePopup, &open))

@@ -20,11 +20,15 @@ __ImplementClass(Editor::KeybindsModal, 'KBMO', Core::RefCounted);
 // The popup is named by this, so the open and the begin have to say the same thing
 static const char* KeybindsPopup = "keybinds";
 
-// The size the popup takes on appearing. The rows are the part that scrolls, so the height is what
-// makes the
-// whole registry worth listing
-static const float ModalWidth = 640.0f;
-static const float ModalHeight = 420.0f;
+// The size the popup takes on appearing, as a part of the window it is drawn in. The rows are the part that
+// scrolls, so the height is what makes the whole registry worth listing
+static const float ModalWidthFraction = 0.6f;
+static const float ModalHeightFraction = 0.8f;
+
+// The width the table needs to hold every column at the width it asks for. A table that does not fit shrinks
+// its columns, and a column that is shrunk clips what is drawn inside them, so the popup does not go below
+// this on a small window
+static const float MinModalWidth = 550.0f;
 
 // The widths the action and the combo cost, which is what makes the command column line up between
 // rows. The
@@ -192,9 +196,9 @@ KeybindsModal::DrawRow(const EditorKeyBind& keybind)
 
 //------------------------------------------------------------------------------
 /**
-    The popup centers on the viewport and takes its size on appearing, so a modal the user resized
-    keeps that shape until the layout is reset. The file line is at the top, the hint at the bottom,
-    and the rows are the scroll region in between.
+    The popup centers on the viewport and takes its size on appearing, which is a part of the window rather
+    than a fixed number, so a modal the user resized keeps that shape until the layout is reset. The file line
+    is at the top, the hint at the bottom, and the rows are the scroll region in between.
 */
 void
 KeybindsModal::Draw()
@@ -214,9 +218,16 @@ KeybindsModal::Draw()
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
+    // The work area is the part of the window the editor draws in, which is what the modal centers on and what
+    // the size is measured against
+    float width = viewport->WorkSize.x * ModalWidthFraction;
+    if (width < MinModalWidth)
+        width = MinModalWidth;
+
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
         viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(ModalWidth, ModalHeight), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(width, viewport->WorkSize.y * ModalHeightFraction), ImGuiCond_Appearing);
 
     bool open = true;
     if (ImGui::BeginPopupModal(KeybindsPopup, &open))

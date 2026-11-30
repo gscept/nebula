@@ -144,6 +144,8 @@ fips_dir(widgets)
         commandpalette.cc
         keybindsmodal.h
         keybindsmodal.cc
+        keymapmodal.h
+        keymapmodal.cc
     )
 
 fips_dir(console)

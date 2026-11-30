@@ -10,7 +10,6 @@
 #include "io/jsonwriter.h"
 #include "io/stream.h"
 #include "io/uri.h"
-#include "io/console.h"
 
 namespace Input
 {
@@ -56,11 +55,13 @@ ActionMap::Open()
     n_assert(!this->isOpen);
     this->isOpen = true;
 
-    // Player 0 is the keyboard and mouse. The players after it are pads. The file can change this
+    // Player 0 is the keyboard, the mouse and the first pad, because one character usually has all three. The
+    // players after it are pads. The file can change this.
     for (IndexT p = 0; p < MaxPlayers; p++)
     {
-        this->players[p].device = (p == 0) ? KeyboardMouseDevice : GamePadDevice;
-        this->players[p].deviceIndex = p;
+        this->SetPlayerDevice(p, (p == 0) ? KeyboardMouseDevice : GamePadDevice, p);
+        if (p == 0)
+            this->AddPlayerDevice(p, GamePadDevice, 0);
     }
 
     this->bindings.Fill(ActionBinding());
@@ -149,7 +150,7 @@ ActionMap::Register(const Util::String& name, ActionKind kind, float deadzone)
 
     if (this->actions.Size() >= MaxActions)
     {
-        this->Warn("Keymap is full and did not take the action " + name);
+        n_warning("Keymap is full and did not take the action %s\n", name.AsCharPtr());
         return InvalidIndex;
     }
 
@@ -169,6 +170,115 @@ ActionMap::Register(const Util::String& name, ActionKind kind, float deadzone)
 /**
 */
 void
+ActionMap::SetAction(ActionId action, ActionKind kind, float deadzone)
+{
+    n_assert(this->isOpen);
+
+    if (action == InvalidAction || action >= (IndexT)this->actions.Size())
+        return;
+
+    ActionEntry& entry = this->actions[action];
+    entry.kind = kind;
+    entry.deadzone = deadzone;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ActionMap::RenameAction(ActionId action, const Util::String& name)
+{
+    n_assert(this->isOpen);
+
+    if (action == InvalidAction || action >= (IndexT)this->actions.Size())
+        return false;
+
+    if (name.IsEmpty())
+        return false;
+
+    const ActionId other = this->FindAction(name);
+    if (other != InvalidIndex && other != action)
+    {
+        n_warning("Another action is already named %s\n", name.AsCharPtr());
+        return false;
+    }
+
+    ActionEntry& entry = this->actions[action];
+    entry.name = name;
+
+    this->RebuildIndex();
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Build the name to id lookup from the actions that are still there. A key in a dictionary cannot be changed
+    or removed, so a rename or a removal builds the whole index again.
+*/
+void
+ActionMap::RebuildIndex()
+{
+    this->actionIndex.Clear();
+
+    for (IndexT i = 0; i < (IndexT)this->actions.Size(); i++)
+    {
+        if (this->actions[i].removed)
+            continue;
+
+        this->actionIndex.Add(Util::StringAtom(this->actions[i].name), i);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Drop an action, and return true. The slot it had is not used again this session, because an id is the
+    index the reads take and moving the entries after it would move their ids. The next action added takes a
+    new slot at the end. Returns false when the action is not one in use.
+*/
+bool
+ActionMap::RemoveAction(ActionId action)
+{
+    n_assert(this->isOpen);
+
+    if (action == InvalidAction || action >= (IndexT)this->actions.Size())
+        return false;
+
+    ActionEntry& entry = this->actions[action];
+    if (entry.removed)
+        return false;
+
+    entry.removed = true;
+    entry.numBindings = 0;
+
+    // Evaluate does not build a state for a removed action any more, so the block the managed mirror reads
+    // has to be cleared here. Otherwise it keeps the value the action had on its last frame
+    for (IndexT p = 0; p < MaxPlayers; p++)
+        this->states[p * MaxActions + action] = ActionState();
+
+    this->lastPlayer[action] = InvalidIndex;
+
+    this->RebuildIndex();
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ActionMap::IsRemoved(ActionId action) const
+{
+    if (action == InvalidAction || action >= (IndexT)this->actions.Size())
+        return true;
+
+    return this->actions[action].removed;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 ActionMap::AddBinding(ActionId action, SourceType source, IndexT code, Input::Modifier::Code mods, float scale)
 {
     n_assert(this->isOpen);
@@ -179,7 +289,7 @@ ActionMap::AddBinding(ActionId action, SourceType source, IndexT code, Input::Mo
     ActionEntry& entry = this->actions[action];
     if (entry.numBindings >= MaxBindingsPerAction)
     {
-        this->Warn("Action " + entry.name.AsString() + " already holds the most bindings it can");
+        n_warning("Action %s already holds the most bindings it can\n", entry.name.Value());
         return;
     }
 
@@ -191,6 +301,53 @@ ActionMap::AddBinding(ActionId action, SourceType source, IndexT code, Input::Mo
 
     this->bindings[action * MaxBindingsPerAction + entry.numBindings] = binding;
     entry.numBindings++;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ActionMap::SetBinding(ActionId action, IndexT bindingIndex, SourceType source, IndexT code, Input::Modifier::Code mods, float scale)
+{
+    n_assert(this->isOpen);
+
+    if (action == InvalidAction || action >= (IndexT)this->actions.Size())
+        return false;
+
+    const ActionEntry& entry = this->actions[action];
+    if (bindingIndex < 0 || bindingIndex >= entry.numBindings)
+        return false;
+
+    ActionBinding& binding = this->bindings[action * MaxBindingsPerAction + bindingIndex];
+    binding.source = source;
+    binding.code = code;
+    binding.mods = mods;
+    binding.scale = scale;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ActionMap::RemoveBinding(ActionId action, IndexT bindingIndex)
+{
+    n_assert(this->isOpen);
+
+    if (action == InvalidAction || action >= (IndexT)this->actions.Size())
+        return false;
+
+    ActionEntry& entry = this->actions[action];
+    if (bindingIndex < 0 || bindingIndex >= entry.numBindings)
+        return false;
+
+    const IndexT base = action * MaxBindingsPerAction;
+    for (IndexT b = bindingIndex; b < entry.numBindings - 1; b++)
+        this->bindings[base + b] = this->bindings[base + b + 1];
+
+    this->bindings[base + entry.numBindings - 1] = ActionBinding();
+    entry.numBindings--;
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -273,8 +430,27 @@ void
 ActionMap::SetPlayerDevice(IndexT playerIndex, DeviceType device, IndexT deviceIndex)
 {
     n_assert(playerIndex >= 0 && playerIndex < MaxPlayers);
-    this->players[playerIndex].device = device;
-    this->players[playerIndex].deviceIndex = deviceIndex;
+
+    this->players[playerIndex].numDevices = 0;
+    this->AddPlayerDevice(playerIndex, device, deviceIndex);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ActionMap::AddPlayerDevice(IndexT playerIndex, DeviceType device, IndexT deviceIndex)
+{
+    n_assert(playerIndex >= 0 && playerIndex < MaxPlayers);
+
+    PlayerSlot& slot = this->players[playerIndex];
+    if (slot.numDevices >= MaxDevicesPerPlayer)
+        return false;
+
+    slot.devices[slot.numDevices].device = device;
+    slot.devices[slot.numDevices].deviceIndex = deviceIndex;
+    slot.numDevices++;
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -285,12 +461,49 @@ ActionMap::GetPlayerDevice(IndexT playerIndex) const
 {
     if (playerIndex < 0 || playerIndex >= MaxPlayers)
         return InvalidDevice;
-    return this->players[playerIndex].device;
+
+    if (this->players[playerIndex].numDevices == 0)
+        return InvalidDevice;
+    return this->players[playerIndex].devices[0].device;
 }
 
 //------------------------------------------------------------------------------
 /**
-    The names the file uses. They are lowercase because a file a player edits is easier to read.
+*/
+bool
+ActionMap::PlayerHasDevice(IndexT playerIndex, DeviceType device) const
+{
+    if (playerIndex < 0 || playerIndex >= MaxPlayers)
+        return false;
+
+    const PlayerSlot& slot = this->players[playerIndex];
+    for (IndexT i = 0; i < slot.numDevices; i++)
+    {
+        if (slot.devices[i].device == device)
+            return true;
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+IndexT
+ActionMap::GetPlayerDeviceIndex(IndexT playerIndex, DeviceType device) const
+{
+    n_assert(playerIndex >= 0 && playerIndex < MaxPlayers);
+
+    const PlayerSlot& slot = this->players[playerIndex];
+    for (IndexT i = 0; i < slot.numDevices; i++)
+    {
+        if (slot.devices[i].device == device)
+            return slot.devices[i].deviceIndex;
+    }
+    return InvalidIndex;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 SourceType
 ActionMap::SourceFromString(const Util::String& str)
@@ -413,19 +626,6 @@ ActionMap::CodeFromString(SourceType source, const Util::String& str)
 
 //------------------------------------------------------------------------------
 /**
-    Say what could not be read, rather than skipping it quietly. A build with no console prints instead.
-*/
-void
-ActionMap::Warn(const Util::String& msg) const
-{
-    if (IO::Console::HasInstance() && IO::Console::Instance()->IsOpen())
-        IO::Console::Instance()->Warning(msg);
-    else
-        n_printf("%s\n", msg.AsCharPtr());
-}
-
-//------------------------------------------------------------------------------
-/**
     Read one file and put it over the map as it is now.
 
     An action the file has and the map does not is a new action. An action both have keeps its id and takes
@@ -447,14 +647,14 @@ ActionMap::ReadFile(const Util::String& path)
     Ptr<IO::Stream> stream = IO::CreateStream(uri);
     if (!stream.isvalid())
     {
-        this->Warn("Could not open the keymap file " + path);
+        n_warning("Could not open the keymap file %s\n", path.AsCharPtr());
         return 0;
     }
 
     stream->SetAccessMode(IO::Stream::ReadAccess);
     if (!stream->Open())
     {
-        this->Warn("Could not read the keymap file " + path);
+        n_warning("Could not read the keymap file %s\n", path.AsCharPtr());
         return 0;
     }
 
@@ -462,7 +662,7 @@ ActionMap::ReadFile(const Util::String& path)
     reader->SetStream(stream);
     if (!reader->Open())
     {
-        this->Warn("Could not read the keymap file " + path + " as json");
+        n_warning("Keymap file %s not a valid json!\n", path.AsCharPtr());
         if (stream->IsOpen())
             stream->Close();
         return 0;
@@ -479,22 +679,67 @@ ActionMap::ReadFile(const Util::String& path)
                 continue;
 
             const IndexT player = reader->GetInt("player");
-            const DeviceType device = DeviceFromString(reader->GetString("device"));
-            const IndexT deviceIndex = reader->GetOptInt("deviceIndex", player);
-
             if (player < 0 || player >= MaxPlayers)
             {
-                this->Warn("Keymap file " + path + " has a player outside the players the map holds");
-                continue;
-            }
-            if (device == InvalidDevice)
-            {
-                this->Warn("Keymap file " + path + " has a player with a device nothing knows: " + reader->GetString("device"));
+                n_warning("Keymap file %s has a player outside the players the map holds\n", path.AsCharPtr());
                 continue;
             }
 
-            this->SetPlayerDevice(player, device, deviceIndex);
-            appliedPlayers++;
+            // The file's devices replace the ones the slot had, the same way a file's bindings replace an
+            // action's bindings
+            this->players[player].numDevices = 0;
+
+            IndexT slotDevices = 0;
+            if (reader->HasAttr("devices") && reader->SetToNode("devices") && reader->SetToFirstChild())
+            {
+                do
+                {
+                    if (!reader->IsObject())
+                        continue;
+
+                    const DeviceType device = DeviceFromString(reader->GetString("device"));
+                    if (device == InvalidDevice)
+                    {
+                        n_warning("Keymap file %s has a player with an unknown device: %s\n", path.AsCharPtr(), reader->GetString("device").AsCharPtr());
+                        continue;
+                    }
+
+                    // deviceIndex is the game pad slot. The keyboard and mouse always use 0, because the input
+                    // server has one of each
+                    const IndexT deviceIndex = reader->GetOptInt("deviceIndex", player);
+
+                    if (!this->AddPlayerDevice(player, device, device == GamePadDevice ? deviceIndex : 0))
+                    {
+                        n_warning("Keymap file %s has more devices on player %d than the map holds\n",
+                            path.AsCharPtr(), (int)player);
+                        break;
+                    }
+                    slotDevices++;
+                }
+                while (reader->SetToNextChild());
+
+                // SetToNextChild left the reader on the devices node, so step back to the player before the
+                // next player is read
+                reader->SetToParent();
+            }
+            else if (reader->HasAttr("device"))
+            {
+                // A player with one device can write it as a single name
+                const DeviceType device = DeviceFromString(reader->GetString("device"));
+                if (device == InvalidDevice)
+                {
+                    n_warning("Keymap file %s has a player with an unknown device: %s\n",
+                        path.AsCharPtr(), reader->GetString("device").AsCharPtr());
+                    continue;
+                }
+
+                const IndexT deviceIndex = reader->GetOptInt("deviceIndex", player);
+                this->AddPlayerDevice(player, device, device == GamePadDevice ? deviceIndex : 0);
+                slotDevices++;
+            }
+
+            if (slotDevices > 0)
+                appliedPlayers++;
         }
         while (reader->SetToNextChild());
     }
@@ -540,27 +785,31 @@ ActionMap::ReadFile(const Util::String& path)
                     const SourceType source = SourceFromString(reader->GetString("source"));
                     if (source == InvalidSource)
                     {
-                        this->Warn("Keymap file " + path + " has a source nothing knows: " + reader->GetString("source"));
+                        n_warning("Keymap file %s has an unknown source: %s\n",
+                            path.AsCharPtr(), reader->GetString("source").AsCharPtr());
                         continue;
                     }
 
                     const IndexT code = CodeFromString(source, reader->GetString("code"));
                     if (code == InvalidIndex)
                     {
-                        this->Warn("Keymap file " + path + " has a code that is not one on " + SourceToString(source) + ": " + reader->GetString("code"));
+                        n_warning("Keymap file %s has a code that is not one on %s: %s\n",
+                            path.AsCharPtr(), SourceToString(source).AsCharPtr(), reader->GetString("code").AsCharPtr());
                         continue;
                     }
 
                     // A mouse move or a wheel only answers with a value, so a digital action cannot use one
                     if (kind == DigitalAction && (source == MouseMoveSource || source == MouseWheelSource))
                     {
-                        this->Warn("Keymap file " + path + " has a digital action bound to " + SourceToString(source) + ", which only answers as an analog");
+                        n_warning("Keymap file %s has a digital action bound to %s, which only answers as an analog\n",
+                            path.AsCharPtr(), SourceToString(source).AsCharPtr());
                         continue;
                     }
 
                     if (entry.numBindings >= MaxBindingsPerAction)
                     {
-                        this->Warn("Action " + name + " in " + path + " has more bindings than the map holds");
+                        n_warning("Action %s in %s has more bindings than the map holds\n",
+                            name.AsCharPtr(), path.AsCharPtr());
                         break;
                     }
 
@@ -599,7 +848,7 @@ ActionMap::ReadFile(const Util::String& path)
     reader->Close();
 
     if (appliedPlayers > 0 || appliedActions > 0)
-        this->Warn("Read " + String::Sprintf("%d", (int)appliedActions) + " actions from " + path);
+        n_warning("Read %d actions from %s\n", (int)appliedActions, path.AsCharPtr());
 
     return appliedActions;
 }
@@ -626,29 +875,48 @@ ActionMap::Load()
 
 //------------------------------------------------------------------------------
 /**
-    Write every action as it is now, to the player's file. The definitions file is never written, so a
-    rebinding changes the player's file and the project's definitions stay as they are.
+*/
+bool
+ActionMap::LoadFrom(const Util::String& path)
+{
+    if (!this->isOpen)
+        return false;
+
+    return this->ReadFile(path) > 0;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 bool
 ActionMap::Save()
 {
-    if (!this->isOpen || this->userPath.IsEmpty())
+    return this->SaveTo(this->userPath);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ActionMap::SaveTo(const Util::String& path)
+{
+    if (!this->isOpen || path.IsEmpty())
         return false;
 
-    const IO::URI uri(this->userPath);
+    const IO::URI uri(path);
     IO::EnsureDirectoriesForFile(uri);
 
     Ptr<IO::Stream> stream = IO::CreateStream(uri);
     if (!stream.isvalid())
     {
-        this->Warn("Could not open the keymap file " + this->userPath + " for writing");
+        n_warning("Could not open the keymap file %s for writing\n", path.AsCharPtr());
         return false;
     }
 
     stream->SetAccessMode(IO::Stream::WriteAccess);
     if (!stream->Open())
     {
-        this->Warn("Could not write the keymap file " + this->userPath);
+        n_warning("Could not write the keymap file %s\n", path.AsCharPtr());
         return false;
     }
 
@@ -656,7 +924,7 @@ ActionMap::Save()
     writer->SetStream(stream);
     if (!writer->Open())
     {
-        this->Warn("Could not write the keymap file " + this->userPath);
+        n_warning("Could not write the keymap file %s\n", path.AsCharPtr());
         if (stream->IsOpen())
             stream->Close();
         return false;
@@ -668,18 +936,36 @@ ActionMap::Save()
     writer->BeginArray("players");
     for (IndexT p = 0; p < MaxPlayers; p++)
     {
+        const PlayerSlot& slot = this->players[p];
+
         writer->BeginObject();
         writer->Add((int)p, "player");
-        writer->Add(DeviceToString(this->players[p].device), "device");
-        writer->Add((int)this->players[p].deviceIndex, "deviceIndex");
+
+        writer->BeginArray("devices");
+        for (IndexT i = 0; i < slot.numDevices; i++)
+        {
+            writer->BeginObject();
+            writer->Add(DeviceToString(slot.devices[i].device), "device");
+            writer->Add((int)slot.devices[i].deviceIndex, "deviceIndex");
+            writer->End();
+        }
+        writer->End();
+
         writer->End();
     }
     writer->End();
 
     writer->BeginObject("actions");
+    IndexT written = 0;
     for (IndexT a = 0; a < this->actions.Size(); a++)
     {
         const ActionEntry& entry = this->actions[a];
+
+        // A removed action is not written, so the file comes back without it on the next read
+        if (entry.removed)
+            continue;
+
+        written++;
 
         writer->BeginObject(entry.name.Value());
         writer->Add(KindToString(entry.kind), "kind");
@@ -707,7 +993,7 @@ ActionMap::Save()
     // The writer writes the document to the stream when it closes, and closes the stream with it
     writer->Close();
 
-    this->Warn("Wrote " + String::Sprintf("%d", (int)this->actions.Size()) + " actions to " + this->userPath);
+    n_warning("Wrote %d actions to %s\n", (int)written, path.AsCharPtr());
 
     return true;
 }
@@ -728,12 +1014,10 @@ ActionMap::ReadBinding(const ActionEntry& action, const ActionBinding& binding, 
     outDown = false;
     outUp = false;
 
-    const PlayerSlot& slot = this->players[playerIndex];
-
     switch (binding.source)
     {
         case KeySource:
-            if (slot.device != KeyboardMouseDevice || !keyboard.isvalid())
+            if (!this->PlayerHasDevice(playerIndex, KeyboardMouseDevice) || !keyboard.isvalid())
                 return 0.0f;
             if (!keyboard->KeyPressed((Input::Key::Code)binding.code))
                 return 0.0f;
@@ -744,7 +1028,7 @@ ActionMap::ReadBinding(const ActionEntry& action, const ActionBinding& binding, 
             return binding.scale;
 
         case MouseButtonSource:
-            if (slot.device != KeyboardMouseDevice || !mouse.isvalid())
+            if (!this->PlayerHasDevice(playerIndex, KeyboardMouseDevice) || !mouse.isvalid())
                 return 0.0f;
             if (!mouse->ButtonPressed((Input::MouseButton::Code)binding.code))
                 return 0.0f;
@@ -753,7 +1037,7 @@ ActionMap::ReadBinding(const ActionEntry& action, const ActionBinding& binding, 
             return binding.scale;
 
         case GamePadButtonSource:
-            if (slot.device != GamePadDevice || !gamePad.isvalid() || !gamePad->IsConnected())
+            if (!this->PlayerHasDevice(playerIndex, GamePadDevice) || !gamePad.isvalid() || !gamePad->IsConnected())
                 return 0.0f;
             if (!gamePad->ButtonPressed((GamePad::Button)binding.code))
                 return 0.0f;
@@ -762,17 +1046,17 @@ ActionMap::ReadBinding(const ActionEntry& action, const ActionBinding& binding, 
             return binding.scale;
 
         case GamePadAxisSource:
-            if (slot.device != GamePadDevice || !gamePad.isvalid() || !gamePad->IsConnected())
+            if (!this->PlayerHasDevice(playerIndex, GamePadDevice) || !gamePad.isvalid() || !gamePad->IsConnected())
                 return 0.0f;
             return gamePad->GetAxisValue((GamePad::Axis)binding.code) * binding.scale;
 
         case MouseMoveSource:
-            if (slot.device != KeyboardMouseDevice || !mouse.isvalid())
+            if (!this->PlayerHasDevice(playerIndex, KeyboardMouseDevice) || !mouse.isvalid())
                 return 0.0f;
             return (binding.code == 1 ? mouse->GetMovement().y : mouse->GetMovement().x) * action.sensitivity * binding.scale;
 
         case MouseWheelSource:
-            if (slot.device != KeyboardMouseDevice || !mouse.isvalid())
+            if (!this->PlayerHasDevice(playerIndex, KeyboardMouseDevice) || !mouse.isvalid())
                 return 0.0f;
             return ((mouse->WheelForward() ? 1.0f : 0.0f) - (mouse->WheelBackward() ? 1.0f : 0.0f)) * action.sensitivity * binding.scale;
 
@@ -798,11 +1082,19 @@ ActionMap::Evaluate()
 
     for (IndexT p = 0; p < MaxPlayers; p++)
     {
-        const Ptr<Input::GamePad> gamePad = (p < (IndexT)server->GetMaxNumLocalPlayers()) ? server->GetDefaultGamePad(p) : nullptr;
+        // The pad a player reads is the slot the player names, which is not always the player number
+        const IndexT padIndex = this->GetPlayerDeviceIndex(p, GamePadDevice);
+        const Ptr<Input::GamePad> gamePad =
+            (padIndex != InvalidIndex && padIndex < (IndexT)server->GetMaxNumLocalPlayers()) ? server->GetDefaultGamePad(padIndex) : nullptr;
 
         for (IndexT a = 0; a < this->actions.Size(); a++)
         {
             const ActionEntry& action = this->actions[a];
+
+            // A removed action keeps its slot so the ids after it stay, but it answers for nothing
+            if (action.removed)
+                continue;
+
             ActionState& state = this->states[p * MaxActions + a];
             ActionPrev& previous = this->prev[p * MaxActions + a];
 

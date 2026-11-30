@@ -126,8 +126,8 @@ ActionMapTest::Run()
     VERIFY(WriteFile(defaultPath,
         "{"
         "  \"players\": ["
-        "    { \"player\": 0, \"device\": \"keyboardmouse\", \"deviceIndex\": 0 },"
-        "    { \"player\": 1, \"device\": \"gamepad\", \"deviceIndex\": 0 }"
+        "    { \"player\": 0, \"devices\": [ { \"device\": \"keyboardmouse\" } ] },"
+        "    { \"player\": 1, \"devices\": [ { \"device\": \"gamepad\", \"deviceIndex\": 0 } ] }"
         "  ],"
         "  \"actions\": {"
         "    \"Interact\": { \"kind\": \"digital\", \"bindings\": [ { \"source\": \"key\", \"code\": \"E\" } ] },"
@@ -199,6 +199,8 @@ ActionMapTest::Run()
     RunFrame(server, NoEvent());
     VERIFY(map->GetPlayerDevice(0) == Input::KeyboardMouseDevice);
     VERIFY(map->GetPlayerDevice(1) == Input::GamePadDevice);
+    VERIFY(map->GetPlayerDeviceIndex(1, Input::GamePadDevice) == 0);
+    VERIFY(map->GetPlayerDeviceIndex(0, Input::GamePadDevice) == InvalidIndex);
     VERIFY(Input::IsActionHeld(backward, 0));
     VERIFY(!Input::IsActionHeld(backward, 1));
 
@@ -207,12 +209,13 @@ ActionMapTest::Run()
     VERIFY(Input::GetActionValue(zoom, 0) == 0.0f);
     VERIFY(!Input::IsActionHeld(zoom, 0));
 
-    // The player file goes over the definitions. This is the file a player would edit
+    // The player file goes over the definitions. This is the file a player would edit. Player 0 writes its one
+    // device as a single name, which is the short form the reader also takes
     VERIFY(WriteFile(userPath,
         "{"
         "  \"players\": ["
         "    { \"player\": 0, \"device\": \"gamepad\", \"deviceIndex\": 0 },"
-        "    { \"player\": 1, \"device\": \"keyboardmouse\" }"
+        "    { \"player\": 1, \"devices\": [ { \"device\": \"keyboardmouse\" } ] }"
         "  ],"
         "  \"actions\": {"
         "    \"Interact\": { \"kind\": \"digital\", \"bindings\": [ { \"source\": \"key\", \"code\": \"Q\", \"mods\": \"ctrl\" } ] },"
@@ -258,6 +261,19 @@ ActionMapTest::Run()
     VERIFY(!Input::IsActionHeld(interact, 0));
     VERIFY(Input::GetLastActionPlayer(interact) == 1);
 
+    // A player can hold both devices, which is the usual case for a single character. Put the keyboard on
+    // player 0 as well and the same key answers for it again
+    VERIFY(map->AddPlayerDevice(0, Input::KeyboardMouseDevice, 0));
+    VERIFY(map->PlayerHasDevice(0, Input::GamePadDevice));
+    VERIFY(map->PlayerHasDevice(0, Input::KeyboardMouseDevice));
+
+    RunFrame(server, NoEvent());
+    VERIFY(Input::IsActionHeld(interact, 0));
+    VERIFY(Input::IsActionHeld(interact, 1));
+
+    // A slot holds at most MaxDevicesPerPlayer devices
+    VERIFY(!map->AddPlayerDevice(0, Input::GamePadDevice, 1));
+
     // Save writes the player file, and what it writes is the map as it is now, so reading it back gives the
     // same thing
     VERIFY(map->Save());
@@ -269,6 +285,10 @@ ActionMapTest::Run()
     VERIFY(map->GetBindingCount(interact) == 1);
     VERIFY(map->GetBinding(interact, 0).code == (IndexT)Input::Key::Q);
 
+    // Both devices on player 0 survive the write and the read
+    VERIFY(map->PlayerHasDevice(0, Input::GamePadDevice));
+    VERIFY(map->PlayerHasDevice(0, Input::KeyboardMouseDevice));
+
     // An id you keep is still the same action after a reload
     VERIFY(map->FindAction("Interact") == interact);
 
@@ -279,8 +299,56 @@ ActionMapTest::Run()
     VERIFY(map->Load());
     VERIFY(map->GetBinding(interact, 0).code == (IndexT)Input::Key::E);
 
+    // A rename keeps the id, because the id is the index the reads take. The name is what the lookup uses, so
+    // the old name is gone and the new one points at the same action
+    VERIFY(map->RenameAction(interact, "Grab"));
+    VERIFY(map->FindAction("Grab") == interact);
+    VERIFY(map->FindAction("Interact") == Input::InvalidAction);
+
+    // The reads go through the id, so a rename does not change what the action answers for
+    RunFrame(server, KeyEvent(Input::InputEvent::KeyDown, Input::Key::E));
+    VERIFY(Input::IsActionHeld(interact, 0));
+
+    // A name another action already has is not taken, and an empty name is not taken. The action keeps the
+    // name it had
+    VERIFY(!map->RenameAction(interact, "Forward"));
+    VERIFY(!map->RenameAction(interact, Util::String()));
+    VERIFY(map->FindAction("Grab") == interact);
+
+    // The name the action already has is allowed, because that is the same action
+    VERIFY(map->RenameAction(interact, "Grab"));
+
+    // A removed action keeps its slot, because an id is the index the reads take and the actions after it must
+    // not move. The name is out of the lookup and the action answers for nothing
+    VERIFY(map->RemoveAction(interact));
+    VERIFY(map->IsRemoved(interact));
+    VERIFY(map->FindAction("Grab") == Input::InvalidAction);
+    VERIFY(!Input::IsActionHeld(interact, 0));
+    VERIFY(Input::GetLastActionPlayer(interact) == InvalidIndex);
+
+    // A new action takes a new slot at the end rather than the one the removed action left, and the ids that
+    // were there before stay where they are
+    const Input::ActionId grab = map->Register("Grab", Input::DigitalAction);
+    VERIFY(grab != Input::InvalidAction);
+    VERIFY(grab != interact);
+    VERIFY(map->FindAction("Grab") == grab);
+    VERIFY(map->FindAction("Forward") == forward);
+
+    // An action that is not in use is not removed, and one that is already removed is not removed again
+    VERIFY(!map->RemoveAction(Input::InvalidAction));
+    VERIFY(!map->RemoveAction(interact));
+
+    // A removed action is not written, so the file holds the actions that are still there. Reload does not
+    // give the slot back, so the name the definitions file still has becomes a new action at the end
+    VERIFY(map->Save());
+    VERIFY(map->Load());
+    VERIFY(map->IsRemoved(interact));
+    VERIFY(map->FindAction("Grab") == grab);
+    VERIFY(map->FindAction("Interact") != interact);
+
     RemoveFile(defaultPath);
     RemoveFile(userPath);
+    RemoveFile("temp:actionmap-test-none.json");
 
     server->Close();
     server = nullptr;

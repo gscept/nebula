@@ -42,6 +42,7 @@ class FileBrowserModal;
 class ConfirmModal;
 class CommandPalette;
 class KeybindsModal;
+class KeymapModal;
 
 class EditorCore : public Shell
 {
@@ -293,6 +294,8 @@ private:
     Ptr<CommandPalette> commandPalette;
     /// the keybinds table, which the 'keybinds' command and the toolbar button open
     Ptr<KeybindsModal> keybindsModal;
+    /// the keymap table, which the 'keymap' command and the toolbar button open
+    Ptr<KeymapModal> keymapModal;
     EditorPanel* focusedPanel;
     /// the panel last worked in. Unlike the focus it stays when the focus goes to a menu, a modal
     /// or nothing, so Edit > Undo and the toolbar act on what was being edited before the click

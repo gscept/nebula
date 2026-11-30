@@ -19,6 +19,7 @@
 #include "neweditor/widgets/confirmmodal.h"
 #include "neweditor/widgets/commandpalette.h"
 #include "neweditor/widgets/keybindsmodal.h"
+#include "neweditor/widgets/keymapmodal.h"
 #include "neweditor/base/drawsurface.h"
 #include "neweditor/base/iconfont.h"
 #include "neweditor/base/iconregistry.h"
@@ -144,6 +145,11 @@ EditorCore::Setup()
     // opened by a command its Setup registers
     this->keybindsModal = KeybindsModal::Create();
     this->keybindsModal->Setup(this);
+
+    // The keymap table, the same shape. It edits the project's definitions rather than its own file, so the
+    // game reads what it changes
+    this->keymapModal = KeymapModal::Create();
+    this->keymapModal->Setup(this);
 
     // The undo stacks and the selection are the scene's, so the commands that run them are
     // registered once
@@ -315,6 +321,12 @@ EditorCore::Close()
     {
         this->keybindsModal->Discard();
         this->keybindsModal = nullptr;
+    }
+
+    if (this->keymapModal != nullptr)
+    {
+        this->keymapModal->Discard();
+        this->keymapModal = nullptr;
     }
 
     this->pendingClose = InvalidIndex;
@@ -548,16 +560,26 @@ EditorCore::DrawShell()
         const char* panelsGlyph = IconGlyph("layout-panel-left");
         const char* paletteGlyph = IconGlyph("square-terminal");
         const char* keybindGlyph = IconGlyph("keyboard");
+        const char* keymapGlyph = IconGlyph("table");
 
-        if (panelsGlyph != nullptr && paletteGlyph != nullptr && keybindGlyph != nullptr)
+        if (panelsGlyph != nullptr && paletteGlyph != nullptr && keybindGlyph != nullptr && keymapGlyph != nullptr)
         {
             // An icon button costs the glyph plus the frame padding on one side, and the group is put
-            // at the right end of the bar by what the three measure. The last button has the window
+            // at the right end of the bar by what the four measure. The last button has the window
             // padding after it
             const ImGuiStyle& style = ImGui::GetStyle();
-            const float groupWidth = ImGui::CalcTextSize(panelsGlyph).x + ImGui::CalcTextSize(paletteGlyph).x +
-                ImGui::CalcTextSize(keybindGlyph).x + 3 * style.FramePadding.x + 2 * style.ItemSpacing.x +
-                style.WindowPadding.x + style.FramePadding.x;
+            
+            float s1 = ImGui::CalcTextSize(panelsGlyph).x;
+            float s2 = ImGui::CalcTextSize(paletteGlyph).x;
+            float s3 = ImGui::CalcTextSize(keybindGlyph).x;
+            float s4 = ImGui::CalcTextSize(keymapGlyph).x;
+            
+            const float groupWidth = 
+                s1 + style.FramePadding.x * 2.0f + style.ItemSpacing.x +
+                s2 + style.FramePadding.x * 2.0f + style.ItemSpacing.x +
+                s3 + style.FramePadding.x * 2.0f + style.ItemSpacing.x +
+                s4 + style.FramePadding.x +
+                style.WindowPadding.x;
 
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - groupWidth);
 
@@ -571,8 +593,15 @@ EditorCore::DrawShell()
             ImGui::SameLine();
 
             ImGui::PushID("keybinds");
-            if (IconButton(keybindGlyph, "Keybinds"))
+            if (IconButton(keybindGlyph, "Shortcuts"))
                 this->ExecuteCommand("keybinds");
+            ImGui::PopID();
+
+            ImGui::SameLine();
+
+            ImGui::PushID("keymap");
+            if (IconButton(keymapGlyph, "Input Keymap"))
+                this->ExecuteCommand("keymap");
             ImGui::PopID();
 
             ImGui::SameLine();
@@ -1027,6 +1056,9 @@ EditorCore::Draw()
     if (this->keybindsModal != nullptr)
         this->keybindsModal->Draw();
 
+    if (this->keymapModal != nullptr)
+        this->keymapModal->Draw();
+
     // A feature's own popups draw with the core's, above the panels they are opened from
     const Util::Array<EditorModal>& modals = EditorFeatureRegistry::GetModals();
     for (IndexT i = 0; i < modals.Size(); i++)
@@ -1139,6 +1171,11 @@ EditorCore::QueueAction(Util::Delegate<void()> action)
 bool
 EditorCore::OnKey(Input::Key::Code key, bool isPress, Input::Modifier::Code mods)
 {
+    // A modal that is listening for a control takes the key before the keybinds do, because the key the user
+    // is pressing is for the row the modal is on
+    if (this->keymapModal != nullptr && this->keymapModal->HandleKey(key, isPress, mods))
+        return true;
+
     if (this->keybinds == nullptr)
         return false;
 

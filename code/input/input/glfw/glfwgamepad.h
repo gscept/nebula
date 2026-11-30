@@ -10,6 +10,7 @@
 */
 //------------------------------------------------------------------------------
 #include "input/base/gamepadbase.h"
+#include "util/string.h"
 
 namespace GLFW
 {
@@ -31,6 +32,9 @@ public:
 private:
     /// the edges recorded by the poll, kept so the events can be handed to the handler chain
     Util::Array<Input::InputEvent> frameEvents;
+
+    /// the joystick this handler has already reported as unmapped, so the same one is not printed every frame
+    Util::String warnedGuid;
 };
 
 } // namespace GLFW

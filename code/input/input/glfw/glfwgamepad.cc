@@ -4,6 +4,7 @@
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "input/glfw/glfwgamepad.h"
+#include "io/console.h"
 #include "GLFW/glfw3.h"
 
 namespace GLFW
@@ -72,7 +73,9 @@ GLFWGamePad::~GLFWGamePad()
     a poll before it gives the frame that was read last time.
 
     An axis keeps the value GLFW reports, with its Y positive when the thumb points down. That is not a game
-    convention. The scale on a binding is what turns it into one.
+    convention. The scale on a binding is what turns it into one. A trigger is the one axis that is not kept
+    as GLFW reports it, because it reports -1 at rest and 1 fully pressed, and Base::GamePadBase documents a
+    trigger as 0 to 1.
 */
 void
 GLFWGamePad::Poll()
@@ -88,6 +91,24 @@ GLFWGamePad::Poll()
     GLFWgamepadstate state;
     if (!glfwGetGamepadState(GLFW_JOYSTICK_1 + this->index, &state))
     {
+        if (glfwJoystickPresent(GLFW_JOYSTICK_1 + this->index))
+        {
+            const char* guid = glfwGetJoystickGUID(GLFW_JOYSTICK_1 + this->index);
+            if (guid != nullptr && this->warnedGuid != Util::String(guid))
+            {
+                this->warnedGuid = guid;
+
+                const char* name = glfwGetJoystickName(GLFW_JOYSTICK_1 + this->index);
+                const Util::String msg = Util::String("Joystick ") + (name != nullptr ? Util::String(name) : Util::String("Unknown")) +
+                    " has no gamepad mapping, guid " + Util::String(guid);
+
+                if (IO::Console::HasInstance() && IO::Console::Instance()->IsOpen())
+                    IO::Console::Instance()->Warning(msg);
+                else
+                    n_printf("%s\n", msg.AsCharPtr());
+            }
+        }
+
         this->isConnected = false;
 
         // A pad that is not there has no value, so put the axes back to 0 rather than leave them at what the
@@ -120,7 +141,15 @@ GLFWGamePad::Poll()
 
     for (IndexT i = 0; i <= GLFW_GAMEPAD_AXIS_LAST; i++)
     {
-        this->axisValues[glfwAxisToCode[i]] = state.axes[i];
+        float value = state.axes[i];
+
+        // A thumb reports -1 to 1 with 0 at the rest position. A trigger reports -1 at rest and 1 fully
+        // pressed, so it is put on the 0 to 1 range Base::GamePadBase documents. Read the way GLFW reports
+        // it, a trigger that is not touched answers as a full value in the negative direction
+        if (i == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER || i == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER)
+            value = (value + 1.0f) * 0.5f;
+
+        this->axisValues[glfwAxisToCode[i]] = value;
     }
 }
 
