@@ -51,6 +51,10 @@ jobs:
           vulkan-query-version: 1.4.304.1
           vulkan-components: SPIRV-Tools, Vulkan-Headers, Vulkan-Loader
           vulkan-use-cache: true
+
+      - uses: parafoxia/pip-install@v1
+        with:
+           packages: fonttools
       
       - name: Clone dependencies
         run: |
