@@ -308,6 +308,244 @@ namespace NST
         }
     }
 
+    /// <summary>
+    /// A property that answers the activation gate. The gate and the frame count are what the test sets, and the
+    /// counters are what it reads at the beginning of the frame, before that frame's events have run.
+    /// </summary>
+    [ExportType]
+    public class GateTestProperty : Property
+    {
+        public bool gate;
+        public int framesUntilDone;
+        public int activateCalls;
+        public int deactivateCalls;
+        public int frameCalls;
+
+        public override bool ShouldActivate()
+        {
+            return this.gate;
+        }
+
+        public override bool ShouldDeactivate()
+        {
+            return this.framesUntilDone > 0 && this.frameCalls >= this.framesUntilDone;
+        }
+
+        public override void OnActivate()
+        {
+            this.activateCalls++;
+        }
+
+        public override void OnDeactivate()
+        {
+            this.deactivateCalls++;
+        }
+
+        public override void OnFrame()
+        {
+            this.frameCalls++;
+        }
+
+        public override FrameEvent[] AcceptedEvents()
+        {
+            return [FrameEvent.OnFrame];
+        }
+    }
+
+    /// <summary>
+    /// An ActionProperty that counts what its queue does to it. It says its action is done after a number of
+    /// frames, which is what lets the queue move on to the next action.
+    /// </summary>
+    [ExportType]
+    public class QueueTestProperty : ActionProperty
+    {
+        public int activateCalls;
+        public int deactivateCalls;
+        public int frontCalls;
+        public int removedCalls;
+        public int frameCalls;
+        public int eventCalls;
+        public int loopCalls;
+        public int framesUntilDone;
+
+        public override bool ShouldDeactivate()
+        {
+            return this.framesUntilDone > 0 && this.frameCalls >= this.framesUntilDone;
+        }
+
+        public override void OnActivate()
+        {
+            this.activateCalls++;
+        }
+
+        public override void OnDeactivate()
+        {
+            this.deactivateCalls++;
+        }
+
+        public override void OnFrame()
+        {
+            this.frameCalls++;
+        }
+
+        public override void OnBecomeFrontOfQueue()
+        {
+            this.frontCalls++;
+        }
+
+        public override void OnRemovedFromQueue()
+        {
+            this.removedCalls++;
+        }
+
+        public void OnEventAction(float delta)
+        {
+            this.eventCalls++;
+        }
+
+        public bool OnLoopAction(float delta)
+        {
+            this.loopCalls++;
+            return this.loopCalls < 2;
+        }
+
+        public override FrameEvent[] AcceptedEvents()
+        {
+            return [FrameEvent.OnFrame];
+        }
+    }
+
+    /// <summary>
+    /// A property that reads a sibling from OnActivate. The add does not activate, so the entity has all the
+    /// properties it was given before any of them runs OnActivate. The test adds this one before its sibling
+    /// and checks that OnActivate still saw it
+    /// </summary>
+    [ExportType]
+    public class OrderTestProperty : Property
+    {
+        public int activateCalls;
+        public bool sawSibling;
+
+        public override void OnActivate()
+        {
+            this.activateCalls++;
+            this.sawSibling = this.Entity.HasProperty<SiblingTestProperty>();
+        }
+    }
+
+    /// <summary>
+    /// The sibling OrderTestProperty reads. It only has to be on the entity
+    /// </summary>
+    [ExportType]
+    public class SiblingTestProperty : Property
+    {
+        public int activateCalls;
+
+        public override void OnActivate()
+        {
+            this.activateCalls++;
+        }
+    }
+
+    /// <summary>
+    /// A property that does not say which events it wants, which is what the detection answers for: the
+    /// events it gets are the ones its class has a method for. It overrides two of them and hides a third,
+    /// and a hidden method is not a virtual slot, so the call still goes to Property and its counter stays
+    /// at zero.
+    /// </summary>
+    [ExportType]
+    public class DetectedEventProperty : Property
+    {
+        public int beginCalls;
+        public int endCalls;
+        public int frameCalls;
+
+        public override void OnBeginFrame()
+        {
+            this.beginCalls++;
+        }
+
+        public override void OnEndFrame()
+        {
+            this.endCalls++;
+        }
+
+        // Not an override, so it is not on the accepted events and this is never reached
+        public new void OnFrame()
+        {
+            this.frameCalls++;
+        }
+    }
+
+    /// <summary>
+    /// A class that inherits the overrides rather than making its own. The detection looks at where a method
+    /// is declared, so an inherited override is still an override
+    /// </summary>
+    [ExportType]
+    public class DetectedEventSubclass : DetectedEventProperty
+    {
+    }
+
+    /// <summary>
+    /// A property that still says its events. An explicit list wins over what the detection finds, which is
+    /// the case that is left for it: naming an event the class has no method for, or taking one of the
+    /// detected events away. Here OnFrame is a method the class has and the list leaves out
+    /// </summary>
+    [ExportType]
+    public class ExplicitEventProperty : Property
+    {
+        public int beginCalls;
+        public int frameCalls;
+
+        public override void OnBeginFrame()
+        {
+            this.beginCalls++;
+        }
+
+        public override void OnFrame()
+        {
+            this.frameCalls++;
+        }
+
+        public override FrameEvent[] AcceptedEvents()
+        {
+            return [FrameEvent.OnBeginFrame];
+        }
+    }
+
+    /// <summary>
+    /// A property that throws on the frame path, which is the path the fault guard is on. The guard is what keeps
+    /// the engine alive: a managed exception cannot come back through the [UnmanagedCallersOnly] boundary, so
+    /// without it this test would take the process down instead of reporting.
+    /// </summary>
+    [ExportType]
+    public class FaultTestProperty : Property
+    {
+        public int frameCalls;
+        public int activateCalls;
+
+        public override bool ShouldActivate()
+        {
+            return true;
+        }
+
+        public override void OnActivate()
+        {
+            this.activateCalls++;
+        }
+
+        public override void OnFrame()
+        {
+            this.frameCalls++;
+            throw new InvalidOperationException("Simulated plugin fault");
+        }
+
+        public override FrameEvent[] AcceptedEvents()
+        {
+            return [FrameEvent.OnFrame];
+        }
+    }
+
     [ExportType]
     public class ExportedState : IHotReloadManaged
     {
@@ -465,6 +703,17 @@ namespace NST
         [return: MarshalAs(UnmanagedType.I1)]
         public static extern bool ResolveThroughExtension(string baseText, string keys, string expected);
 
+        // The reference hooks, read through the extension the same way the document reads them. The references
+        // come back as the block of "path\tguid" lines the extension hands over, because this side cannot read
+        // the container C++ holds them in
+        [DllImport("__Internal", EntryPoint = "TextRefsMatch")]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool TextRefsMatch(string text, string expectedPairs);
+
+        [DllImport("__Internal", EntryPoint = "RemappedTextMatches")]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool RemappedTextMatches(string text, string pairs, string expected);
+
         // The override marker, read through the callback the test installed. A row asks for one key at a time,
         // and this is the only way this side can see which key it asked about
         [DllImport("__Internal", EntryPoint = "SetAuthoredAnswer")]
@@ -521,6 +770,9 @@ namespace NST
         [DllImport("__Internal", EntryPoint = "InputTestPutMouseMove")]
         public static extern void InputTestPutMouseMove(float x, float y);
 
+        [DllImport("__Internal", EntryPoint = "InputTestWarpMouse")]
+        public static extern void InputTestWarpMouse(float x, float y);
+
         [DllImport("__Internal", EntryPoint = "InputTestPutMouseWheel")]
         public static extern void InputTestPutMouseWheel(int clicks);
 
@@ -536,12 +788,74 @@ namespace NST
         [DllImport("__Internal", EntryPoint = "InputTestCaptureKeyboard")]
         public static extern void InputTestCaptureKeyboard([MarshalAs(UnmanagedType.I1)] bool capture);
 
+        // The action mirror. The entry size and the two constants are stated on both sides, and an action is
+        // put on the map through these so the read can be compared.
+        [DllImport("__Internal", EntryPoint = "ActionTestEntrySize")]
+        public static extern int ActionTestEntrySize();
+
+        [DllImport("__Internal", EntryPoint = "ActionTestMaxActions")]
+        public static extern int ActionTestMaxActions();
+
+        [DllImport("__Internal", EntryPoint = "ActionTestMaxPlayers")]
+        public static extern int ActionTestMaxPlayers();
+
+        [DllImport("__Internal", EntryPoint = "ActionTestRegister")]
+        public static extern int ActionTestRegister(string name, int kind, float deadzone);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestAddBinding")]
+        public static extern void ActionTestAddBinding(int action, int source, int code);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestSetPaths")]
+        public static extern void ActionTestSetPaths(string defaultPath, string userPath);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestWriteFile")]
+        public static extern int ActionTestWriteFile(string path, string text);
+
+        [DllImport("__Internal", EntryPoint = "ActionTestRemoveFile")]
+        public static extern void ActionTestRemoveFile(string path);
+
+        [DllImport("__Internal", EntryPoint = "InputTestPollFrame")]
+        public static extern void InputTestPollFrame();
+
+        // The layout the engine has for a component. The generator builds the managed struct from its
+        // own size table, so the test compares that table against these numbers, which come from the
+        // compiler. An id that was never registered has no layout to read, so the caller checks it first
+        [DllImport("__Internal", EntryPoint = "ComponentTypeSizeForManaged")]
+        public static extern uint ComponentTypeSize(uint componentId);
+
+        [DllImport("__Internal", EntryPoint = "ComponentNumFieldsForManaged")]
+        public static extern uint ComponentNumFields(uint componentId);
+
+        [DllImport("__Internal", EntryPoint = "ComponentFieldOffsetForManaged")]
+        public static extern uint ComponentFieldOffset(uint componentId, uint fieldIndex);
+
+        // The name comes into a buffer this side owns, because a DllImport that returns a string makes
+        // the marshaler free the pointer it was given, and that pointer is the engine's string
+        [DllImport("__Internal", EntryPoint = "ComponentFieldNameForManaged")]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public static extern bool ComponentFieldName(uint componentId, uint fieldIndex, StringBuilder buffer, int bufferSize);
+
+        // MemDb::AttributeId::Invalid(), which is what a name that was never registered answers with
+        public const uint InvalidComponentId = 0xFFFF;
+
 
         public static void Verify(bool test,
         [CallerFilePath] string filePath = "",
         [CallerLineNumber] int lineNumber = 0)
         {
             VERIFY(test, filePath, lineNumber);
+        }
+
+        // The log hook. The engine has to take the message as an argument rather than as the format string,
+        // because the message is plugin text and a percent in it reads past the argument list. This is the check
+        // that a message with percents in it comes through without taking the run down
+        [DllImport("__Internal", EntryPoint = "N_Log")]
+        public static extern void LogHook(string logDomain, string logLevel, string message, int fatal, IntPtr userData);
+
+        public static void TestLogFormat()
+        {
+            LogHook("nsharp", "warning", "100%s done\n", 0, IntPtr.Zero);
+            Verify(true);
         }
 
         /// <summary>
@@ -645,6 +959,13 @@ namespace NST
 
             Verify(PropertyLevelFormat.HasProperty(targetId, "NoSuchProperty") == 0);
             Verify(PropertyLevelFormat.HasProperty(targetId, "FormatTestProperty") == 1);
+
+            // A text with nothing in it names nothing, which is what an instance that authored nothing and a
+            // chain that has nothing for the extension both answer with. The exact apply takes everything off,
+            // and that is what makes a property the prefab lost disappear from an instance
+            ApplyEntityText(targetId, "");
+
+            Verify(PropertyLevelFormat.HasProperty(targetId, "FormatTestProperty") == 0);
         }
 
         /// <summary>
@@ -667,6 +988,13 @@ namespace NST
             Verify(keys.Count == 2);
             Verify(keys.Count > 1 && keys[0] == "A.x" && keys[1] == "B.y");
 
+            // A node the text carries as null names the property with nothing for it, which is what an
+            // instance says when it took a property its prefab has off. It is still a key, and the merge
+            // lets it win over the base rather than reading it as the key being missing
+            keys = PropertyLevelFormat.CollectKeys("{\"FormatTestProperty\":null}");
+            Verify(keys.Count == 1);
+            Verify(keys.Count > 0 && keys[0] == "FormatTestProperty");
+
             // The key the instance authored takes its value and the rest still comes from the prefab. A diff
             // would not do this: a field the instance set to the same value as the prefab would start
             // following the prefab, which is not what an authored field means
@@ -678,6 +1006,11 @@ namespace NST
             // text the entity would be written with when nothing changed
             merged = PropertyLevelFormat.MergeJson("{\"B\":{\"y\":2},\"A\":{\"x\":1}}", "{\"A\":{\"x\":3}}");
             Verify(merged == "{\"A\":{\"x\":3},\"B\":{\"y\":2}}");
+
+            // A node the override carries as null wins over the base's node for it, which is what makes a
+            // property the instance took off its chain stay off
+            merged = PropertyLevelFormat.MergeJson(baseText, "{\"FormatTestProperty\":null}");
+            Verify(merged == "{\"FormatTestProperty\":null}");
 
             // A text with nothing in it changes nothing
             Verify(PropertyLevelFormat.MergeJson(baseText, "") == baseText);
@@ -706,6 +1039,12 @@ namespace NST
                 string partial = PropertyLevelFormat.BuildJsonText(source, only);
                 Verify(partial == "{\"FormatTestProperty\":{\"id\":7}}");
 
+                // The key naming the whole node is what an instance writes when it took the property off its
+                // chain: the node as null, which is what both the merge and the apply read as absent
+                only.Clear();
+                only.Add("FormatTestProperty");
+                Verify(PropertyLevelFormat.BuildJsonText(source, only) == "{\"FormatTestProperty\":null}");
+
                 // A property with none of its keys authored has nothing to say, which is what keeps an
                 // instance that changed nothing from carrying the prefab's whole value
                 only.Clear();
@@ -732,6 +1071,15 @@ namespace NST
             // The fields come out in the order a property is written with, not the order the keys were given in
             Verify(PropertyLevelFormat.Resolve(baseText, "FormatTestProperty.scale\nFormatTestProperty.id")
                 == "{\"FormatTestProperty\":{\"id\":1,\"scale\":2.5}}");
+
+            // A key with no field names the whole node, so the base's node is what the chain answers with.
+            // This is what a revert of a property the instance took off its chain puts back
+            Verify(PropertyLevelFormat.Resolve(baseText, "FormatTestProperty") == baseText);
+
+            // A base that carries the node as absent answers with that, which is not the same as a base that
+            // has nothing for it and answers with a default instance
+            Verify(PropertyLevelFormat.Resolve("{\"FormatTestProperty\":null}", "FormatTestProperty")
+                == "{\"FormatTestProperty\":null}");
 
             // A property the assembly does not have cannot be answered for, so it is left out of the object the
             // keys are written into, and keys that name nothing answer with nothing
@@ -833,6 +1181,136 @@ namespace NST
             // A reference the map has nothing for is nothing the file can name, and it reads as no entity
             PropertyLevelFormat.SetRefContext("");
             Verify(PropertyLevelFormat.BuildJsonText(source, null) == "{\"RefTestProperty\":{\"target\":null}}");
+
+            // The references the text names, as this side reports them. This is the only way the level format
+            // can know which part of a text it cannot read names an entity, and the paths it answers with are
+            // the paths it can put guids back into
+            Verify(TextRefsMatch(text, "RefTestProperty.target\t" + sourceGuid));
+
+            // The same text against the other record's guid. This is what lets a text that names one file's
+            // records be written into a file that names them by its own
+            Verify(RemappedTextMatches(text, "RefTestProperty.target\t" + targetGuid,
+                "{\"RefTestProperty\":{\"target\":\"" + targetGuid + "\"}}"));
+
+            // A path given with no guid is a target the file has no record for, and that is what a file can
+            // carry: the reference written as nothing
+            Verify(RemappedTextMatches(text, "RefTestProperty.target\t", "{\"RefTestProperty\":{\"target\":null}}"));
+
+            // A path the text does not name is left as the text had it, and a call with nothing to say comes
+            // back as the text it was given
+            Verify(RemappedTextMatches(text, "RefTestProperty.other\t" + targetGuid, text));
+            Verify(RemappedTextMatches(text, "", text));
+        }
+
+        /// <summary>
+        /// The same reference across two worlds, which is what play-in-editor does: the text is written from
+        /// the entity the editor is authoring and applied onto its mirror in the sim world, and the two maps
+        /// are the same guids read against the two worlds. A reference has to answer as the mirror entity
+        /// rather than as the entity the text was written from, so the map it is read against has to name the
+        /// world the entity being applied to is in.
+        /// </summary>
+        public static void TestPropertyRefsAcrossWorlds()
+        {
+            uint simWorld = Tests.CreateTestWorld();
+            World authoring = World.Get(World.DEFAULT_WORLD);
+            World sim = World.Get(simWorld);
+            Verify(sim != null);
+            Verify(!Object.ReferenceEquals(sim, authoring));
+            if (sim == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            const string sourceGuid = "33333333-3333-3333-3333-333333333333";
+            const string targetGuid = "44444444-4444-4444-4444-444444444444";
+
+            Entity source = authoring.CreateEntity();
+            Entity target = authoring.CreateEntity();
+            Verify(source != null && target != null);
+            if (source == null || target == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            RefTestProperty property = new();
+            property.target = target;
+            source.AddProperty(property);
+
+            // The scene's map read against the authoring world, which is what the capture writes against
+            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + source.Id + ";" + targetGuid + ":" + target.Id);
+
+            string text = PropertyLevelFormat.BuildJsonText(source, null);
+            Verify(text == "{\"RefTestProperty\":{\"target\":\"" + targetGuid + "\"}}");
+
+            // The same guids read against the sim world. These are the mirror entities the scene's map gives
+            Entity simSource = sim.CreateEntity();
+            Entity simTarget = sim.CreateEntity();
+            Verify(simSource != null && simTarget != null);
+            if (simSource == null || simTarget == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + simSource.Id + ";" + targetGuid + ":" + simTarget.Id);
+
+            ApplyEntityText(simSource.Id, text);
+
+            RefTestProperty applied = simSource.GetProperty<RefTestProperty>();
+            Verify(applied != null);
+            Verify(applied != null && Object.ReferenceEquals(applied.target, simTarget));
+
+            Tests.DestroyTestWorld();
+        }
+
+        /// <summary>
+        /// A world that is emptied and refilled. The ids the refilled world produces are the same ones its
+        /// entities had before, so a mirror that keeps the entities of the content that was there before
+        /// keeps properties that are no longer on anything in the world, and those properties run against
+        /// the content that is there now. This is what a play-in-editor rebuild does to the sim world, and
+        /// it is why the mirror has to be dropped with the content rather than only when the world goes.
+        /// </summary>
+        public static void TestWorldMirrorRebuild()
+        {
+            uint simWorld = Tests.CreateTestWorld();
+            World world = World.Get(simWorld);
+            Verify(world != null);
+            if (world == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            Entity entity = world.CreateEntity();
+            Verify(entity != null);
+            if (entity == null)
+            {
+                Tests.DestroyTestWorld();
+                return;
+            }
+
+            RefTestProperty property = new();
+            entity.AddProperty(property);
+            Verify(entity.GetProperty<RefTestProperty>() != null);
+
+            UInt64 id = entity.Id;
+
+            world.ClearEntities();
+
+            // The content is gone but the world is the same object, which is the difference from Clear. A
+            // world that is destroyed takes its slot with it, and a world that is refilled keeps it
+            Verify(world.GetEntity(id) == null);
+            Verify(world.Entities.Count == 0);
+            Verify(Object.ReferenceEquals(World.Get(simWorld), world));
+
+            // The property was taken out of the manager with the entity it was attached to, so nothing runs
+            // against it for the content that comes after
+            Verify(!property.IsValid());
+            Verify(!entity.IsValid());
+
+            Tests.DestroyTestWorld();
         }
 
         /// <summary>
@@ -968,6 +1446,91 @@ namespace NST
             TestFlags read = entity.GetComponent<TestFlags>();
             Verify(read.flags32 == 0x80000000);
             Verify(read.flags64 == 0x8000000000000000);
+        }
+
+        /// <summary>
+        /// Every component type in the engine assembly and in the plugin assembly, checked against the
+        /// layout the engine reports. The managed struct is built from the generator's own size table,
+        /// so a type that is not blittable, or a field whose size or alignment the table gets wrong,
+        /// comes out as a struct that is the wrong size or that reads a field at the wrong offset, and
+        /// nothing notices until a component is copied through Marshal. The numbers here come from the
+        /// compiler, so this is the check that the two sides still agree.
+        /// </summary>
+        public static void TestComponentLayout()
+        {
+            Assembly[] assemblies = { typeof(NativeComponent).Assembly, Assembly.GetExecutingAssembly() };
+
+            foreach (Assembly assembly in assemblies)
+            {
+                foreach (Type type in assembly.GetTypes())
+                {
+                    // The interface itself answers to IsAssignableFrom, and it is not a component
+                    if (!type.IsValueType || !typeof(NativeComponent).IsAssignableFrom(type))
+                        continue;
+
+                    uint id = Api.GetComponentId(type.FullName);
+                    Verify(id != InvalidComponentId);
+                    if (id == InvalidComponentId)
+                        continue;
+
+                    Verify(Marshal.SizeOf(type) == ComponentTypeSize(id));
+
+                    // The generator adds a padding field when its own fields do not reach the native
+                    // size, and that field has no counterpart on the native side
+                    List<FieldInfo> fields = new List<FieldInfo>();
+                    foreach (FieldInfo field in type.GetFields(BindingFlags.Public | BindingFlags.Instance))
+                    {
+                        if (field.Name != "__pad")
+                            fields.Add(field);
+                    }
+
+                    Verify((uint)fields.Count == ComponentNumFields(id));
+
+                    // The names are compared too, because the level format and the inspector look a
+                    // field up by name rather than by position, so a field that moved is a different
+                    // field even when the offset happens to be right
+                    StringBuilder name = new StringBuilder(64);
+                    for (int i = 0; i < fields.Count; i++)
+                    {
+                        Verify(ComponentFieldName(id, (uint)i, name, name.Capacity));
+                        Verify(name.ToString() == fields[i].Name);
+                        Verify(Marshal.OffsetOf(type, fields[i].Name) == ComponentFieldOffset(id, (uint)i));
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The order the matrix product applies its operands. It has to be the engine's order, because a
+        /// Matrix here is the same 64 bytes a Math::mat4 is, and a composition that runs the other way gives
+        /// a different transform from the same two parts. This is the same case as
+        /// tests/mathtest/mat4test.cc, where trans123 * rotOneX is the transform that rotates and then
+        /// translates.
+        /// </summary>
+        public static void TestMatrixOrder()
+        {
+            Matrix trans = Matrix.CreateTranslation(1.0f, 2.0f, 3.0f);
+            Matrix rot = Matrix.CreateRotationX(Mathf.PiOver2);
+
+            // The right operand is the one applied first, so a point through trans * rot is rotated and
+            // then moved
+            Vector3 rotated = Vector3.Transform(Vector3.Zero, rot);
+            Vector3 throughProduct = Vector3.Transform(Vector3.Zero, trans * rot);
+            Verify(Near(throughProduct, rotated + new Vector3(1.0f, 2.0f, 3.0f)));
+
+            // The quaternion product has the same order, which is what makes a composed rotation agree with
+            // the quaternion it came from. XNA's product order did not agree, so this is the check that the
+            // two sides of this file still say the same thing
+            Quaternion q1 = Quaternion.CreateFromAxisAngle(Vector3.Up, 0.3f);
+            Quaternion q2 = Quaternion.CreateFromAxisAngle(Vector3.Right, 0.2f);
+            Vector3 byQuaternion = Vector3.Transform(Vector3.Zero, Quaternion.Multiply(q1, q2));
+            Vector3 byMatrix = Vector3.Transform(Vector3.Zero, Matrix.CreateFromQuaternion(q1) * Matrix.CreateFromQuaternion(q2));
+            Verify(Near(byQuaternion, byMatrix));
+        }
+
+        private static bool Near(Vector3 a, Vector3 b)
+        {
+            return Math.Abs(a.X - b.X) < 1e-4f && Math.Abs(a.Y - b.Y) < 1e-4f && Math.Abs(a.Z - b.Z) < 1e-4f;
         }
 
         static public TestProperty PerformTests()
@@ -1110,6 +1673,12 @@ namespace NST
     {
         public static ExportedState StaticState = new ExportedState();
         public static readonly List<ExportedState> StaticStates = new List<ExportedState>();
+
+        // The queue membership is checked across a reload, and an instance field of the app is not something the
+        // reload carries. These are the parts of the test that have to be the same objects on both sides of it
+        public static QueueTestProperty StaticQueueProperty;
+        public static Entity StaticQueueEntity;
+
         private bool testsRun;
         private int reloadCount;
         private bool reloadVerified;
@@ -1140,6 +1709,28 @@ namespace NST
         // the values the engine produced for this frame
         private double inputTimeBeforePause;
         private FixedTestProperty fixedProperty;
+
+        // The activation gate test and the action queue test. Both are read at the beginning of the frame, which
+        // is where the entity's pass has already run and where this frame's events have not
+        private GateTestProperty gateProperty;
+        private QueueTestProperty queueProperty;
+        private Entity queueEntity;
+        private ActionQueue actionQueue;
+
+        // The activation order test. Both properties are attached before the pass runs, so the one added
+        // first sees the one added second from its OnActivate
+        private OrderTestProperty orderProperty;
+        private SiblingTestProperty siblingProperty;
+
+        // The accepted events test. The detection runs once per type at registration, so the counters are
+        // what say which events each class was registered for
+        private DetectedEventProperty detectedProperty;
+        private DetectedEventSubclass detectedSubclass;
+        private ExplicitEventProperty explicitProperty;
+
+        // The fault guard. The property throws on the frame path, and the guard is what keeps the run alive
+        private FaultTestProperty faultProperty;
+        private int reportsBeforeFault;
 
         public override void OnBeginFrame()
         {
@@ -1277,6 +1868,20 @@ namespace NST
                 this.worldPropertyEntity = propertyEntity;
                 this.worldProperty = new WorldProperty { value = 7 };
                 propertyEntity.AddProperty(this.worldProperty);
+
+                // A property that is at the front of its entity's queue when the reload happens. The queue is an
+                // engine object held by the entity, so nothing walks it, and the property detach that runs before
+                // the reattach empties it. VerifyReload is where the result of that is checked.
+                Entity queueEntity = World.Get(propertyWorld).CreateEntity();
+                StaticQueueProperty = new QueueTestProperty { framesUntilDone = 0 };
+                StaticQueueEntity = queueEntity;
+                queueEntity.AddProperty(StaticQueueProperty);
+                Tests.Verify(!StaticQueueProperty.Active);
+                queueEntity.GetActionQueue().Property(queueEntity, StaticQueueProperty);
+                queueEntity.GetActionQueue().BeginExecution();
+                Tests.Verify(StaticQueueProperty.IsFrontOfQueue);
+                Tests.Verify(!StaticQueueProperty.Active);
+
                 this.syncPhase = 9;
             }
             else if (this.reloadCount < 2)
@@ -1325,8 +1930,9 @@ namespace NST
             }
             else if (this.syncPhase == 15)
             {
-                // A world the plugin did not create is simulating by default, which is the plain game case:
-                // a property attached to it is activated right away
+                // A world the plugin did not create is simulating by default, which is the plain game case.
+                // The add does not activate by itself, it records the intent, and the entity's activation
+                // pass on the next frame is what activates it
                 Tests.DestroyTestWorld();
                 this.simWorld = Tests.CreateTestWorld();
                 World world = World.Get(this.simWorld);
@@ -1335,21 +1941,31 @@ namespace NST
                 Entity entity = world.CreateEntity();
                 this.simProperty = new SimTestProperty();
                 entity.AddProperty(this.simProperty);
-                Tests.Verify(this.simProperty.Active);
-                Tests.Verify(this.simProperty.activateCalls == 1);
+                Tests.Verify(!this.simProperty.Active);
+                Tests.Verify(this.simProperty.activateCalls == 0);
 
-                // The mode is read at the beginning of the frame, so the change is seen on the next one
-                Tests.SetTestWorldSimulating(this.simWorld, false);
                 this.syncPhase = 16;
             }
             else if (this.syncPhase == 16)
+            {
+                // The pass ran at the beginning of this frame and activated it. The event for this frame has
+                // not run yet, because these checks are before the property events
+                Tests.Verify(this.simProperty.Active);
+                Tests.Verify(this.simProperty.activateCalls == 1);
+                Tests.Verify(this.simProperty.frameCalls == 0);
+
+                // The mode is read at the beginning of the frame, so the change is seen on the next one
+                Tests.SetTestWorldSimulating(this.simWorld, false);
+                this.syncPhase = 17;
+            }
+            else if (this.syncPhase == 17)
             {
                 World world = World.Get(this.simWorld);
                 Tests.Verify(!world.IsSimulating());
 
                 // The property was active, so the mode change deactivated it. Nothing runs against a property
                 // in a world that is not simulating, neither the update method nor a message. The count here is
-                // the frame it was attached in, which was a simulating one
+                // the frame the pass activated it in, which was a simulating one
                 Tests.Verify(!this.simProperty.Active);
                 Tests.Verify(this.simProperty.deactivateCalls == 1);
                 Tests.Verify(this.simProperty.frameCalls == 1);
@@ -1358,9 +1974,9 @@ namespace NST
                 Tests.Verify(this.simProperty.messageCalls == 0);
 
                 Tests.SetTestWorldSimulating(this.simWorld, true);
-                this.syncPhase = 17;
+                this.syncPhase = 18;
             }
-            else if (this.syncPhase == 17)
+            else if (this.syncPhase == 18)
             {
                 World world = World.Get(this.simWorld);
                 Tests.Verify(world.IsSimulating());
@@ -1375,17 +1991,17 @@ namespace NST
                 this.simProperty.Entity.Send(new TestMsg { f = 1 });
                 Tests.Verify(this.simProperty.messageCalls == 1);
 
-                this.syncPhase = 18;
+                this.syncPhase = 19;
             }
-            else if (this.syncPhase == 18)
+            else if (this.syncPhase == 19)
             {
                 // The update method runs again in the frame after the world started simulating
                 Tests.Verify(this.simProperty.frameCalls == 2);
 
                 Tests.DestroyTestWorld();
-                this.syncPhase = 19;
+                this.syncPhase = 20;
             }
-            else if (this.syncPhase == 19)
+            else if (this.syncPhase == 20)
             {
                 // The mirror is refreshed at the beginning of the frame, so these are this frame's values
                 TimeSource gameplay = TimeManager.Instance.Gameplay;
@@ -1418,9 +2034,9 @@ namespace NST
                 Tests.CreateTestTimeSource(0.01, 3);
                 Tests.AdvanceTestTimeSource(0.03);
 
-                this.syncPhase = 20;
+                this.syncPhase = 21;
             }
-            else if (this.syncPhase == 20)
+            else if (this.syncPhase == 21)
             {
                 TimeSource gameplay = TimeManager.Instance.Gameplay;
                 TimeSource system = TimeManager.Instance.System;
@@ -1444,30 +2060,32 @@ namespace NST
                 Tests.Verify(this.fixedProperty.fixedCalls == 0);
 
                 input.Resume();
-                this.syncPhase = 21;
-            }
-            else if (this.syncPhase == 21)
-            {
-                // The three steps the test runner put on the source are what the fixed event ran on
-                Tests.Verify(this.fixedProperty.fixedCalls == 3);
                 this.syncPhase = 22;
             }
             else if (this.syncPhase == 22)
             {
-                Tests.TestPropertyMerge();
+                // The three steps the test runner put on the source are what the fixed event ran on
+                Tests.Verify(this.fixedProperty.fixedCalls == 3);
                 this.syncPhase = 23;
             }
             else if (this.syncPhase == 23)
             {
-                Tests.TestPropertyRefs();
+                Tests.TestPropertyMerge();
                 this.syncPhase = 24;
             }
             else if (this.syncPhase == 24)
             {
-                Tests.TestPropertyResolve();
+                Tests.TestPropertyRefs();
+                Tests.TestPropertyRefsAcrossWorlds();
+                Tests.TestWorldMirrorRebuild();
                 this.syncPhase = 25;
             }
             else if (this.syncPhase == 25)
+            {
+                Tests.TestPropertyResolve();
+                this.syncPhase = 26;
+            }
+            else if (this.syncPhase == 26)
             {
                 // The contract between the two sides is the field order and the code values, and both sides
                 // state them. This is where the test compares the two statements
@@ -1478,6 +2096,63 @@ namespace NST
                 Tests.Verify((int)Key.F11 == Tests.InputTestKeyCode("F11"));
                 Tests.Verify((int)MouseButton.LeftButton == Tests.InputTestMouseButtonCode("LeftButton"));
 
+                // The action mirror is the same kind of contract: an entry size and two constants, stated on
+                // both sides
+                Tests.Verify(Input.MaxActions == Tests.ActionTestMaxActions());
+                Tests.Verify(Input.MaxPlayers == Tests.ActionTestMaxPlayers());
+                Tests.Verify(Input.ActionSnapshotSize ==
+                    Tests.ActionTestEntrySize() * Tests.ActionTestMaxActions() * Tests.ActionTestMaxPlayers());
+
+                int interact = Tests.ActionTestRegister("Interact", 0, 0.0f);
+                Tests.Verify(interact >= 0);
+                Tests.Verify(Input.ResolveAction("Interact") == interact);
+                Tests.Verify(Input.ResolveAction("Nothing") == -1);
+
+                // KeySource is 1 on the engine side
+                Tests.ActionTestAddBinding(interact, 1, Tests.InputTestKeyCode("E"));
+
+                // The action state is built by the frame, not by the event, so run the frame before reading the
+                // mirror
+                Tests.InputTestBeginFrame();
+                Tests.InputTestPutKey(Tests.InputTestKeyCode("E"), true);
+                Tests.InputTestPollFrame();
+                Input.Sync();
+                Tests.Verify(Input.IsActionPressed(interact, 0));
+                Tests.Verify(Input.IsActionHeld(interact, 0));
+                Tests.Verify(!Input.IsActionReleased(interact, 0));
+                Tests.Verify(Input.GetActionValue(interact, 0) == 1.0f);
+                Tests.Verify(Input.GetLastActionPlayer(interact) == 0);
+                Tests.InputTestEndFrame();
+
+                // A player the map does not have reads as nothing, rather than as a read outside the mirror
+                Tests.Verify(!Input.IsActionHeld(interact, Input.MaxPlayers));
+                Tests.Verify(Input.GetActionValue(-1, 0) == 0.0f);
+
+                // The two files. The test app is not a project app, so the map is pointed at the test's own
+                const string defaultPath = "temp:nsharp-actionmap-default.json";
+                const string userPath = "temp:nsharp-actionmap-user.json";
+                Tests.ActionTestRemoveFile(defaultPath);
+                Tests.ActionTestRemoveFile(userPath);
+                Tests.ActionTestSetPaths(defaultPath, userPath);
+
+                // Nothing is there, so a load reads nothing
+                Tests.Verify(!Input.LoadKeymap());
+
+                Tests.ActionTestWriteFile(defaultPath,
+                    "{\"actions\":{\"ReloadTest\":{\"kind\":\"digital\",\"bindings\":[{\"source\":\"key\",\"code\":\"R\"}]}}}");
+                Tests.Verify(Input.LoadKeymap());
+
+                int reloadTest = Input.ResolveAction("ReloadTest");
+                Tests.Verify(reloadTest >= 0);
+
+                // Save writes the player file as the map is now. An id you keep is still the same action after
+                // a reload, because a reload only adds at the end
+                Tests.Verify(Input.SaveKeymap());
+                Tests.Verify(Input.ResolveAction("ReloadTest") == reloadTest);
+
+                Tests.ActionTestRemoveFile(defaultPath);
+                Tests.ActionTestRemoveFile(userPath);
+
                 // A key pressed during the frame. The frame is what an edge belongs to
                 Tests.InputTestBeginFrame();
                 Tests.InputTestPutKey((int)Key.W, true);
@@ -1487,9 +2162,21 @@ namespace NST
                 Tests.Verify(!Input.IsKeyReleased(Key.W));
                 Tests.InputTestEndFrame();
 
-                this.syncPhase = 26;
+                // A modifier key on its own. The mirror's bits are built from the handler's key states, so
+                // the side that was pressed is the bit that comes back, and the group answers for either side.
+                // The code is taken from the engine rather than from this side's enum, so the test does not
+                // depend on the two enums agreeing
+                Tests.InputTestBeginFrame();
+                Tests.InputTestPutKey(Tests.InputTestKeyCode("LeftControl"), true);
+                Input.Sync();
+                Tests.Verify(Input.Modifiers == Modifier.LeftControlModifier);
+                Tests.Verify(Input.HasModifier(Modifier.ControlModifier));
+                Tests.Verify(!Input.HasModifier(Modifier.ShiftModifier));
+                Tests.InputTestEndFrame();
+
+                this.syncPhase = 27;
             }
-            else if (this.syncPhase == 26)
+            else if (this.syncPhase == 27)
             {
                 // A frame with nothing in it. The held state is the handler's state, so it survives the frame,
                 // and the edge is cleared at the start of it
@@ -1500,9 +2187,9 @@ namespace NST
                 Tests.Verify(!Input.IsKeyReleased(Key.W));
                 Tests.InputTestEndFrame();
 
-                this.syncPhase = 27;
+                this.syncPhase = 28;
             }
-            else if (this.syncPhase == 27)
+            else if (this.syncPhase == 28)
             {
                 Tests.InputTestBeginFrame();
                 Tests.InputTestPutKey((int)Key.W, false);
@@ -1518,9 +2205,9 @@ namespace NST
                 Tests.Verify(!Input.IsKeyHeld(Key.InvalidKey));
 
                 Tests.InputTestEndFrame();
-                this.syncPhase = 28;
+                this.syncPhase = 29;
             }
-            else if (this.syncPhase == 28)
+            else if (this.syncPhase == 29)
             {
                 // The frame after a release is where the held state goes
                 Tests.InputTestBeginFrame();
@@ -1529,9 +2216,9 @@ namespace NST
                 Tests.Verify(!Input.IsKeyReleased(Key.W));
                 Tests.InputTestEndFrame();
 
-                this.syncPhase = 29;
+                this.syncPhase = 30;
             }
-            else if (this.syncPhase == 29)
+            else if (this.syncPhase == 30)
             {
                 Tests.InputTestBeginFrame();
                 Tests.InputTestPutMouseButton((int)MouseButton.LeftButton, true);
@@ -1542,18 +2229,34 @@ namespace NST
                 Tests.Verify(Input.IsMousePressed(MouseButton.LeftButton));
                 Tests.Verify(Input.IsMouseHeld(MouseButton.LeftButton));
                 Tests.Verify(!Input.IsMouseReleased(MouseButton.LeftButton));
-                Tests.Verify(Input.PixelPosition == new Vector2(100.0f, 50.0f));
-                Tests.Verify(Input.ScreenPosition == new Vector2(100.0f, 50.0f));
+                Tests.Verify(Input.MousePixelPosition == new Vector2(100.0f, 50.0f));
+                Tests.Verify(Input.MouseScreenPosition == new Vector2(100.0f, 50.0f));
                 Tests.Verify(Input.Wheel == -1);
 
                 // The engine builds the movement as the position the frame started at minus the position the
                 // event carried, which is the negative of the delta. See ISSUES.md
-                Tests.Verify(Input.Movement == new Vector2(-100.0f, -50.0f));
+                Tests.Verify(Input.MouseMovement == new Vector2(-100.0f, -50.0f));
 
+                // A warp the application makes does not come as an event, so the handler has to be re-based by
+                // the caller that warps. The movement the frame already has is not changed by it, only the
+                // origin the next event is measured from, which is what a script that re-centers the cursor
+                // every frame depends on. Without the re-base this second frame would read the jump as its
+                // movement
+                Tests.InputTestWarpMouse(40.0f, 20.0f);
+                Input.Sync();
+                Tests.Verify(Input.MouseMovement == new Vector2(-100.0f, -50.0f));
+                Tests.Verify(Input.MousePixelPosition == new Vector2(40.0f, 20.0f));
                 Tests.InputTestEndFrame();
-                this.syncPhase = 30;
+
+                Tests.InputTestBeginFrame();
+                Tests.InputTestPutMouseMove(50.0f, 25.0f);
+                Input.Sync();
+                Tests.Verify(Input.MouseMovement == new Vector2(-10.0f, -5.0f));
+                Tests.InputTestEndFrame();
+
+                this.syncPhase = 31;
             }
-            else if (this.syncPhase == 30)
+            else if (this.syncPhase == 31)
             {
                 // Focus and the two capture flags are the server's state rather than the handler's, and they
                 // are what tell a caller that a key is missing because the UI took it
@@ -1579,9 +2282,9 @@ namespace NST
                 Tests.Verify(!Input.KeyCaptured);
                 Tests.Verify(!Input.MouseCaptured);
 
-                this.syncPhase = 31;
+                this.syncPhase = 32;
             }
-            else if (this.syncPhase == 31)
+            else if (this.syncPhase == 32)
             {
                 // Text is the one part of the keyboard state that cannot come through the mirror, so it comes
                 // through a buffer this side owns
@@ -1592,7 +2295,349 @@ namespace NST
                 Tests.Verify(Input.CharInput() == "hi");
                 Tests.InputTestEndFrame();
 
-                this.syncPhase = 32;
+                this.syncPhase = 33;
+            }
+            else if (this.syncPhase == 33)
+            {
+                // The component mirror is a layout contract between the two sides, and nothing in the
+                // build says the generator's table still matches the C++ type. This is the check
+                Tests.TestComponentLayout();
+
+                // The matrix product is the one place the managed math library does not follow XNA, so the
+                // order it applies its operands in is worth a check of its own
+                Tests.TestMatrixOrder();
+
+                this.syncPhase = 34;
+            }
+            else if (this.syncPhase == 34)
+            {
+                // A property that was asked to be active but answers the activation gate with no. Attaching it
+                // records the intent without activating it, which is what the entity's pass checks on the next
+                // frame
+                World world = World.Get(World.DEFAULT_WORLD);
+                Entity entity = world.CreateEntity();
+                this.gateProperty = new GateTestProperty { gate = false, framesUntilDone = 3 };
+                entity.AddProperty(this.gateProperty);
+                Tests.Verify(!this.gateProperty.Active);
+                Tests.Verify(this.gateProperty.activateCalls == 0);
+
+                this.gateProperty.gate = true;
+                this.syncPhase = 35;
+            }
+            else if (this.syncPhase == 35)
+            {
+                // The pass ran at the beginning of this frame and activated it. The event for this frame has not
+                // run yet, because these checks are before the property events
+                Tests.Verify(this.gateProperty.Active);
+                Tests.Verify(this.gateProperty.activateCalls == 1);
+                Tests.Verify(this.gateProperty.deactivateCalls == 0);
+                Tests.Verify(this.gateProperty.frameCalls == 0);
+
+                this.syncPhase = 36;
+            }
+            else if (this.syncPhase == 36)
+            {
+                Tests.Verify(this.gateProperty.frameCalls == 1);
+                Tests.Verify(this.gateProperty.Active);
+                this.syncPhase = 37;
+            }
+            else if (this.syncPhase == 37)
+            {
+                Tests.Verify(this.gateProperty.frameCalls == 2);
+                Tests.Verify(this.gateProperty.Active);
+                this.syncPhase = 38;
+            }
+            else if (this.syncPhase == 38)
+            {
+                // The frame count reached the number it was told to stop at, so the pass deactivated it at the
+                // beginning of this frame. The frame that ran the last event was the one that reached the count
+                Tests.Verify(this.gateProperty.frameCalls == 3);
+                Tests.Verify(!this.gateProperty.Active);
+                Tests.Verify(this.gateProperty.deactivateCalls == 1);
+
+                // Asking for it to be active again works after it deactivated itself, because the setter's guard
+                // is on what the property actually is rather than on what it was asked to be. With the gate closed
+                // that ask records the intent without activating it, and the pass on the next frame is what
+                // activates it when the gate opens again
+                this.gateProperty.gate = false;
+                this.gateProperty.Active = true;
+                Tests.Verify(!this.gateProperty.Active);
+                Tests.Verify(this.gateProperty.activateCalls == 1);
+
+                this.gateProperty.gate = true;
+                this.syncPhase = 39;
+            }
+            else if (this.syncPhase == 39)
+            {
+                Tests.Verify(this.gateProperty.Active);
+                Tests.Verify(this.gateProperty.activateCalls == 2);
+                this.syncPhase = 40;
+            }
+            else if (this.syncPhase == 40)
+            {
+                // Taking the gate property out of the running state so the queue test has an entity of its own
+                this.gateProperty.Active = false;
+                Tests.Verify(!this.gateProperty.Active);
+                Tests.Verify(this.gateProperty.deactivateCalls == 2);
+
+                // A property in a queue does not run until the queue says it is at the front of it
+                World world = World.Get(World.DEFAULT_WORLD);
+                this.queueEntity = world.CreateEntity();
+                this.queueProperty = new QueueTestProperty { framesUntilDone = 2 };
+                this.queueEntity.AddProperty(this.queueProperty);
+                Tests.Verify(!this.queueProperty.Active);
+
+                this.actionQueue = this.queueEntity.GetActionQueue();
+                this.actionQueue.Property(this.queueEntity, this.queueProperty);
+                this.actionQueue.Event(this.queueEntity, this.queueProperty.OnEventAction);
+                this.actionQueue.BeginExecution();
+
+                Tests.Verify(this.queueProperty.IsFrontOfQueue);
+                Tests.Verify(this.queueProperty.frontCalls == 1);
+                Tests.Verify(!this.queueProperty.Active);
+                this.syncPhase = 41;
+            }
+            else if (this.syncPhase == 41)
+            {
+                // The pass activated it because the queue said it was at the front, and the queue did not move on
+                // because the action is still running
+                Tests.Verify(this.queueProperty.Active);
+                Tests.Verify(this.queueProperty.activateCalls == 1);
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.Property);
+                Tests.Verify(Object.ReferenceEquals(this.actionQueue.CurrentProperty, this.queueProperty));
+                Tests.Verify(this.queueProperty.frameCalls == 0);
+                this.syncPhase = 42;
+            }
+            else if (this.syncPhase == 42)
+            {
+                Tests.Verify(this.queueProperty.frameCalls == 1);
+                Tests.Verify(this.queueProperty.Active);
+                this.syncPhase = 43;
+            }
+            else if (this.syncPhase == 43)
+            {
+                // It said it was done at the beginning of this frame, which is where the pass deactivated it and
+                // the queue moved on to the event. Execute loads the next action, it does not run it in the same
+                // call, so the event has not run yet
+                Tests.Verify(this.queueProperty.frameCalls == 2);
+                Tests.Verify(!this.queueProperty.Active);
+                Tests.Verify(this.queueProperty.deactivateCalls == 1);
+                Tests.Verify(!this.queueProperty.IsFrontOfQueue);
+                Tests.Verify(this.queueProperty.removedCalls == 1);
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.Event);
+                Tests.Verify(this.queueProperty.eventCalls == 0);
+                Tests.Verify(this.actionQueue.IsEmpty());
+                this.syncPhase = 44;
+            }
+            else if (this.syncPhase == 44)
+            {
+                // The event ran on this frame's Execute and the queue has nothing left
+                Tests.Verify(this.queueProperty.eventCalls == 1);
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.None);
+                Tests.Verify(this.actionQueue.IsEmpty());
+
+                // A property that is at the front of the queue when the queue is cleared is deactivated and told
+                // it is no longer in it. The action that was still waiting behind it is taken out as well
+                this.actionQueue.Property(this.queueEntity, this.queueProperty);
+                this.actionQueue.Loop(this.queueEntity, this.queueProperty.OnLoopAction);
+                this.actionQueue.BeginExecution();
+
+                Tests.Verify(this.queueProperty.IsFrontOfQueue);
+                Tests.Verify(!this.queueProperty.Active);
+                this.syncPhase = 45;
+            }
+            else if (this.syncPhase == 45)
+            {
+                // The pass activated it first, so Clear has a running property to take out
+                Tests.Verify(this.queueProperty.Active);
+                Tests.Verify(this.queueProperty.activateCalls == 2);
+
+                this.actionQueue.Clear();
+
+                Tests.Verify(!this.queueProperty.Active);
+                Tests.Verify(this.queueProperty.deactivateCalls == 2);
+                Tests.Verify(this.queueProperty.removedCalls == 2);
+                Tests.Verify(!this.queueProperty.IsFrontOfQueue);
+                Tests.Verify(this.actionQueue.IsEmpty());
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.None);
+                this.syncPhase = 46;
+            }
+            else if (this.syncPhase == 46)
+            {
+                // An Idle with no duration is done in the frame it runs in, and the Loop after it is loaded by the
+                // same Execute but run by the next one
+                this.actionQueue.Idle(this.queueEntity, 0.0f);
+                this.actionQueue.Loop(this.queueEntity, this.queueProperty.OnLoopAction);
+                this.actionQueue.BeginExecution();
+
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.Idle);
+                this.syncPhase = 47;
+            }
+            else if (this.syncPhase == 47)
+            {
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.Loop);
+                Tests.Verify(this.queueProperty.loopCalls == 0);
+                this.syncPhase = 48;
+            }
+            else if (this.syncPhase == 48)
+            {
+                // The loop ran once and answered true
+                Tests.Verify(this.queueProperty.loopCalls == 1);
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.Loop);
+                this.syncPhase = 49;
+            }
+            else if (this.syncPhase == 49)
+            {
+                // The second call answered false, which ended the action and left the queue empty
+                Tests.Verify(this.queueProperty.loopCalls == 2);
+                Tests.Verify(this.actionQueue.CurrentType == ActionQueue.ActionType.None);
+                Tests.Verify(this.actionQueue.IsEmpty());
+                this.syncPhase = 50;
+            }
+            else if (this.syncPhase == 50)
+            {
+                // The activation order guarantee. The dependent property is added first, so with the add
+                // recording the intent rather than activating, the entity has both properties before the pass
+                // runs OnActivate on either of them
+                World world = World.Get(World.DEFAULT_WORLD);
+                Entity entity = world.CreateEntity();
+                this.orderProperty = new OrderTestProperty();
+                this.siblingProperty = new SiblingTestProperty();
+                entity.AddProperty(this.orderProperty);
+                entity.AddProperty(this.siblingProperty);
+                Tests.Verify(!this.orderProperty.Active);
+                Tests.Verify(!this.siblingProperty.Active);
+
+                this.syncPhase = 51;
+            }
+            else if (this.syncPhase == 51)
+            {
+                // The pass activated both. The one added first read its sibling from OnActivate and found it,
+                // even though it was added after, which is what the deferred activation is for
+                Tests.Verify(this.orderProperty.Active);
+                Tests.Verify(this.orderProperty.activateCalls == 1);
+                Tests.Verify(this.orderProperty.sawSibling);
+                Tests.Verify(Object.ReferenceEquals(this.orderProperty.Entity.GetProperty<SiblingTestProperty>(), this.siblingProperty));
+                Tests.Verify(this.siblingProperty.Active);
+                Tests.Verify(this.siblingProperty.activateCalls == 1);
+
+                this.syncPhase = 52;
+            }
+            else if (this.syncPhase == 52)
+            {
+                // The events a property gets when it does not say which ones. The add records the intent
+                // without activating, so nothing has run yet and the detection has only resolved the types
+                World world = World.Get(World.DEFAULT_WORLD);
+                Entity entity = world.CreateEntity();
+                this.detectedProperty = new DetectedEventProperty();
+                this.detectedSubclass = new DetectedEventSubclass();
+                this.explicitProperty = new ExplicitEventProperty();
+                entity.AddProperty(this.detectedProperty);
+                entity.AddProperty(this.detectedSubclass);
+                entity.AddProperty(this.explicitProperty);
+
+                Tests.Verify(!this.detectedProperty.Active);
+                Tests.Verify(!this.detectedSubclass.Active);
+                Tests.Verify(!this.explicitProperty.Active);
+
+                this.syncPhase = 53;
+            }
+            else if (this.syncPhase == 53)
+            {
+                // The pass activated all three. What is read here is the frame that added them, which had
+                // nothing to run because the properties were not active yet, plus this frame's
+                // OnBeginFrame, which ran before these checks
+                Tests.Verify(this.detectedProperty.Active);
+                Tests.Verify(this.detectedProperty.beginCalls == 1);
+                Tests.Verify(this.detectedProperty.endCalls == 0);
+                Tests.Verify(this.detectedProperty.frameCalls == 0);
+
+                // The same events, found through the declaring type rather than through this class
+                Tests.Verify(this.detectedSubclass.Active);
+                Tests.Verify(this.detectedSubclass.beginCalls == 1);
+                Tests.Verify(this.detectedSubclass.endCalls == 0);
+                Tests.Verify(this.detectedSubclass.frameCalls == 0);
+
+                this.syncPhase = 54;
+            }
+            else if (this.syncPhase == 54)
+            {
+                // One frame of events later. The counters that moved are the methods the classes override,
+                // and the ones that did not are the hidden method and the event the explicit list left out
+                Tests.Verify(this.detectedProperty.beginCalls == 2);
+                Tests.Verify(this.detectedProperty.endCalls == 1);
+                Tests.Verify(this.detectedProperty.frameCalls == 0);
+                Tests.Verify(this.detectedSubclass.beginCalls == 2);
+                Tests.Verify(this.detectedSubclass.endCalls == 1);
+                Tests.Verify(this.detectedSubclass.frameCalls == 0);
+
+                // An explicit list wins over what the detection finds, so the method this class has is not
+                // called for it
+                Tests.Verify(this.explicitProperty.beginCalls == 2);
+                Tests.Verify(this.explicitProperty.frameCalls == 0);
+
+                this.syncPhase = 55;
+            }
+            else if (this.syncPhase == 55)
+            {
+                // The fault guard. The property throws from OnFrame, which is the path the engine calls through.
+                // Without the guard this frame would take the process down, so being here at all is the check
+                World world = World.Get(World.DEFAULT_WORLD);
+                Entity entity = world.CreateEntity();
+                this.faultProperty = new FaultTestProperty();
+                this.reportsBeforeFault = FaultReporter.ReportCount;
+                entity.AddProperty(this.faultProperty);
+
+                Tests.Verify(!this.faultProperty.Active);
+                Tests.Verify(this.faultProperty.activateCalls == 0);
+                Tests.Verify(this.faultProperty.frameCalls == 0);
+
+                this.syncPhase = 56;
+            }
+            else if (this.syncPhase == 56)
+            {
+                // The pass activated it. The throw happens at base.OnFrame(), after these checks, so the report is
+                // read on the next frame
+                Tests.Verify(this.faultProperty.Active);
+                Tests.Verify(this.faultProperty.activateCalls == 1);
+                Tests.Verify(this.faultProperty.frameCalls == 0);
+
+                this.syncPhase = 57;
+            }
+            else if (this.syncPhase == 57)
+            {
+                // The frame ran it once and the throw was caught on the managed side. The report names the
+                // property and the method the guard ran, which is what the guard is for
+                Tests.Verify(this.faultProperty.frameCalls == 1);
+                Tests.Verify(FaultReporter.ReportCount == this.reportsBeforeFault + 1);
+                Tests.Verify(FaultReporter.LastContext == "FaultTestProperty.OnFrame");
+                Tests.Verify(FaultReporter.LastMessage == "InvalidOperationException: Simulated plugin fault");
+
+                this.syncPhase = 58;
+            }
+            else if (this.syncPhase == 58)
+            {
+                // A property that throws keeps being called, which is what lets a hot reload pick the fix up. The
+                // same failure in the next frame is the same signature, so it is not reported again
+                Tests.Verify(this.faultProperty.frameCalls == 2);
+                Tests.Verify(FaultReporter.ReportCount == this.reportsBeforeFault + 1);
+
+                // The assert reports with the C# call site the compiler put into the assembly, and it reports and
+                // returns rather than aborting. The call is compiled out in a build without DEBUG, so this is
+                // guarded the same way
+#if DEBUG
+                Debug.Assert(false, "assert message");
+                Tests.Verify(FaultReporter.LastMessage == "assert message");
+                Tests.Verify(FaultReporter.LastContext.Contains("Main.cs"));
+                Tests.Verify(FaultReporter.ReportCount == this.reportsBeforeFault + 2);
+#endif
+
+                this.syncPhase = 59;
+            }
+            else if (this.syncPhase == 59)
+            {
+                Tests.TestLogFormat();
+                this.syncPhase = 60;
             }
             base.OnFrame();
         }
@@ -1608,6 +2653,15 @@ namespace NST
             // looks at the default world, the new instance is never attached to the entity.
             Tests.Verify(Object.ReferenceEquals(this.worldProperty.Entity, this.worldPropertyEntity));
             Tests.Verify(this.worldProperty.value == 7);
+
+            // A queue does not survive the reload. Nothing walks it, because it is an engine object held by the
+            // entity, and the unload detaches every property from every entity before the reattach, which empties
+            // it. This is the documented behaviour, and this is where it is stated: the property comes back on its
+            // entity, but it is no longer an action the queue runs
+            Tests.Verify(StaticQueueProperty != null);
+            Tests.Verify(!StaticQueueProperty.IsFrontOfQueue);
+            Tests.Verify(StaticQueueEntity.GetActionQueue().IsEmpty());
+            Tests.Verify(StaticQueueEntity.GetActionQueue().CurrentType == ActionQueue.ActionType.None);
         }
 
         public override void OnShutdown()

@@ -43,4 +43,13 @@ MouseButton::FromString(const Util::String& str)
     }
 }
 
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+MouseButton::IsValid(const Util::String& str)
+{
+    return str == "LeftButton" || str == "RightButton" || str == "MiddleButton";
+}
+
 } // namespace Input

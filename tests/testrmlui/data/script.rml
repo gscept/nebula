@@ -1,0 +1,25 @@
+<rml>
+<head>
+    <title>Script test</title>
+    <link type="text/rcss" href="rml.rcss"/>
+    <style>
+        body
+        {
+            font-family: LatoLatin; font-size: 16dp; color: #e8e8e8;
+            position: absolute; right: 20dp; top: 20dp; width: 320dp; padding: 14dp;
+            background-color: #1e2330e6; border: 2dp #ffb347; border-radius: 10dp;
+        }
+        button { display: inline-block; padding: 4dp 10dp; margin: 4dp 4dp 4dp 0; background-color: #3a4a7a; border-radius: 4dp; }
+        button:hover { background-color: #5a6fb0; }
+        p { margin: 4dp 0; }
+    </style>
+</head>
+<body id="script" data-model="script">
+    <p id="scripttitle">(not set by script)</p>
+    <p>bound from C#: <span id="scriptname">{{ player.name }}</span></p>
+    <p><button id="scriptbutton">Count</button><span id="scriptcount">0 clicks</span></p>
+    <p><button id="scriptrename" data-event-click="rename">Data event</button><span id="scriptstatus"></span></p>
+    <p><span id="scripttempparent"><span id="scripttemp">temporary</span></span></p>
+    <p><button id="scriptcheck">Check</button><span id="scriptvalid"></span></p>
+</body>
+</rml>

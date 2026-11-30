@@ -1,0 +1,105 @@
+<rml>
+<head>
+    <title>Nebula RmlUi test</title>
+    <link type="text/rcss" href="rml.rcss"/>
+    <style>
+        body
+        {
+            font-family: LatoLatin;
+            font-size: 18dp;
+            color: #e8e8e8;
+            width: 520dp;
+            height: 840dp;
+            margin: auto;
+            padding: 20dp;
+            background-color: #1e2330e6;
+            border: 2dp #6a8cff;
+            border-radius: 10dp;
+        }
+        h1 { font-size: 30dp; font-weight: bold; color: #ffffff; margin-bottom: 10dp; }
+        button
+        {
+            display: inline-block;
+            padding: 8dp 18dp;
+            margin: 6dp 6dp 6dp 0;
+            background-color: #3a4a7a;
+            border-radius: 6dp;
+            transition: background-color 0.15s linear-in-out;
+        }
+        button:hover { background-color: #5a6fb0; }
+        button:active { background-color: #26325a; }
+        input.text { width: 300dp; padding: 4dp; background-color: #0d1018; border: 1dp #6a8cff; }
+        #scroller { height: 90dp; overflow-y: auto; background-color: #00000060; padding: 4dp; margin-top: 8dp; }
+        #spinner
+        {
+            display: inline-block; width: 48dp; height: 48dp; margin-left: 20dp;
+            background-color: #ffb347; border-radius: 6dp;
+            animation: 2s linear infinite spin;
+        }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        .row { display: block; margin-top: 10dp; }
+        .tile
+        {
+            display: inline-block; width: 70dp; height: 50dp; margin-right: 10dp;
+            border-radius: 8dp; vertical-align: middle; font-size: 12dp; text-align: center;
+        }
+        #linear { decorator: linear-gradient(90deg, #ff5f6d, #ffc371); }
+        #radial { decorator: radial-gradient(circle, #6a8cff, #1e2330); }
+        #conic { decorator: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+        #stripes { decorator: repeating-linear-gradient(45deg, #ffffff40 0dp, #ffffff40 6dp, #00000000 6dp, #00000000 12dp); background-color: #3a4a7a; }
+        #shadow { background-color: #5a6fb0; box-shadow: #000000c0 4dp 6dp 10dp 0dp; }
+        #blurred { background-color: #ffb347; filter: blur(3dp); }
+        #dropshadow { background-color: #6a8cff; filter: drop-shadow(#000 4dp 4dp 4dp); }
+        #grayscale { decorator: linear-gradient(90deg, #ff5f6d, #6a8cff); filter: grayscale(100%); }
+        #faded { background-color: #ffffff; opacity: 0.4; }
+        #masked { background-color: #ffb347; mask-image: radial-gradient(circle, #000 40%, #0000 70%); }
+        #backdrop { background-color: #ffffff20; backdrop-filter: blur(4dp); }
+        #clipper
+        {
+            display: inline-block; width: 90dp; height: 60dp; margin-left: 20dp; vertical-align: middle;
+            overflow: hidden; border-radius: 20dp; background-color: #26325a;
+            transform: rotate(12deg);
+        }
+        #clipper div { width: 140dp; height: 30dp; background-color: #ff5f6d; margin-top: 15dp; margin-left: -10dp; }
+        #hud { margin-top: 12dp; padding: 8dp; background-color: #00000040; border-radius: 6dp; }
+        #hud .bar { display: block; height: 10dp; margin: 6dp 0; background-color: #00000080; border-radius: 5dp; }
+        #hud .fill { display: block; height: 10dp; background-color: #5fd068; border-radius: 5dp; }
+        #pname { font-weight: bold; }
+        scrollbarvertical { width: 10dp; }
+        scrollbarvertical slidertrack { background-color: #ffffff20; }
+        scrollbarvertical sliderbar { background-color: #6a8cff; border-radius: 4dp; min-height: 20dp; }
+        img { width: 64dp; height: 64dp; vertical-align: middle; }
+    </style>
+</head>
+<body>
+    <h1>Hello from RmlUi</h1>
+    <p><img src="hello_world.png"/> <span id="spinner"/></p>
+    <p>
+        <button id="clicker">Click me</button>
+        <span id="count">clicked 0 times</span>
+    </p>
+    <p><input type="text" class="text" value="type here"/></p>
+    <div id="scroller">
+        Line 1<br/>Line 2<br/>Line 3<br/>Line 4<br/>Line 5<br/>Line 6<br/>Line 7<br/>Line 8<br/>Line 9<br/>Line 10
+    </div>
+    <div class="row">
+        <div class="tile" id="linear">linear</div><div class="tile" id="radial">radial</div><div class="tile" id="conic">conic</div><div class="tile" id="stripes">repeat</div>
+    </div>
+    <div class="row">
+        <div class="tile" id="shadow">box-shadow</div><div class="tile" id="blurred">blur</div><div class="tile" id="dropshadow">drop-shadow</div><div class="tile" id="grayscale">grayscale</div>
+    </div>
+    <div class="row">
+        <div class="tile" id="faded">opacity</div><div class="tile" id="masked">mask</div><div class="tile" id="backdrop">backdrop</div><div id="clipper"><div/></div>
+    </div>
+    <div id="hud" data-model="game">
+        <span id="pname">{{ player.name }}</span> level <span id="plevel">{{ player.level }}</span>,
+        <span id="phealth">{{ player.health | format(1) }}</span> / {{ player.maxHealth | format(0) }} hp,
+        <span id="palive">{{ player.alive ? 'alive' : 'dead' }}</span>,
+        at <span id="ppos">{{ player.position.x | format(1) }}, {{ player.position.y | format(1) }}, {{ player.position.z | format(1) }}</span>
+        <div class="bar"><div class="fill" data-style-width="player.maxHealth > 0 ? player.health / player.maxHealth * 100 + '%' : '0%'"/></div>
+        <button id="heal" data-event-click="player.health = player.maxHealth; player.alive = true">Heal</button>
+        <input id="pnameinput" type="text" class="text" data-value="player.name"/>
+    </div>
+    <p style="font-size: 14dp; color: #9aa; margin-top: 10dp;">Ctrl+F8 toggles the RmlUi debugger</p>
+</body>
+</rml>

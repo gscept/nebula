@@ -43,6 +43,10 @@ public:
     /// return true if this input handler captures input
     bool IsCapturing() const;
 
+    /// take this frame's state from the device. The input server calls this after the window events have
+    /// been pumped
+    virtual void Poll();
+
 protected:
     friend class Base::InputServerBase;
 

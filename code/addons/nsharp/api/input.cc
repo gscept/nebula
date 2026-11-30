@@ -8,7 +8,9 @@
 #include "input/keyboard.h"
 #include "input/mouse.h"
 #include "input/key.h"
+#include "input/modifier.h"
 #include "input/mousebutton.h"
+#include "input/actionmap.h"
 
 namespace Scripting
 {
@@ -55,6 +57,7 @@ InputSync(void* buffer, int bufferSize)
             if (keyboard->KeyUp((Input::Key::Code)i))
                 out->keys[word].up |= bit;
         }
+        out->mods = keyboard->GetMods();
     }
 
     Ptr<Input::Mouse> mouse = server->GetDefaultMouse();
@@ -122,6 +125,114 @@ InputCharInput(char* outBuffer, int outLen)
     outBuffer[written] = 0;
 
     return written;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Copy this frame's action state into the buffers C# owns. Only the actions the map has are written, and the
+    rest of the block stays cleared, which is what a read on an action the map does not have answers with.
+
+    Write the entries in the same order the mirror indexes them: player block by player block.
+*/
+int
+ActionSync(void* stateBuffer, int stateSize, void* lastPlayerBuffer, int lastPlayerSize)
+{
+    n_assert2(
+        stateSize == (int)sizeof(ActionStateEntry) * Input::MaxActions * Input::MaxPlayers,
+        "ActionSync: Provided buffer size is not the size of the action mirror."
+    );
+    n_assert2(
+        lastPlayerSize == (int)sizeof(int) * Input::MaxActions,
+        "ActionSync: Provided buffer size is not the size of the last player block."
+    );
+
+    ActionStateEntry* states = (ActionStateEntry*)stateBuffer;
+    int* lastPlayer = (int*)lastPlayerBuffer;
+    Memory::Clear(states, sizeof(ActionStateEntry) * Input::MaxActions * Input::MaxPlayers);
+    Memory::Clear(lastPlayer, sizeof(int) * Input::MaxActions);
+
+    if (!Input::ActionMap::HasInstance())
+        return 0;
+
+    Input::ActionMap* map = Input::ActionMap::Instance();
+
+    for (IndexT a = 0; a < map->GetNumActions(); a++)
+    {
+        for (IndexT p = 0; p < Input::MaxPlayers; p++)
+        {
+            const Input::ActionState& state = map->GetState(a, p);
+            ActionStateEntry& out = states[p * Input::MaxActions + a];
+
+            out.held = state.held ? 1 : 0;
+            out.down = state.down ? 1 : 0;
+            out.released = state.released ? 1 : 0;
+            out.value = state.value;
+        }
+
+        lastPlayer[a] = (int)map->GetLastActionPlayer(a);
+    }
+
+    return (int)sizeof(ActionStateEntry) * Input::MaxActions * Input::MaxPlayers;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The id a name refers to, or -1 when the map does not have it
+*/
+int
+ActionResolve(const char* name)
+{
+    if (name == nullptr || !Input::ActionMap::HasInstance())
+        return -1;
+
+    const Input::ActionId action = Input::ActionMap::Instance()->FindAction(Util::String(name));
+    return action == Input::InvalidAction ? -1 : (int)action;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+int
+ActionMaxActions()
+{
+    return (int)Input::MaxActions;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+int
+ActionMaxPlayers()
+{
+    return (int)Input::MaxPlayers;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Read the definitions and then the player's file over them. Returns 1 when a file was read. An id C# kept is
+    still the same action afterwards, because a reload only adds actions at the end
+*/
+int
+ActionLoad()
+{
+    if (!Input::ActionMap::HasInstance())
+        return 0;
+
+    return Input::ActionMap::Instance()->Load() ? 1 : 0;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Write every action as it is now, to the player's file. The definitions file is never written. Returns 1 when
+    the file was written
+*/
+int
+ActionSave()
+{
+    if (!Input::ActionMap::HasInstance())
+        return 0;
+
+    return Input::ActionMap::Instance()->Save() ? 1 : 0;
 }
 
 } // namespace Api

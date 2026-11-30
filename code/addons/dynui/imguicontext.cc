@@ -18,12 +18,12 @@
 
 #include "imgui_internal.h"
 #include "frame/default.h"
-#if WITH_NEBULA_EDITOR
-#include "frame/editorframe.h"
-#endif
+#include "frame/imguiwindow.h"
+#include "coregraphics/swapchain.h"
 #include "gpulang/dynui/imgui/shaders/imgui.h"
 
 #include "imguidisplayeventhandler.h"
+#include "imguidetach.h"
 
 using namespace Math;
 using namespace CoreGraphics;
@@ -182,10 +182,8 @@ struct ImguiState
     CoreGraphics::ShaderId uiShader;
     CoreGraphics::ShaderProgramId prog;
     CoreGraphics::PipelineId pipeline;
-
-#if WITH_NEBULA_EDITOR
-    CoreGraphics::PipelineId editorPipeline;
-#endif
+    /// the pipeline for the pass a window that was dragged out of the main window draws in
+    CoreGraphics::PipelineId windowPipeline = CoreGraphics::InvalidPipelineId;
 
     Util::FixedArray<CoreGraphics::BufferId> vbos;
     Util::FixedArray<CoreGraphics::BufferId> ibos;
@@ -228,14 +226,13 @@ static Core::CVar* ui_opacity;
 ImFont* ImguiFont;
 ImFont* ImguiBoldFont;
 ImFont* ImguiItFont;
-ImFont* ImguiIconFont;
 
 //------------------------------------------------------------------------------
 /**
     Imgui rendering function
 */
 void
-ImguiDrawFunction(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, ImDrawData* data)
+ImguiDrawFunction(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, ImDrawData* data, const CoreGraphics::PipelineId pipeline = CoreGraphics::InvalidPipelineId)
 {
     const ImVec2 clipOff = data->DisplayPos;
     const ImVec2 clipScale = data->FramebufferScale;
@@ -275,7 +272,11 @@ ImguiDrawFunction(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<
             }
             else if (textureData->Status == ImTextureStatus_WantUpdates)
             {
-                state.pendingTextureUpdates.Append(textureData);
+                // Draw can run once per viewport per frame, only queue each texture once
+                if (state.pendingTextureUpdates.FindIndex(textureData) == InvalidIndex)
+                {
+                    state.pendingTextureUpdates.Append(textureData);
+                }
             }
         }
     }
@@ -333,16 +334,7 @@ ImguiDrawFunction(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<
     }
 
     // setup device
-#if WITH_NEBULA_EDITOR
-    if (App::GameApplication::IsEditorEnabled())
-    {
-        CoreGraphics::CmdSetGraphicsPipeline(cmdBuf, state.editorPipeline);
-    }
-    else
-#endif
-    {
-        CoreGraphics::CmdSetGraphicsPipeline(cmdBuf, state.pipeline);
-    }
+    CoreGraphics::CmdSetGraphicsPipeline(cmdBuf, pipeline != CoreGraphics::InvalidPipelineId ? pipeline : state.pipeline);
 
     // setup input buffers
     CoreGraphics::CmdSetVertexLayout(cmdBuf, state.vlo);
@@ -578,6 +570,98 @@ ImguiContext::RecoverImGuiContextErrors()
 }
 
 __ImplementPluginContext(ImguiContext);
+
+// The keys a text field did not take
+Util::Delegate<bool(Input::Key::Code, bool, Input::Modifier::Code)> ImguiContext::keyCallback;
+
+//------------------------------------------------------------------------------
+/**
+    Draws the UI of a window ImGui made for a window dragged out of the main window, and shows it in
+    the window. The main window is presented by whoever draws the scene, this is for the others only
+*/
+void
+ImguiContext::PresentWindow(const CoreGraphics::WindowId window, IndexT frameIndex, IndexT bufferIndex)
+{
+    n_assert(CoreGraphics::WindowGetUserData(window) != nullptr);
+    const CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(window);
+    const CoreGraphics::SwapchainId swapchain = CoreGraphics::WindowGetSwapchain(window);
+
+    const CoreGraphics::WindowId previous = CoreGraphics::UpdatingWindow;
+    CoreGraphics::UpdatingWindow = window;
+    FrameScript_imguiwindow::Bind_Scene(FrameScript_default::Submission_Scene);
+    FrameScript_imguiwindow::Run(Math::rectangle<int>(0, 0, mode.GetWidth(), mode.GetHeight()), frameIndex, bufferIndex);
+    CoreGraphics::UpdatingWindow = previous;
+
+    CoreGraphics::SwapchainSwap(swapchain);
+    const CoreGraphics::QueueType queue = CoreGraphics::SwapchainGetQueueType(swapchain);
+
+    CoreGraphics::CmdBufferId cmdBuf = CoreGraphics::SwapchainAllocateCmds(swapchain);
+    CoreGraphics::CmdBufferBeginInfo beginInfo;
+    beginInfo.submitDuringPass = false;
+    beginInfo.resubmittable = false;
+    beginInfo.submitOnce = true;
+    CoreGraphics::CmdBeginRecord(cmdBuf, beginInfo);
+    CoreGraphics::CmdBeginMarker(cmdBuf, NEBULA_MARKER_TURQOISE, "Swap Window");
+
+    FrameScript_imguiwindow::Synchronize("Present_Sync", cmdBuf, CoreGraphics::GraphicsQueueType, { { FrameScript_imguiwindow::TextureIndex::WindowBuffer, CoreGraphics::PipelineStage::TransferRead } }, nullptr);
+    CoreGraphics::SwapchainCopy(swapchain, cmdBuf, FrameScript_imguiwindow::Export_WindowBuffer.tex);
+
+    CoreGraphics::CmdEndMarker(cmdBuf);
+    CoreGraphics::CmdFinishQueries(cmdBuf);
+    CoreGraphics::CmdEndRecord(cmdBuf);
+    CoreGraphics::SubmitCommandBuffers(
+        { cmdBuf }
+        , queue
+        , { FrameScript_imguiwindow::Submission_WindowUI }
+#if NEBULA_GRAPHICS_DEBUG
+        , "Swap Window"
+#endif
+    );
+    CoreGraphics::DeferredDestroyCmdBuffer(cmdBuf);
+}
+
+//------------------------------------------------------------------------------
+/**
+    A window that got its OS window when it was let go takes the keyboard with it. ImGui makes the
+    window without taking the focus, so without this the keys keep going to the main window although
+    the dropped window is the one ImGui has focused
+*/
+static void
+FocusDetachedWindow()
+{
+    if (ImguiDetach::State.focusOnShow == 0)
+    {
+        return;
+    }
+
+    ImGuiWindow* window = ImGui::FindWindowByID(ImguiDetach::State.focusOnShow);
+    if (window == nullptr)
+    {
+        ImguiDetach::State.focusOnShow = 0;
+        return;
+    }
+
+    // The OS window is made at the end of the frame the window was let go on, and is shown then
+    ImGuiViewport* viewport = window->Viewport;
+    if (!window->ViewportOwned || viewport == nullptr || !viewport->PlatformWindowCreated || viewport->PlatformHandle == nullptr)
+    {
+        return;
+    }
+
+    ImguiDetach::State.focusOnShow = 0;
+    ImGui::GetPlatformIO().Platform_SetWindowFocus(viewport);
+    ImGui::FocusWindow(window);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ImguiContext::SetKeyCallback(Util::Delegate<bool(Input::Key::Code, bool, Input::Modifier::Code)> callback)
+{
+    keyCallback = callback;
+}
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -602,10 +686,6 @@ struct ImGuiSecondaryWindowData
 };
 
 
-struct ImGuiWindowHandle
-{
-    CoreGraphics::WindowId wnd;
-};
 
 //------------------------------------------------------------------------------
 /**
@@ -645,182 +725,115 @@ ImguiContext::Create()
     components.Append(VertexComponent(2, VertexComponent::UByte4N, 0));
     state.vlo = CoreGraphics::CreateVertexLayout({ .name = "ImGui"_atm, .comps = components });
 
-#if WITH_NEBULA_EDITOR
-    if (App::GameApplication::IsEditorEnabled())
-    {
-        FrameScript_editorframe::RegisterSubgraphPipelines_ImGUI_Render([](const CoreGraphics::RenderPassId pass)
+    // The window's script draws the UI. The editor's panels draw into the same
+    // draw data, so this is where the editor shows up
+    FrameScript_default::RegisterSubgraph_ImGuiUpdateTextures_Compute([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT, const IndexT)
+        {
+            for (ImTextureData* textureData : state.pendingTextureUpdates)
             {
-                CoreGraphics::InputAssemblyKey inputAssembly{ CoreGraphics::PrimitiveTopology::TriangleList, false };
-                if (state.editorPipeline != CoreGraphics::InvalidPipelineId)
-                    CoreGraphics::DestroyGraphicsPipeline(state.editorPipeline);
-                state.editorPipeline = CoreGraphics::CreateGraphicsPipeline({ state.prog, CoreGraphics::InvalidPassId, 0, pass, inputAssembly });
-            });
+                CoreGraphics::BufferCreateInfo updateBuf;
+                updateBuf.byteSize = textureData->Width * textureData->Height * textureData->BytesPerPixel;
+                updateBuf.dataSize = textureData->Width * textureData->Height * textureData->BytesPerPixel;
+                updateBuf.data = textureData->Pixels;
+                updateBuf.usageFlags = CoreGraphics::BufferUsage::TransferSource;
+                // Host memory gets the pixels written when it's created. A device local buffer would get
+                // them from a separate upload copy, which the copy below doesn't wait for
+                updateBuf.mode = CoreGraphics::HostLocal;
+                CoreGraphics::BufferId buf = CoreGraphics::CreateBuffer(updateBuf);
 
-        FrameScript_editorframe::RegisterSubgraph_ImGuiUpdateTextures_Compute([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT, const IndexT)
-            {
-                for (ImTextureData* textureData : state.pendingTextureUpdates)
+                const ImguiTextureId& tex = ImguiTextureIdAllocator.Get<0>(textureData->GetTexID());
+
+                Util::Array<CoreGraphics::BufferCopy, 4> sourceCopies;
+                Util::Array<CoreGraphics::TextureCopy, 4> destinationCopies;
+                for (const ImTextureRect& rect : textureData->Updates)
                 {
-                    CoreGraphics::BufferCreateInfo updateBuf;
-                    
-                    updateBuf.byteSize = textureData->Width * textureData->Height * textureData->BytesPerPixel;
-                    updateBuf.dataSize = textureData->Width * textureData->Height * textureData->BytesPerPixel;
-                    updateBuf.data = textureData->Pixels;
-                    updateBuf.usageFlags = CoreGraphics::BufferUsage::TransferSource;
-                    CoreGraphics::BufferId buf = CoreGraphics::CreateBuffer(updateBuf);
-
-                    const ImguiTextureId& tex = ImguiTextureIdAllocator.Get<0>(textureData->GetTexID());
-
-                    Util::Array<CoreGraphics::BufferCopy, 4> sourceCopies;
-                    Util::Array<CoreGraphics::TextureCopy, 4> destinationCopies;
-
+                    // The staging buffer holds the whole texture, so point each copy at its rect
                     CoreGraphics::BufferCopy& bufCpy = sourceCopies.Emplace();
-                    bufCpy.rowLength = textureData->GetPitch() / textureData->BytesPerPixel;
-                    bufCpy.offset = (textureData->UpdateRect.x + textureData->UpdateRect.y * textureData->Width) * textureData->BytesPerPixel;
+                    bufCpy.imageHeight = 0;
+                    bufCpy.rowLength = textureData->Width;
+                    bufCpy.offset = (rect.y * textureData->Width + rect.x) * textureData->BytesPerPixel;
                     CoreGraphics::TextureCopy& texCpy = destinationCopies.Emplace();
                     texCpy.mip = 0;
                     texCpy.bits = CoreGraphics::ImageBits::ColorBits;
                     texCpy.layer = 0;
-                    texCpy.region = Math::rectangle<int>(textureData->UpdateRect.x, textureData->UpdateRect.y, textureData->UpdateRect.x + textureData->UpdateRect.w, textureData->UpdateRect.y + textureData->UpdateRect.h);
-
-                    CoreGraphics::BarrierPush(
-                        cmdBuf,
-                        CoreGraphics::PipelineStage::PixelShaderRead,
-                        CoreGraphics::PipelineStage::TransferWrite,
-                        CoreGraphics::BarrierDomain::Global,
-                        {
-                            CoreGraphics::TextureBarrierInfo {.tex = tex.nebulaHandle, .subres = CoreGraphics::TextureSubresourceInfo::Color()}
-                        }
-                    );
-                    CoreGraphics::CmdCopy(cmdBuf, buf, sourceCopies, tex.nebulaHandle, destinationCopies);
-                    CoreGraphics::BarrierPop(cmdBuf);
+                    texCpy.region = Math::rectangle<int>(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+                }
+                if (sourceCopies.IsEmpty())
+                {
                     CoreGraphics::DestroyBuffer(buf);
                     textureData->Status = ImTextureStatus_OK;
+                    continue;
                 }
-                state.pendingTextureUpdates.Clear();
-            });
-        FrameScript_editorframe::RegisterSubgraph_ImGUI_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
-            {
+
+                // The texture is sampled by the ImGui pass, so move it to transfer layout for the copy and back after
+                const CoreGraphics::TextureSubresourceInfo subres = CoreGraphics::TextureSubresourceInfo::Color();
+                CoreGraphics::CmdBarrier(
+                    cmdBuf
+                    , CoreGraphics::PipelineStage::AllShadersRead
+                    , CoreGraphics::PipelineStage::TransferWrite
+                    , CoreGraphics::BarrierDomain::Global
+                    , { CoreGraphics::TextureBarrierInfo{ .tex = tex.nebulaHandle, .subres = subres } }
+                );
+                CoreGraphics::CmdCopy(cmdBuf, buf, sourceCopies, tex.nebulaHandle, destinationCopies);
+                CoreGraphics::CmdBarrier(
+                    cmdBuf
+                    , CoreGraphics::PipelineStage::TransferWrite
+                    , CoreGraphics::PipelineStage::AllShadersRead
+                    , CoreGraphics::BarrierDomain::Global
+                    , { CoreGraphics::TextureBarrierInfo{ .tex = tex.nebulaHandle, .subres = subres } }
+                );
+                CoreGraphics::DestroyBuffer(buf);
+                textureData->Status = ImTextureStatus_OK;
+            }
+            state.pendingTextureUpdates.Clear();
+        });
+    FrameScript_default::RegisterSubgraphPipelines_ImGUI_Render([](const CoreGraphics::RenderPassId pass)
+        {
+            CoreGraphics::InputAssemblyKey inputAssembly{ CoreGraphics::PrimitiveTopology::TriangleList, false };
+            if (state.pipeline != CoreGraphics::InvalidPipelineId)
+                CoreGraphics::DestroyGraphicsPipeline(state.pipeline);
+            state.pipeline = CoreGraphics::CreateGraphicsPipeline({ state.prog, CoreGraphics::InvalidPassId, 0, pass, inputAssembly });
+        });
+    FrameScript_default::RegisterSubgraph_ImGUI_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+        {
 #ifdef NEBULA_NO_DYNUI_ASSERTS
-                ImguiContext::RecoverImGuiContextErrors();
+            ImguiContext::RecoverImGuiContextErrors();
 #endif
-                // This is handled by UiManager in the editor
-                //ImGui::Render();
-                //ImGui::UpdatePlatformWindows();
-                if (CoreGraphics::UpdatingWindow != CoreGraphics::InvalidWindowId)
-                {
-                    void* userData = CoreGraphics::WindowGetUserData(CoreGraphics::UpdatingWindow);
-                    if (userData == nullptr)
-                    {
-                        N_SCOPE(Draw, ImGUI)
-                        ImguiDrawFunction(cmdBuf, viewport, ImGui::GetDrawData());
-                    }
-                    else
-                    {
-                        N_MARKER_BEGIN(ImGuiSecondaryWindowRender, ImGUI)
-                        ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
-                        for (int i = 1; i < platform_io.Viewports.Size; i++)
-                        {
-                            ImGuiViewport* imguiViewport = platform_io.Viewports[i];
-                            if (imguiViewport->ID == *static_cast<ImGuiID*>(userData))
-                                ImguiDrawFunction(cmdBuf, viewport, imguiViewport->DrawData);
-                        }
-                        N_MARKER_END()
-                    }
-                }
-                else
+            N_MARKER_BEGIN(ImGuiRender, ImGUI)
+            ImGui::Render();
+            ImGui::UpdatePlatformWindows();
+            N_MARKER_END()
+            if (CoreGraphics::UpdatingWindow != CoreGraphics::InvalidWindowId)
+            {
+                void* userData = CoreGraphics::WindowGetUserData(CoreGraphics::UpdatingWindow);
+                if (userData == nullptr)
                 {
                     N_SCOPE(Draw, ImGUI)
                     ImguiDrawFunction(cmdBuf, viewport, ImGui::GetDrawData());
                 }
-                IndexT currentBuffer = CoreGraphics::GetBufferedFrameIndex();
-                CoreGraphics::BufferFlush(state.vbos[currentBuffer]);
-                CoreGraphics::BufferFlush(state.ibos[currentBuffer]);
-            });
-    }
-    else
-#endif
-    {
-        FrameScript_default::RegisterSubgraph_ImGuiUpdateTextures_Compute([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT, const IndexT)
-            {
-                for (ImTextureData* textureData : state.pendingTextureUpdates)
-                {
-                    CoreGraphics::BufferCreateInfo updateBuf;
-                    updateBuf.byteSize = textureData->Width * textureData->Height * textureData->BytesPerPixel;
-                    updateBuf.dataSize = textureData->Width * textureData->Height * textureData->BytesPerPixel;
-                    updateBuf.data = textureData->Pixels;
-                    updateBuf.usageFlags = CoreGraphics::BufferUsage::TransferSource;
-                    CoreGraphics::BufferId buf = CoreGraphics::CreateBuffer(updateBuf);
-
-                    const ImguiTextureId& tex = ImguiTextureIdAllocator.Get<0>(textureData->GetTexID());
-
-                    Util::Array<CoreGraphics::BufferCopy, 4> sourceCopies;
-                    Util::Array<CoreGraphics::TextureCopy, 4> destinationCopies;
-                    for (const ImTextureRect& rect : textureData->Updates)
-                    {
-                        CoreGraphics::BufferCopy& bufCpy = sourceCopies.Emplace();
-                        bufCpy.imageHeight = 0;
-                        bufCpy.rowLength = 0;
-                        bufCpy.offset = 0;
-                        CoreGraphics::TextureCopy& texCpy = destinationCopies.Emplace();
-                        texCpy.mip = 0;
-                        texCpy.bits = CoreGraphics::ImageBits::ColorBits;
-                        texCpy.layer = 0;
-                        texCpy.region = Math::rectangle<int>(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
-                    }
-                    CoreGraphics::CmdCopy(cmdBuf, buf, sourceCopies, tex.nebulaHandle, destinationCopies);
-                    CoreGraphics::DestroyBuffer(buf);
-                    textureData->Status = ImTextureStatus_OK;
-                }
-                state.pendingTextureUpdates.Clear();
-            });
-        FrameScript_default::RegisterSubgraphPipelines_ImGUI_Render([](const CoreGraphics::RenderPassId pass)
-            {
-                CoreGraphics::InputAssemblyKey inputAssembly{ CoreGraphics::PrimitiveTopology::TriangleList, false };
-                if (state.pipeline != CoreGraphics::InvalidPipelineId)
-                    CoreGraphics::DestroyGraphicsPipeline(state.pipeline);
-                state.pipeline = CoreGraphics::CreateGraphicsPipeline({ state.prog, CoreGraphics::InvalidPassId, 0, pass, inputAssembly });
-            });
-        FrameScript_default::RegisterSubgraph_ImGUI_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
-            {
-#ifdef NEBULA_NO_DYNUI_ASSERTS
-                ImguiContext::RecoverImGuiContextErrors();
-#endif
-                N_MARKER_BEGIN(ImGuiRender, ImGUI)
-                ImGui::Render();
-                ImGui::UpdatePlatformWindows();
-                N_MARKER_END()
-                if (CoreGraphics::UpdatingWindow != CoreGraphics::InvalidWindowId)
-                {
-                    void* userData = CoreGraphics::WindowGetUserData(CoreGraphics::UpdatingWindow);
-                    if (userData == nullptr)
-                    {
-                        N_SCOPE(Draw, ImGUI)
-                        ImguiDrawFunction(cmdBuf, viewport, ImGui::GetDrawData());
-                    }
-                    else
-                    {
-                        N_MARKER_BEGIN(ImGuiSecondaryWindowRender, ImGUI)
-                        ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
-                        ImGuiSecondaryWindowData data;
-                        for (int i = 1; i < platform_io.Viewports.Size; i++)
-                        {
-                            ImGuiViewport* imguiViewport = platform_io.Viewports[i];
-                            if (imguiViewport->ID == *static_cast<ImGuiID*>(userData))
-                                ImguiDrawFunction(cmdBuf, viewport, imguiViewport->DrawData);
-                        }
-                        N_MARKER_END()
-                    }
-                }
                 else
                 {
-                    N_SCOPE(Draw, ImGUI)
-                    ImguiDrawFunction(cmdBuf, viewport, ImGui::GetDrawData());
+                    N_MARKER_BEGIN(ImGuiSecondaryWindowRender, ImGUI)
+                    ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
+                    ImGuiSecondaryWindowData data;
+                    for (int i = 1; i < platform_io.Viewports.Size; i++)
+                    {
+                        ImGuiViewport* imguiViewport = platform_io.Viewports[i];
+                        if (imguiViewport->ID == *static_cast<ImGuiID*>(userData))
+                            ImguiDrawFunction(cmdBuf, viewport, imguiViewport->DrawData);
+                    }
+                    N_MARKER_END()
                 }
-                IndexT currentBuffer = CoreGraphics::GetBufferedFrameIndex();
-                CoreGraphics::BufferFlush(state.vbos[currentBuffer]);
-                CoreGraphics::BufferFlush(state.ibos[currentBuffer]);
-            });
-    }
+            }
+            else
+            {
+                N_SCOPE(Draw, ImGUI)
+                ImguiDrawFunction(cmdBuf, viewport, ImGui::GetDrawData());
+            }
+            IndexT currentBuffer = CoreGraphics::GetBufferedFrameIndex();
+            CoreGraphics::BufferFlush(state.vbos[currentBuffer]);
+            CoreGraphics::BufferFlush(state.ibos[currentBuffer]);
+        });
 
     SizeT numBuffers = CoreGraphics::GetNumBufferedFrames();
 
@@ -878,115 +891,10 @@ ImguiContext::Create()
 
     ImGuiStyle& style = ImGui::GetStyle();
 
-    style.FrameRounding = 4.0f;
-    style.GrabRounding = 4.0f;
-    style.ChildRounding = 2.0f;
-    style.WindowRounding = 4.0f;
-    style.PopupRounding = 0.0f;
-    style.ScrollbarRounding = 12.0f;
-    style.TabRounding = 2.0f;
-    style.TabCloseButtonMinWidthSelected = FLT_MAX;
-    style.WindowTitleAlign = { 0.0f, 0.52f };
-    style.WindowMenuButtonPosition = ImGuiDir_Right;
-    
-    style.WindowPadding = { 10.0f, 10.0f };
-    // FIXME: ImGui seems to have problems with the "X" (close window) button when setting framepadding to anything higher than ~4. Could be the docking branch which is currently in beta.
-    style.FramePadding = { 5, 4 };//{ 16, 3 };
-    style.ItemInnerSpacing = { 2, 2 };
-    style.ItemSpacing = { 4, 4 };
-    style.IndentSpacing = 10.0f;
-    style.GrabMinSize = 20.0f;
-
-    style.FrameBorderSize = 0.0f;
-    style.WindowBorderSize = 1.0f;
-    style.PopupBorderSize = 1.0f;
-    style.ChildBorderSize = 0.0f;
-
-
-    ImGui::GetStyle().Alpha = Core::CVarReadFloat(ui_opacity);
-    ImVec4* colors = ImGui::GetStyle().Colors;
-    colors[ImGuiCol_Text] = ImVec4(0.85f, 0.85f, 0.85f, 1.00f);
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.60f, 0.60f, 0.60f, 0.50f);
-    colors[ImGuiCol_WindowBg] = ImVec4(0.08f, 0.08f, 0.08f, 1.00f);
-    colors[ImGuiCol_ChildBg] = ImVec4(0.08f, 0.08f, 0.08f, 0.59f);
-    colors[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.08f, 0.08f, 1.00f);
-    colors[ImGuiCol_Border] = ImVec4(0.02f, 0.02f, 0.02f, 1.00f);
-    colors[ImGuiCol_BorderShadow] = ImVec4(0.17f, 0.17f, 0.17f, 0.00f);
-    colors[ImGuiCol_FrameBg] = ImVec4(0.28f, 0.28f, 0.28f, 0.25f);
-    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.21f, 0.21f, 0.21f, 1.00f);
-    colors[ImGuiCol_FrameBgActive] = ImVec4(0.40f, 0.40f, 0.40f, 1.00f);
-    colors[ImGuiCol_TitleBg] = ImVec4(0.18f, 0.18f, 0.18f, 1.00f);
-    colors[ImGuiCol_TitleBgActive] = ImVec4(0.12f, 0.12f, 0.12f, 1.00f);
-    colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.22f, 0.22f, 0.22f, 0.89f);
-    colors[ImGuiCol_MenuBarBg] = ImVec4(0.00f, 0.00f, 0.00f, 1.00f);
-    colors[ImGuiCol_ScrollbarBg] = ImVec4(0.29f, 0.29f, 0.29f, 0.07f);
-    colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.90f, 0.37f, 0.00f, 0.38f);
-    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1.00f, 0.38f, 0.00f, 0.90f);
-    colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(1.00f, 0.30f, 0.00f, 1.00f);
-    colors[ImGuiCol_CheckMark] = ImVec4(1.00f, 0.31f, 0.00f, 1.00f);
-    colors[ImGuiCol_CheckboxSelectedBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.413f);
-    colors[ImGuiCol_SliderGrab] = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
-    colors[ImGuiCol_SliderGrabActive] = ImVec4(0.30f, 0.33f, 0.33f, 1.00f);
-    colors[ImGuiCol_Button] = ImVec4(0.17f, 0.17f, 0.17f, 1.00f);
-    colors[ImGuiCol_ButtonHovered] = ImVec4(0.50f, 0.25f, 0.00f, 1.00f);
-    colors[ImGuiCol_ButtonActive] = ImVec4(1.00f, 0.30f, 0.00f, 1.00f);
-    colors[ImGuiCol_Header] = ImVec4(1.00f, 0.55f, 0.10f, 0.40f);
-    colors[ImGuiCol_HeaderHovered] = ImVec4(0.74f, 0.37f, 0.00f, 0.20f);
-    colors[ImGuiCol_HeaderActive] = ImVec4(0.74f, 0.37f, 0.00f, 0.30f);
-    colors[ImGuiCol_Separator] = ImVec4(0.02f, 0.02f, 0.02f, 1.00f);
-    colors[ImGuiCol_SeparatorHovered] = ImVec4(1.00f, 0.30f, 0.00f, 0.70f);
-    colors[ImGuiCol_SeparatorActive] = ImVec4(0.90f, 0.20f, 0.05f, 1.00f);
-    colors[ImGuiCol_ResizeGrip] = ImVec4(1.00f, 0.50f, 0.30f, 0.11f);
-    colors[ImGuiCol_ResizeGripHovered] = ImVec4(0.82f, 0.33f, 0.00f, 0.67f);
-    colors[ImGuiCol_ResizeGripActive] = ImVec4(1.00f, 0.50f, 0.40f, 1.00f);
-    colors[ImGuiCol_Tab] = ImVec4(0.04f, 0.04f, 0.04f, 0.86f);
-    colors[ImGuiCol_TabHovered] = ImVec4(0.16f, 0.16f, 0.16f, 0.80f);
-    colors[ImGuiCol_TabSelected] = ImVec4(0.71f, 0.27f, 0.00f, 1.00f);
-    colors[ImGuiCol_TabSelectedOverline] = ImVec4(1.0f, 0.61f, 0.34f, 1.00f);
-    colors[ImGuiCol_TabDimmed] = ImVec4(0.077f, 0.077f, 0.077f, 0.86f);
-    colors[ImGuiCol_TabDimmedSelected] = ImVec4(0.424f, 0.29f, 0.136f, 1.00f);
-    colors[ImGuiCol_DockingPreview] = ImVec4(1.00f, 0.30f, 0.00f, 0.23f);
-    colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.06f, 0.06f, 0.06f, 1.00f);
-    colors[ImGuiCol_PlotLines] = ImVec4(0.61f, 0.61f, 0.61f, 1.00f);
-    colors[ImGuiCol_PlotLinesHovered] = ImVec4(1.00f, 0.43f, 0.35f, 1.00f);
-    colors[ImGuiCol_PlotHistogram] = ImVec4(0.90f, 0.70f, 0.00f, 1.00f);
-    colors[ImGuiCol_PlotHistogramHovered] = ImVec4(1.00f, 0.60f, 0.00f, 1.00f);
-    colors[ImGuiCol_TableHeaderBg] = ImVec4(0.19f, 0.19f, 0.20f, 1.00f);
-    colors[ImGuiCol_TableBorderStrong] = ImVec4(0.039f, 0.039f, 0.039f, 1.00f);
-    colors[ImGuiCol_TableBorderLight] = ImVec4(0.174f, 0.174f, 0.174f, 1.00f);
-    colors[ImGuiCol_TableRowBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.00f, 1.00f, 1.00f, 0.022f);
-    colors[ImGuiCol_TextSelectedBg] = ImVec4(0.26f, 0.59f, 0.98f, 0.35f);
-    colors[ImGuiCol_DragDropTarget] = ImVec4(1.00f, 1.00f, 0.00f, 0.90f);
-    colors[ImGuiCol_NavCursor] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
-    colors[ImGuiCol_NavWindowingHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 0.70f);
-    colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.80f, 0.80f, 0.80f, 0.20f);
-    colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.80f, 0.80f, 0.80f, 0.0f);
-
     // everything above is defined unscaled, keep it as the base style and apply the content scale on top
     state.baseStyle = style;
     state.styleScale = scaleFactor;
     ImguiContext::ApplyBaseStyle();
-
-    // Keyboard mapping. ImGui will use those indices to peek into the io.KeyDown[] array.
-    //io.KeyMap[ImGuiKey_Tab] = Key::Tab;
-    //io.KeyMap[ImGuiKey_LeftArrow] = Key::Left;
-    //io.KeyMap[ImGuiKey_RightArrow] = Key::Right;
-    //io.KeyMap[ImGuiKey_UpArrow] = Key::Up;
-    //io.KeyMap[ImGuiKey_DownArrow] = Key::Down;
-    //io.KeyMap[ImGuiKey_Home] = Key::Home;
-    //io.KeyMap[ImGuiKey_End] = Key::End;
-    //io.KeyMap[ImGuiKey_Delete] = Key::Delete;
-    //io.KeyMap[ImGuiKey_Backspace] = Key::Back;
-    //io.KeyMap[ImGuiKey_Enter] = Key::Return;
-    //io.KeyMap[ImGuiKey_Escape] = Key::Escape;
-    //io.KeyMap[ImGuiKey_Space] = Key::Space;
-    //io.KeyMap[ImGuiKey_A] = Key::A;
-    //io.KeyMap[ImGuiKey_C] = Key::C;
-    //io.KeyMap[ImGuiKey_V] = Key::V;
-    //io.KeyMap[ImGuiKey_X] = Key::X;
-    //io.KeyMap[ImGuiKey_Y] = Key::Y;
-    //io.KeyMap[ImGuiKey_Z] = Key::Z;
 
     // enable keyboard navigation
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -1029,6 +937,8 @@ ImguiContext::Create()
         ImGuiWindowHandle* wndHandle = static_cast<ImGuiWindowHandle*>(vp->PlatformHandle);
         Graphics::GraphicsServer::Instance()->RemoveWindow(wndHandle->wnd);
         CoreGraphics::DestroyWindow(wndHandle->wnd);
+        delete wndHandle;
+        vp->PlatformHandle = nullptr;
     };
     platform_io.Platform_GetWindowPos = [](ImGuiViewport* vp) -> ImVec2
     {
@@ -1039,6 +949,7 @@ ImguiContext::Create()
     platform_io.Platform_SetWindowPos = [](ImGuiViewport* vp, ImVec2 pos)
     {
         ImGuiWindowHandle* wndHandle = static_cast<ImGuiWindowHandle*>(vp->PlatformHandle);
+        wndHandle->ownPosFrame = ImGui::GetFrameCount();
         CoreGraphics::WindowReposition(wndHandle->wnd, pos.x, pos.y);
     };
     platform_io.Platform_GetWindowSize = [](ImGuiViewport* vp) -> ImVec2
@@ -1050,6 +961,7 @@ ImguiContext::Create()
     platform_io.Platform_SetWindowSize = [](ImGuiViewport* vp, ImVec2 size)
     {
         ImGuiWindowHandle* wndHandle = static_cast<ImGuiWindowHandle*>(vp->PlatformHandle);
+        wndHandle->ownSizeFrame = ImGui::GetFrameCount();
         CoreGraphics::WindowResize(wndHandle->wnd, size.x, size.y);
     };
     platform_io.Platform_SetWindowTitle = [](ImGuiViewport* vp, const char* str)
@@ -1101,6 +1013,54 @@ ImguiContext::Create()
         platform_io.Monitors.push_back(imguiMonitor);
     }
 
+    // A window dragged out of the main window draws its UI in its own script. The main window's
+    // script draws the scene with the UI over it, and copied to the other windows it shows the main
+    // window in each of them. The script is as big as the largest monitor, so a window fits on any
+    FrameScript_imguiwindow::RegisterSubgraphPipelines_ImGUI_Render([](const CoreGraphics::RenderPassId pass)
+        {
+            CoreGraphics::InputAssemblyKey inputAssembly{ CoreGraphics::PrimitiveTopology::TriangleList, false };
+            if (state.windowPipeline != CoreGraphics::InvalidPipelineId)
+            {
+                CoreGraphics::DestroyGraphicsPipeline(state.windowPipeline);
+            }
+            state.windowPipeline = CoreGraphics::CreateGraphicsPipeline({ state.prog, CoreGraphics::InvalidPassId, 0, pass, inputAssembly });
+        });
+    FrameScript_imguiwindow::RegisterSubgraph_ImGUI_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+        {
+            if (CoreGraphics::UpdatingWindow == CoreGraphics::InvalidWindowId)
+            {
+                return;
+            }
+            void* userData = CoreGraphics::WindowGetUserData(CoreGraphics::UpdatingWindow);
+            if (userData == nullptr)
+            {
+                return;
+            }
+
+            N_SCOPE(DrawWindow, ImGUI)
+            ImGuiPlatformIO& platformIO = ImGui::GetPlatformIO();
+            for (int i = 1; i < platformIO.Viewports.Size; i++)
+            {
+                ImGuiViewport* imguiViewport = platformIO.Viewports[i];
+                if (imguiViewport->ID == *static_cast<ImGuiID*>(userData) && imguiViewport->DrawData != nullptr)
+                {
+                    ImguiDrawFunction(cmdBuf, viewport, imguiViewport->DrawData, state.windowPipeline);
+                }
+            }
+            IndexT currentBuffer = CoreGraphics::GetBufferedFrameIndex();
+            CoreGraphics::BufferFlush(state.vbos[currentBuffer]);
+            CoreGraphics::BufferFlush(state.ibos[currentBuffer]);
+        });
+
+    SizeT largestWidth = mode.GetWidth(), largestHeight = mode.GetHeight();
+    for (const auto& monitor : monitors)
+    {
+        largestWidth = Math::max(largestWidth, (SizeT)monitor.width);
+        largestHeight = Math::max(largestHeight, (SizeT)monitor.height);
+    }
+    FrameScript_imguiwindow::Initialize(largestWidth, largestHeight);
+    FrameScript_imguiwindow::SetupPipelines();
+
     ImGuiWindowHandle* wndHandle = new ImGuiWindowHandle;
     wndHandle->wnd = CoreGraphics::MainWindow;
     platform_io.Viewports[0]->PlatformHandle = reinterpret_cast<void*>(wndHandle);
@@ -1118,10 +1078,6 @@ ImguiContext::Create()
     IO::URI boldFontPath = IO::URI("tool:syswork/data/fonts/Roboto-Bold.ttf");
     IO::URI italicFontPath = IO::URI("tool:syswork/data/fonts/Roboto-Italic.ttf");
     ImguiFont = io.Fonts->AddFontFromFileTTF(mainFontPath.LocalPath().AsCharPtr(), scaleFactor * 14, &config);
-    // Generated using https://github.com/aiekick/ImGuiFontStudio/releases/tag/b0.5 from specific icons in https://github.com/h5p/font-awesome/blob/master/fontawesome-webfont.ttf
-    config.MergeMode = true;
-    ImguiIconFont = io.Fonts->AddFontFromFileTTF(IO::URI("tool:syswork/data/fonts/fontawesome-webfont.ttf").LocalPath().AsCharPtr(), scaleFactor * 14, &config);
-    config.MergeMode = false;
     ImguiBoldFont = io.Fonts->AddFontFromFileTTF(boldFontPath.LocalPath().AsCharPtr(), scaleFactor * 14, &config);
     ImguiItFont = io.Fonts->AddFontFromFileTTF(italicFontPath.LocalPath().AsCharPtr(), scaleFactor * 14, &config);
 
@@ -1225,14 +1181,30 @@ ImguiContext::HandleInput(const Input::InputEvent& event)
     {
     case InputEvent::KeyDown:
         io.AddKeyEvent(NebulaToImguiKeyCodes[event.GetKey()], true);
-        if (event.GetKey() == Key::LeftControl || event.GetKey() == Key::RightControl) io.KeyCtrl = true;
-        if (event.GetKey() == Key::LeftShift || event.GetKey() == Key::RightShift) io.KeyShift = true;
+        io.KeyCtrl = (event.GetMods() & Modifier::ControlModifier) != 0;
+        io.KeyShift = (event.GetMods() & Modifier::ShiftModifier) != 0;
+        io.KeyAlt = (event.GetMods() & Modifier::AltModifier) != 0;
+        io.KeySuper = (event.GetMods() & Modifier::SuperModifier) != 0;
+
+        // A text field takes the key first. What it did not take goes to the callback, which is what
+        // lets a keybind run while a UI window has focus but no field in it
+        if (!io.WantTextInput && keyCallback.IsValid())
+        {
+            if (keyCallback(event.GetKey(), true, event.GetMods()))
+                return true;
+        }
+
         return io.WantCaptureKeyboard;
     case InputEvent::KeyUp:
+    {
         io.AddKeyEvent(NebulaToImguiKeyCodes[event.GetKey()], false);
-        if (event.GetKey() == Key::LeftControl || event.GetKey() == Key::RightControl) io.KeyCtrl = false;
-        if (event.GetKey() == Key::LeftShift || event.GetKey() == Key::RightShift) io.KeyShift = false;
+        const Modifier::Code held = event.GetMods() & ~Modifier::FromKey(event.GetKey());
+        io.KeyCtrl = (held & Modifier::ControlModifier) != 0;
+        io.KeyShift = (held & Modifier::ShiftModifier) != 0;
+        io.KeyAlt = (held & Modifier::AltModifier) != 0;
+        io.KeySuper = (held & Modifier::SuperModifier) != 0;
         return io.WantCaptureKeyboard;                                  // not a bug, this allows keys to be let go even if we are over the UI
+    }
     case InputEvent::Character:
     {
         char c = event.GetChar();
@@ -1291,14 +1263,55 @@ ImguiContext::NewFrame(const Graphics::FrameContext& ctx)
         auto* handle = static_cast<ImGuiWindowHandle*>(vp->PlatformHandle);
         if (handle == nullptr)
             continue;
+
+        // A viewport without inputs is the one being dragged. It is under the cursor, but the
+        // viewport that counts is the one below it, which is where the window would dock
+        if (vp->Flags & ImGuiViewportFlags_NoInputs)
+        {
+            continue;
+        }
         if (CoreGraphics::WindowIsHovered(handle->wnd))
             hovered = vp->ID;
     }
     io.AddMouseViewportEvent(hovered);
 
+    // The window manager has the last word on where a window goes, and may put it somewhere other
+    // than asked, for instance to keep it inside the screen. What it reports back can be among the
+    // events ignored as ImGui's own, and then ImGui keeps a place the window is not at. Every click is
+    // then off by the difference, which is what makes the top of a window, its title bar, miss. Once
+    // ImGui has left a window alone for a few frames, where it really is is read back
+    const int frame = ImGui::GetFrameCount();
+    for (int i = 1; i < platform_io.Viewports.Size; i++)
+    {
+        ImGuiViewport* vp = platform_io.Viewports[i];
+        auto* handle = static_cast<ImGuiWindowHandle*>(vp->PlatformHandle);
+        if (handle == nullptr || !vp->PlatformWindowCreated)
+        {
+            continue;
+        }
+
+        if (frame > handle->ownPosFrame + ImGuiWindowEchoFrames)
+        {
+            const Math::int2 pos = CoreGraphics::WindowGetPosition(handle->wnd);
+            if ((float)pos.x != vp->Pos.x || (float)pos.y != vp->Pos.y)
+            {
+                vp->PlatformRequestMove = true;
+            }
+        }
+        if (frame > handle->ownSizeFrame + ImGuiWindowEchoFrames)
+        {
+            const Math::int2 size = CoreGraphics::WindowGetSize(handle->wnd);
+            if (size.x > 0 && size.y > 0 && ((float)size.x != vp->Size.x || (float)size.y != vp->Size.y))
+            {
+                vp->PlatformRequestResize = true;
+            }
+        }
+    }
+
     io.DeltaTime = ctx.frameTime;
     ImGui::GetStyle().Alpha = Core::CVarReadFloat(ui_opacity);
     ImGui::NewFrame();
+    FocusDetachedWindow();
 
     TotalIndicesThisFrame = 0;
     TotalVerticesThisFrame = 0;
@@ -1325,7 +1338,11 @@ ImguiContext::EndFrame(const Graphics::FrameContext& ctx)
 Ids::Id32
 AllocateImguiTextureId(const ImguiTextureId& data)
 {
+    // ImGui reads a texture id of 0 as no texture, so index 0 is not handed out
     Ids::Id32 id = ImguiTextureIdAllocator.Alloc();
+    if (id == 0)
+        id = ImguiTextureIdAllocator.Alloc();
+
     ImguiTextureIdAllocator.Set(id, data);
     return id;
 }

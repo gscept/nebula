@@ -35,6 +35,8 @@ public:
     void SetScriptAssembly(IO::URI const& path);
     Scripting::AssemblyId GetAssemblyId() const;
 
+    void OnAttach() override;
+
     void OnActivate() override;
     void OnDeactivate() override;
     void OnStart(Game::World* world) override;
@@ -45,6 +47,8 @@ public:
     void OnEndFrame() override;
     void OnDecay() override;
     virtual void OnRenderDebug();
+
+    void OnPhysicsFrame();
 
 private:
     IO::URI engineAssemblyPath;
@@ -80,6 +84,7 @@ private:
     Util::String exitEntry;
     Util::String beginFrameEntry;
     Util::String frameEntry;
+    Util::String physicsFrameEntry;
     Util::String endFrameEntry;
     Util::String reloadEntry;
     Util::String flushEntityCreateQueueEntry;

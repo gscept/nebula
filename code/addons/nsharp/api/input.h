@@ -46,8 +46,9 @@ struct KeyWords
 //------------------------------------------------------------------------------
 /**
 	The layout the managed input mirror is built from. The eight byte fields come first and then the four byte
-	ones, which is the order C# declares as well. In this order the entry is 128 bytes on both sides with no
-	padding, and the field order is what makes that true.
+	ones, which is the order C# declares as well. In this order the entry is 136 bytes on both sides:
+	132 of fields and 4 bytes of padding at the end, because the eight byte fields put the entry on an
+	eight byte boundary. The field order is what makes the two sides agree.
 */
 struct InputSnapshot
 {
@@ -62,6 +63,7 @@ struct InputSnapshot
     uint32_t hasFocus;
     uint32_t mouseCaptured;
     uint32_t keyCaptured;
+    uint32_t mods;
 
     float pixelX;
     float pixelY;
@@ -71,7 +73,56 @@ struct InputSnapshot
     float moveY;
 };
 
-static_assert(sizeof(InputSnapshot) == 128, "managed input mirror layout");
+static_assert(sizeof(InputSnapshot) == 136, "managed input mirror layout");
+
+//------------------------------------------------------------------------------
+/**
+	The action state as C# reads it. This is the same layout as Input::ActionState, with the bools as single
+	bytes. Both sides state the size, and the test compares the two.
+*/
+struct ActionStateEntry
+{
+    uint8_t held;
+    uint8_t down;
+    uint8_t released;
+    uint8_t pad;
+    float value;
+};
+
+static_assert(sizeof(ActionStateEntry) == 8, "managed action mirror entry");
+
+//------------------------------------------------------------------------------
+/**
+	Copy this frame's action state into the buffers C# owns
+*/
+NEBULA_EXPORT int ActionSync(void* stateBuffer, int stateSize, void* lastPlayerBuffer, int lastPlayerSize);
+
+//------------------------------------------------------------------------------
+/**
+	The id a name refers to, or -1 when the map does not have it
+*/
+NEBULA_EXPORT int ActionResolve(const char* name);
+
+//------------------------------------------------------------------------------
+/**
+	The size of the mirror on both sides
+*/
+NEBULA_EXPORT int ActionMaxActions();
+NEBULA_EXPORT int ActionMaxPlayers();
+
+//------------------------------------------------------------------------------
+/**
+	Read the definitions and then the player's file over them. Returns 1 when a file was read. An id C# kept is
+	still the same action afterwards, because a reload only adds actions at the end
+*/
+NEBULA_EXPORT int ActionLoad();
+
+//------------------------------------------------------------------------------
+/**
+	Write every action as it is now, to the player's file. The definitions file is never written. Returns 1 when
+	the file was written
+*/
+NEBULA_EXPORT int ActionSave();
 
 //------------------------------------------------------------------------------
 /**

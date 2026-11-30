@@ -16,7 +16,9 @@ fips_files(
 	imguidisplayeventhandler.cc
 	imguidisplayeventhandler.h
     nebula_icons.h
+    imguidetach.h
 )
+nebula_framescript_add(imguiwindow.json)
 
 fips_dir(imgui/shaders)
     compile_gpulang(imgui.gpul)
@@ -40,6 +42,9 @@ fips_dir(im3d)
     fips_files(im3d.h im3d.cpp im3d_config.h im3d_math.h im3dcontext.h im3dcontext.cc)
 fips_dir(graph)
     fips_files(imguigraph.h imguigraph.cc)
+fips_dir(editor)
+	nebula_framescript_add(editorview.json)
+
 fips_dir(imguifiledialog)
 	fips_files(ImGuiFileDialog.h ImGuiFileDialog.cpp ImGuiFileDialogConfig.h)
 target_compile_definitions(dynui PRIVATE USE_STD_FILESYSTEM)

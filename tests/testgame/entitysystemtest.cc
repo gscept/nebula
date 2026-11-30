@@ -295,9 +295,9 @@ EntitySystemTest::Run()
 
     {
         Game::FilterBuilder::FilterCreateInfo filterInfo;
-        filterInfo.inclusive[0] = Game::GetComponentId("TestHealth");
+        filterInfo.inclusive[0] = Game::GetComponentId("Test.TestHealth");
         filterInfo.access[0] = Game::AccessMode::READ;
-        filterInfo.inclusive[1] = Game::GetComponentId("TestStruct");
+        filterInfo.inclusive[1] = Game::GetComponentId("Test.TestStruct");
         filterInfo.access[1] = Game::AccessMode::WRITE;
         filterInfo.numInclusive = 2;
         Game::Filter filter = Game::FilterBuilder::CreateFilter(filterInfo);
@@ -402,17 +402,26 @@ EntitySystemTest::Run()
         // these are constructed directly if it has an OnStage delegate.
         // This queues the component in a cmd buffer. all add commands should be sorted before execution, based on which entities they belong to.
         // This way, we can move the entity once, even if it gets multiple components added in a single frame.
+        Test::componentInit = Test::ComponentInitRecord();
+
         DecayTestComponent* testDecay = world->AddComponent<DecayTestComponent>(entity);
 
         TestResource* testResource = world->AddComponent<TestResource>(entity);
         // test that the OnInit function is actually executed correctly
         VERIFY(testResource->resource == "gnyrf.res"_atm);
 
+        // The entity has no instance yet, so TestHealth is only on its chain of staged commands. That is what
+        // the Init of TestResource read it from
+        VERIFY(Test::componentInit.calls == 1);
+        VERIFY(Test::componentInit.sawBatchComponent);
+
         testResource->resource = "foobar.res"_atm;
 
-        // The component should not be added immediately, but instead it should be staged in a cmd buffer and added later.
-        VERIFY(!world->HasComponent<TestResource>(entity));
-        VERIFY(!world->HasComponent<DecayTestComponent>(entity));
+        // The components are staged rather than in a table, and the chain is what answers for them until the
+        // queue runs
+        VERIFY(world->HasComponent<TestResource>(entity));
+        VERIFY(world->HasComponent<DecayTestComponent>(entity));
+        VERIFY(world->GetComponent<TestResource>(entity).resource == "foobar.res"_atm);
 
         StepFrame();
         // The memory of testResource has been freed by the World, thus it's unsafe to use now.
@@ -556,6 +565,35 @@ EntitySystemTest::Run()
 
         world->DeleteEntity(keepEntity);
         StepFrame();
+    }
+
+    // A component which is only staged is not in a table, so a write has to go to the chain, which is what
+    // answers for it. This is the state an entity is in between an add and the queue: HasComponent answers true
+    // through the chain, and a write through the table asserts. What is written to the chain is what the queue
+    // copies into the table. The write is not a modified write, because there is no row to mark, and the instance
+    // the queue makes is not flagged
+    {
+        Game::World stagingWorld(Game::WorldHash('LWRT'), 10);
+        stagingWorld.componentInitializationEnabled = false;
+
+        Game::Entity stagedEntity = stagingWorld.CreateEntity();
+        const Game::ComponentId healthId = Game::GetComponentId<TestHealth>();
+
+        stagingWorld.AddComponent<TestHealth>(stagedEntity);
+        VERIFY(stagingWorld.HasComponent(stagedEntity, healthId));
+
+        TestHealth health;
+        health.value = 42;
+        stagingWorld.SetComponentValue(stagedEntity, healthId, &health, MemDb::AttributeRegistry::TypeSize(healthId));
+
+        // The chain is the only place the component is before the queue runs
+        VERIFY(stagingWorld.GetComponent<TestHealth>(stagedEntity).value == 42);
+
+        stagingWorld.ExecuteAddComponentCommands();
+
+        // The queue copies what the chain held into the table
+        VERIFY(stagingWorld.HasComponent(stagedEntity, healthId));
+        VERIFY(stagingWorld.GetComponent<TestHealth>(stagedEntity).value == 42);
     }
 
     t->StopTime();

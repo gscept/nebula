@@ -1,0 +1,31 @@
+{
+    "namespace": "Tests",
+    "components": {
+        "PlayerStats": {
+            "name": {
+                "type": "string",
+                "default": "Hero"
+            },
+            "health": {
+                "type": "float",
+                "default": 100.0
+            },
+            "maxHealth": {
+                "type": "float",
+                "default": 100.0
+            },
+            "level": {
+                "type": "int",
+                "default": 3
+            },
+            "alive": {
+                "type": "bool",
+                "default": true
+            },
+            "position": {
+                "type": "vec3",
+                "default": [ 1, 2, 3 ]
+            }
+        }
+    }
+}

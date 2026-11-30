@@ -5,16 +5,12 @@
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "input/gamepad.h"
-#if __VULKAN__
+#if __WIN32__ || __LINUX__
 namespace Input
 {
-__ImplementClass(Input::GamePad, 'GMPD', Base::GamePadBase);
+__ImplementClass(Input::GamePad, 'GMPD', GLFW::GLFWGamePad);
 }
-#elif __WIN32__
-namespace Input
-{
-__ImplementClass(Input::GamePad, 'GMPD', XInput::XInputGamePad);
-}
+
 #else
 #error "GamePad class not implemented on this platform!"
 #endif

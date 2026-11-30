@@ -4,6 +4,7 @@
 //------------------------------------------------------------------------------
 #include "application/stdneb.h"
 #include "graphicsfeature/graphicsfeatureunit.h"
+#include "graphicsfeature/terrain/terrainfile.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
 #include "graphics/cameracontext.h"
@@ -11,6 +12,9 @@
 #include "dynui/imguicontext.h"
 #if WITH_NEBULA_ADDON_TBUI
 #include "tbui/tbuicontext.h"
+#endif
+#if WITH_NEBULA_ADDON_RMLUI
+#include "rmlui/rmluicontext.h"
 #endif
 #include "characters/charactercontext.h"
 #include "dynui/im3d/im3dcontext.h"
@@ -23,6 +27,9 @@
 #include "posteffects/ssaocontext.h"
 #include "decals/decalcontext.h"
 #include "debug/framescriptinspector.h"
+#if WITH_NEBULA_EDITOR
+#include "graphicsfeature/editor/graphicseditor.h"
+#endif
 #include "terrain/terraincontext.h"
 #include "vegetation/vegetationcontext.h"
 #include "posteffects/histogramcontext.h"
@@ -49,9 +56,6 @@
 #include "frame/default.h"
 #include "frame/shadows.h"
 #include "gi/ddgicontext.h"
-#if WITH_NEBULA_EDITOR
-#include "frame/editorframe.h"
-#endif
 
 using namespace Graphics;
 using namespace Visibility;
@@ -87,6 +91,8 @@ GraphicsFeatureUnit::~GraphicsFeatureUnit()
 void
 GraphicsFeatureUnit::OnAttach()
 {
+    // a Terrain names its file as folder:file:ter
+    RegisterTerrainPathMappings();
     this->RegisterComponentType<PointLight>({.decay = true, .OnInit = &GraphicsManager::InitPointLight });
     this->RegisterComponentType<SpotLight>({.decay = true, .OnInit = &GraphicsManager::InitSpotLight });
     this->RegisterComponentType<AreaLight>({.decay = true, .OnInit = &GraphicsManager::InitAreaLight });
@@ -95,6 +101,10 @@ GraphicsFeatureUnit::OnAttach()
     this->RegisterComponentType<Decal>({.decay = true, .OnInit = &GraphicsManager::InitDecal});
     this->RegisterComponentType<Terrain>({ .decay = true, .OnInit = &GraphicsManager::InitTerrain });
     this->RegisterComponentType<Camera>();
+
+#if WITH_NEBULA_EDITOR
+    RegisterEditorContributions();
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -146,12 +156,6 @@ GraphicsFeatureUnit::OnActivate()
 
     FrameScript_shadows::Initialize(1024, 1024);
     FrameScript_default::Initialize(mode.GetWidth(), mode.GetHeight());
-#if WITH_NEBULA_EDITOR
-    if (App::GameApplication::IsEditorEnabled())
-    {
-        FrameScript_editorframe::Initialize(mode.GetWidth(), mode.GetHeight());
-    }
-#endif
     this->defaultView = gfxServer->CreateView("mainview", FrameScript_default::Run, Math::rectangle<int>(0, 0, mode.GetWidth(), mode.GetHeight()), 1u, [](IndexT frameIndex, IndexT bufferIndex) {
         static auto lastFrameSubmission = FrameScript_default::Submission_Scene;
         FrameScript_shadows::Run(Math::rectangle<int>(0, 0, 1024, 1024), frameIndex, bufferIndex);
@@ -164,6 +168,9 @@ GraphicsFeatureUnit::OnActivate()
     //StaticUI::StaticUIContext::Create();
 #if WITH_NEBULA_ADDON_TBUI
     TBUI::TBUIContext::Create();
+#endif
+#if WITH_NEBULA_ADDON_RMLUI
+    RmlUi::RmlUiContext::Create();
 #endif
 
     CameraContext::Create();
@@ -229,6 +236,9 @@ GraphicsFeatureUnit::OnActivate()
 #if WITH_NEBULA_ADDON_TBUI
         TBUI::TBUIContext::FrameUpdate,
 #endif
+#if WITH_NEBULA_ADDON_RMLUI
+        RmlUi::RmlUiContext::FrameUpdate,
+#endif
         CameraContext::UpdateCameras,
         ModelContext::UpdateTransforms,
         Characters::CharacterContext::UpdateAnimations,
@@ -290,15 +300,13 @@ GraphicsFeatureUnit::OnActivate()
 
     this->AttachManager(this->graphicsManager);
     this->AttachManager(this->cameraManager);
+#if WITH_NEBULA_EDITOR
+    // The world exists by now, so the editor's edit-mode transform processors can go in
+    RegisterEditorProcessors();
+#endif
 
     FrameScript_default::SetupPipelines();
     FrameScript_shadows::SetupPipelines();
-#if WITH_NEBULA_EDITOR
-    if (App::GameApplication::IsEditorEnabled())
-    {
-        FrameScript_editorframe::SetupPipelines();
-    }
-#endif
     this->defaultViewHandle = CameraManager::RegisterView(this->defaultView);
 }
 
@@ -308,6 +316,12 @@ GraphicsFeatureUnit::OnActivate()
 void
 GraphicsFeatureUnit::OnDeactivate()
 {
+#if WITH_NEBULA_EDITOR
+    // The delegates are taken back before the contexts they draw through go away. The panel itself is
+    // released by the editor, which has to be deactivated before this feature for that to be in order
+    ClearEditorContributions();
+#endif
+
     this->RemoveManager(this->cameraManager);
     this->RemoveManager(this->graphicsManager);
     this->cameraManager = nullptr;
@@ -318,10 +332,15 @@ GraphicsFeatureUnit::OnDeactivate()
 #if WITH_NEBULA_ADDON_TBUI
     TBUI::TBUIContext::Discard();
 #endif
+#if WITH_NEBULA_ADDON_RMLUI
+    RmlUi::RmlUiContext::Discard();
+#endif
     FeatureUnit::OnDeactivate();
     CoreGraphics::DestroyWindow(this->mainWindow);
     this->gfxServer->DiscardView(this->defaultView);
     ObserverContext::Discard();
+    // what the terrains loaded and made, they are still set up when the game ends
+    ::Terrain::TerrainContext::Discard();
     Lighting::LightContext::Discard();
     Decals::DecalContext::Discard();
     Fog::VolumetricFogContext::Discard();
@@ -343,6 +362,18 @@ GraphicsFeatureUnit::OnBeginFrame()
     const auto& windows = Graphics::GraphicsServer::Instance()->GetWindows();
     for (const auto& window : windows)
         CoreGraphics::WindowNewFrame(window);
+
+    // The main view draws to the main window, so its viewport follows the window size. The frame
+    // script grows its textures when the viewport outgrows them
+    if (this->defaultView != Graphics::InvalidViewId && this->mainWindow != CoreGraphics::InvalidWindowId)
+    {
+        const CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(this->mainWindow);
+        const Math::rectangle<int>& viewport = Graphics::ViewGetViewport(this->defaultView);
+        if (viewport.width() != mode.GetWidth() || viewport.height() != mode.GetHeight())
+        {
+            Graphics::ViewSetViewport(this->defaultView, Math::rectangle<int>(0, 0, mode.GetWidth(), mode.GetHeight()));
+        }
+    }
     N_MARKER_END()
 
     this->inputServer->BeginFrame();

@@ -210,6 +210,11 @@ ApplyShapeFlags(PxShape* shape, bool isTrigger)
 //------------------------------------------------------------------------------
 /**
     word0 is the collision group and word1 the feedback, which is what the simulation filter reads
+
+    The same words are put on the query filter data. Scene queries read that one, and a query
+    that filters by group has nothing to read otherwise. Note that a shape with the default
+    group 0 has zero filter data, which is why the query filter in physics/scenequery.cc does
+    not rely on PhysX's own data filter
 */
 static void
 ApplyShapeFilterData(PxShape* shape, ActorId actor)
@@ -219,6 +224,7 @@ ApplyShapeFilterData(PxShape* shape, ActorId actor)
     filter.word0 = owner.collisionGroup;
     filter.word1 = owner.feedback;
     shape->setSimulationFilterData(filter);
+    shape->setQueryFilterData(filter);
 }
 
 //------------------------------------------------------------------------------
@@ -348,11 +354,13 @@ ActorContext::AllocateActorId(PxRigidActor* pxActor, ActorResourceId res)
     actor.id = id;
     actor.actor = pxActor;
     actor.res = res;
+    actor.ownsActor = true;
     pxActor->userData = (void*)(uintptr_t)id.id;
 
     actor.mass = 0.0f;
     actor.collisionGroup = 0;
     actor.feedback = (uint32_t)CollisionFeedback_Full;
+    actor.axisLock.Clear();
     actor.userData = 0;
     actor.shapes.Clear();
     return id;
@@ -366,6 +374,15 @@ ActorContext::DiscardActor(ActorId id)
 {
     n_assert(ActorContext::actorPool.IsValid(id.id));
     Actor& actor = GET_ACTOR(id);
+
+    // A character controller owns its actor. Releasing the record is all this context can do, and the
+    // controller releases the physx object itself
+    if (!actor.ownsActor)
+    {
+        UnregisterActor(id);
+        return;
+    }
+
     PxScene* scene = actor.actor->getScene();
     if (scene != nullptr)
     {
@@ -384,6 +401,50 @@ ActorContext::DiscardActor(ActorId id)
     }
     actor.shapes.Clear();
 
+    ActorContext::actorPool.Deallocate(id.id);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+ActorId
+ActorContext::RegisterActor(PxRigidActor* pxActor, uint64_t userData)
+{
+    ActorId id = ActorContext::AllocateActorId(pxActor);
+    Actor& actor = GET_ACTOR(id);
+    actor.ownsActor = false;
+    actor.userData = userData;
+    return id;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+ShapeId
+ActorContext::RegisterShape(PxShape* pxShape, ActorId actor, uint64_t userData)
+{
+    return ActorContext::AllocateShapeId(pxShape, actor, 0, userData);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ActorContext::UnregisterActor(ActorId id)
+{
+    n_assert(ActorContext::actorPool.IsValid(id.id));
+
+    Actor& actor = GET_ACTOR(id);
+    for (IndexT i = 0; i < actor.shapes.Size(); i++)
+    {
+        ShapeId sid = actor.shapes[i];
+        Shape& shape = GET_SHAPE(sid);
+        shape.shape = nullptr;
+        ActorContext::shapePool.Deallocate(sid.id);
+    }
+    actor.shapes.Clear();
+
+    state.DiscardActor(id);
     ActorContext::actorPool.Deallocate(id.id);
 }
 
@@ -768,10 +829,12 @@ ActorContext::UpdateBody(ActorId id, const BodyDescription& desc)
     // only have to be touched when the body values they come from changed
     bool const massChanged = actor.mass != desc.mass;
     bool const filterChanged = actor.collisionGroup != desc.collisionGroup || actor.feedback != (uint32_t)desc.feedback;
+    bool const lockChanged = actor.axisLock != desc.axisLock;
 
     actor.mass = desc.mass;
     actor.collisionGroup = desc.collisionGroup;
     actor.feedback = desc.feedback;
+    actor.axisLock = desc.axisLock;
     actor.userData = desc.userData;
 
     PxRigidActor* pxActor = ActorContext::GetPxActor(id);
@@ -784,6 +847,9 @@ ActorContext::UpdateBody(ActorId id, const BodyDescription& desc)
         body->setAngularDamping(desc.angularDamping);
         body->setRigidBodyFlag(PxRigidBodyFlag::eENABLE_CCD, desc.ccd);
         pxActor->setActorFlag(PxActorFlag::eDISABLE_GRAVITY, !desc.useGravity);
+
+        if (lockChanged)
+            body->setRigidDynamicLockFlags(PxRigidDynamicLockFlags((PxU8)desc.axisLock.GetBits(0)));
     }
 
     // Filter data is stored per shape so the shapes of the actor needs to be updated as well

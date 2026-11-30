@@ -10,7 +10,6 @@ nebula_idl_generate_cs_target(
     ${NROOT}/code/addons/graphicsfeature/components/decal.json
     ${NROOT}/code/addons/graphicsfeature/components/lighting.json
     ${NROOT}/code/addons/graphicsfeature/components/model.json
-    ${NROOT}/code/addons/physicsfeature/components/physicsfeature.json
     ${NROOT}/code/application/basegamefeature/components/basegamefeature.json
 )
 
@@ -41,8 +40,12 @@ target_include_directories(nsharpbindings PUBLIC ${CODE_ROOT}/foundation ${DOTNE
 target_precompile_headers(nsharpbindings REUSE_FROM foundation)
 set_target_properties(nsharpbindings PROPERTIES CXX_VISIBILITY_PRESET hidden)
 
-fips_begin_lib(nsharp)
+nebula_begin_lib(nsharp)
     fips_libs(foundation application input ${DOTNET_NETHOST_LIBRARIES})
+    if(N_EDITOR)
+        # The feature defines its own editor contribution, so it needs the editor's registry
+        fips_libs(neweditor)
+    endif()
 
     fips_files(
         assemblyid.h
@@ -52,6 +55,8 @@ fips_begin_lib(nsharp)
         nsharpserver.cc
         nsharpserver.h
         nsbindings.h
+        memoryprofile.h
+        memoryprofile.cc
         propertyextension.h
         propertyextension.cc
     )
@@ -68,7 +73,14 @@ fips_begin_lib(nsharp)
             entity.h
             entity.cc
         )
-fips_end_lib()
+    fips_dir(editor)
+        fips_files(
+            scripteditor.h
+            scripteditor.cc
+            memorypanel.h
+            memorypanel.cc
+        )
+nebula_end_lib()
 
 target_include_directories(nsharp PUBLIC ${CODE_ROOT}/foundation ${DOTNET_NETHOST_INCLUDE_DIR})
 target_precompile_headers(nsharp REUSE_FROM foundation)

@@ -13,6 +13,10 @@
 #include "game/world.h"
 #include "components/physicsfeature.h"
 #include "managers/charactermanager.h"
+#if WITH_NEBULA_EDITOR
+#include "physicsfeature/editor/physicseditor.h"
+#include "physicsfeature/editor/physicsgizmo.h"
+#endif
 
 namespace PhysicsFeature
 {
@@ -46,8 +50,7 @@ PhysicsFeatureUnit::OnAttach()
     // everything in between setup and teardown is a change, and changes are pinged by whoever made them
     this->RegisterComponentType<PhysicsActor>({ .decay = true, .runtime = true, .OnInit = &PhysicsManager::InitPhysicsActor });
     this->RegisterComponentType<IsKinematic>();
-    // the controller is made by the game, a saved id would point at a controller of another session
-    this->RegisterComponentType<Character>({ .decay = true, .runtime = true });
+    this->RegisterComponentType<Character>({ .decay = true, .runtime = true, .OnInit = &PhysicsManager::InitCharacter, .OnDecay = &PhysicsManager::OnCharacterDecay });
 
     this->RegisterComponentType<PhysicsResource>({ .OnInit = &PhysicsManager::InitPhysicsResource, .OnDecay = &PhysicsManager::OnBodyComponentDecay<PhysicsFeature::PhysicsResource> });
     this->RegisterComponentType<Rigidbody>({ .OnInit = &PhysicsManager::InitRigidbody, .OnDecay = &PhysicsManager::OnBodyComponentDecay<PhysicsFeature::Rigidbody> });
@@ -58,6 +61,15 @@ PhysicsFeatureUnit::OnAttach()
     this->RegisterComponentType<PlaneCollider>({ .OnInit = &PhysicsManager::InitPlaneCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::PlaneCollider> });
     this->RegisterComponentType<MeshCollider>({ .OnInit = &PhysicsManager::InitMeshCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::MeshCollider> });
     this->RegisterComponentType<HeightFieldCollider>({ .OnInit = &PhysicsManager::InitHeightFieldCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::HeightFieldCollider> });
+    
+#if WITH_NEBULA_EDITOR
+    // The feature's own contribution. It is registered at attach, because the editor reads the
+    // registry at open
+    RegisterEditorContributions();
+
+    // The components have to be registered before their ids exist, which is what the lines above do
+    RegisterColliderGizmos();
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -109,7 +121,7 @@ PhysicsFeatureUnit::OnActivate()
         // FIXME: This assumes all actors are in the default world.
         //        This might not be true and we should allow multiple physics stages as well.
         Game::World* world = Game::GetWorld(WORLD_DEFAULT);
-        Game::ComponentId staticPid = Game::GetComponentId("Static"_atm);
+        Game::ComponentId staticPid = Game::GetComponentId("Game.Static"_atm);
         for (IndexT i = 0; i < num; i++)
         {
             n_assert(Physics::ActorContext::IsValid(actors[i]));
@@ -131,7 +143,9 @@ PhysicsFeatureUnit::OnActivate()
             Physics::Actor& actor = Physics::ActorContext::GetActor(actors[i]);
             Game::Entity entity = Game::Entity::FromId((Ids::Id32)actor.userData);
             n_assert(world->IsValid(entity) && world->HasInstance(entity));
-            world->RemoveComponent<Game::Static>(entity);
+
+            if (world->HasComponent(entity, staticPid))
+                world->RemoveComponent(entity, staticPid);
         }
     });
     Physics::SetEventCallback([](const Util::Array<Physics::ContactEvent>& buffer)
@@ -169,6 +183,12 @@ void
 PhysicsFeatureUnit::OnDeactivate()
 {   
     FeatureUnit::OnDeactivate();
+
+#if WITH_NEBULA_EDITOR
+    // Taken back here rather than by the editor, because the editor never knew who registered them
+    ClearColliderGizmos();
+#endif
+
     for (auto const& scene : this->physicsWorlds)
     {
         Physics::DestroyScene(scene.Value());

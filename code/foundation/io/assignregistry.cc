@@ -143,7 +143,16 @@ AssignRegistry::SetupProjectAssigns()
 
     String rootDir = Core::CoreServer::Instance()->GetRootDirectory().AsString();
     this->SetAssign(Assign("root", rootDir));
-    this->SetAssign(Assign("export", "root:export"));
+    // development builds know where the build put this project's assets
+    String exportRoot = ProjectLocator::GetExportRoot();
+    if (!exportRoot.IsEmpty())
+    {
+        this->SetAssign(Assign("export", exportRoot));
+    }
+    else
+    {
+        this->SetAssign(Assign("export", "root:export"));
+    }
     
     // setup content assigns
     this->SetAssign(Assign("msh",   "export:meshes"));
@@ -173,6 +182,8 @@ AssignRegistry::SetupProjectAssigns()
     
     // baked nav meshes are exported like every other asset, tools that never run the navigation feature resolve them too
     this->SetAssign(Assign("nav",   "export:navigation"));
+    // terrain files, folder:file:ter, copied there from work by the batcher
+    this->SetAssign(Assign("ter",   "export:terrain"));
 
     // setup special system assigns (for placeholders, etc...)
     this->SetAssign(Assign("sysmsh",    "msh:system"));

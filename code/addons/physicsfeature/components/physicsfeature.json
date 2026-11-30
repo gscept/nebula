@@ -4,6 +4,53 @@
 		"physicsinterface.h",
 		"game/api.h"
 	],
+	"structs": {
+		"RaycastHit": {
+			"entity": {
+				"type": "entity",
+				"description": "The entity the hit shape belongs to, which is the body the shape hangs off rather than the collider entity when the collider is on a child"
+			},
+			"shapeId": {
+				"type": "uint",
+				"default": -1,
+				"description": "The shape this side hit. 0xFFFFFFFF when the hit shape is no longer in the shape pool"
+			},
+			"distance": {
+				"type": "float",
+				"description": "Distance from the query origin to the hit"
+			},
+			"point": {
+				"type": "vec3",
+				"description": "World space hit point"
+			},
+			"normal": {
+				"type": "vec3",
+				"description": "World space surface normal at the hit"
+			},
+			"faceIndex": {
+				"type": "uint",
+				"default": -1,
+				"description": "Touched triangle for a mesh, convex or height field. 0xFFFFFFFF for other shapes"
+			}
+		},
+		"QueryFilter": {
+			"group": {
+				"type": "uint",
+				"default": 0,
+				"description": "The group this query is from. A shape with the default group 0 is accepted by every query, so 0 here means accept everything"
+			},
+			"mask": {
+				"type": "uint",
+				"default": -1,
+				"description": "The set of groups this query accepts, matched against word0 of the shape's filter data"
+			},
+			"excludeActorId": {
+				"type": "uint",
+				"default": -1,
+				"description": "The actor to skip. A ground check needs this because the ray starts inside the shape the caller owns"
+			}
+		}
+	},
 	"enums": {
 		"ActorType": {
 			"Static": 0,
@@ -17,6 +64,10 @@
 			"Plane": 3,
 			"Mesh": 4,
 			"HeightField": 5
+		},
+		"CharacterShape": {
+			"Box": 1,
+			"Capsule": 2
 		},
 		"MeshTopology": {
 			"Convex": 0,
@@ -58,22 +109,86 @@
 			"characterId": {
 				"type": "Physics::CharacterId",
 				"default": -1,
-				"hideInInspector": true
+				"hideInInspector": true,
+				"description": "The id of the controller this context holds for the entity."
 			},
-			"displacement": {
+			"shape": {
+				"type": "PhysicsFeature::CharacterShape",
+				"default": 2,
+				"description": "Capsule or axis aligned Box."
+			},
+			"radius": {
+				"type": "float",
+				"default": 0.5,
+				"description": "Radius of the capsule. Only read when the shape is a capsule."
+			},
+			"height": {
+				"type": "float",
+				"default": 0.8,
+				"description": "Height of the capsule cylinder. The total height is height + 2 * radius. Only read when the shape is a capsule."
+			},
+			"extents": {
+				"type": "vec3",
+				"default": [0.5, 0.9, 0.5],
+				"description": "Half extents of the box. Only read when the shape is a box."
+			},
+			"slopeLimit": {
+				"type": "float",
+				"default": 0.707,
+				"description": "The cosine of the steepest slope the character can walk up. 0 disables the limit."
+			},
+			"slideOnSlopes": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the character slides down a slope it cannot climb, instead of just stopping."
+			},
+			"stepOffset": {
+				"type": "float",
+				"default": 0.5,
+				"description": "The height of the tallest obstacle the character can climb."
+			},
+			"contactOffset": {
+				"type": "float",
+				"default": 0.1,
+				"description": "Skin around the character within which contacts are generated. Used to avoid numerical precision issues."
+			},
+			"constrainClimbing": {
+				"type": "bool",
+				"default": false,
+				"description": "A capsule climbs according to the impact normal when this is false, and according to the step offset when it is true."
+			},
+			"material": {
+				"type": "Util::StringAtom",
+				"default": "default",
+				"description": "Name of the physics material. Falls back to the fallback material if it is not in the material table."
+			},
+			"collisionGroup": {
+				"type": "uint",
+				"default": 0,
+				"description": "Simulation filter data word0, read by the simulation filter shader."
+			},
+			"collisionMask": {
+				"type": "uint",
+				"default": -1,
+				"description": "The set of groups the character accepts when it moves"
+			},
+			"travelled": {
 				"type": "vec3",
 				"default": [0, 0, 0],
-				"description": "The displacement for the next physics frame."
+				"hideInInspector": true,
+				"description": "The distance the controller actually moved on the last physics frame, which is shorter than what was asked for when something was in the way."
 			},
 			"isGrounded": {
 				"type": "bool",
+				"hideInInspector": true,
 				"default": false,
-				"description": "Informs if the character is touching the floor or not."
+				"description": "If the character is touching the floor or not."
 			}
 		},
 		"PhysicsResource": {
 			"resource": {
 				"type": "resource",
+				"resourceType": "phys",
 				"default": "system:box:phys"
 			},
 			"actorType": {
@@ -123,6 +238,11 @@
 				"type": "PhysicsFeature::CollisionFeedback",
 				"default": 1,
 				"description": "Simulation filter data word1, controls which contact callbacks are sent."
+			},
+			"axisLock": {
+				"type": "bitfield16",
+				"default": 0,
+				"description": "The world space axes the body is locked along or around. Bit 0 locks movement along X, 1 along Y and 2 along Z, and bits 3, 4 and 5 lock rotation around those axes. Only a dynamic body has lock flags, so a static body reads none of them."
 			}
 		},
 		"StaticBody": {
@@ -268,6 +388,7 @@
 			},
 			"resource": {
 				"type": "Util::StringAtom",
+				"resourceType": "msh",
 				"default": "",
 				"description": "Mesh URN, folder:file:msh, read by the registered Physics::GeometryLoader."
 			},
@@ -305,6 +426,7 @@
 			},
 			"resource": {
 				"type": "Util::StringAtom",
+				"resourceType": "tex",
 				"default": "",
 				"description": "Height map texture URN, folder:file:tex, read by the registered Physics::GeometryLoader."
 			},
@@ -331,6 +453,13 @@
 			"args": {
 				"entity":  "Game::Entity",
 				"event": "const Physics::ContactEvent&"
+			}
+		},
+		"CharacterHitEventMessage": {
+			"fourcc": "CHEM",
+			"args": {
+				"entity":  "Game::Entity",
+				"event": "const Physics::CharacterHitEvent&"
 			}
 		}
 	}

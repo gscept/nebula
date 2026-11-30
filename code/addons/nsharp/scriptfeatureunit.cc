@@ -7,8 +7,13 @@
 #include "nsharpserver.h"
 #include "io/filewatcher.h"
 #include "game/gameserver.h"
+#include "game/frameevent.h"
 #include "coreclr_delegates.h"
 #include "propertyextension.h"
+#include "memoryprofile.h"
+#if WITH_NEBULA_EDITOR
+#include "editor/scripteditor.h"
+#endif
 
 namespace Scripting
 {
@@ -30,6 +35,7 @@ ScriptFeatureUnit::ScriptFeatureUnit() :
     exitEntry("NebulaEngine.AppEntry::Exit()"),
     beginFrameEntry("NebulaEngine.AppEntry::OnBeginFrame()"),
     frameEntry("NebulaEngine.AppEntry::OnFrame()"),
+    physicsFrameEntry("NebulaEngine.AppEntry::OnPhysicsFrame()"),
     endFrameEntry("NebulaEngine.AppEntry::OnEndFrame()"),
     reloadEntry("NebulaEngine.AppEntry::RequestReload()"),
     flushEntityCreateQueueEntry("NebulaEngine.AppEntry::FlushEntityCreateQueue()"),
@@ -108,6 +114,21 @@ ScriptFeatureUnit::OnEntityCreated(Game::World* world, Game::Entity entity)
 /**
 */
 void
+ScriptFeatureUnit::OnAttach()
+{
+    FeatureUnit::OnAttach();
+
+#if WITH_NEBULA_EDITOR
+    // The feature's own contribution. It is registered at attach, because the editor reads the
+    // registry at open
+    Scripting::RegisterEditorContributions();
+#endif
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 ScriptFeatureUnit::OnActivate()
 {
     FeatureUnit::OnActivate();
@@ -117,7 +138,11 @@ ScriptFeatureUnit::OnActivate()
     if (this->assemblyPath.IsValid())
     {
         this->engineAssemblyId = this->server->LoadAssembly(this->engineAssemblyPath);
-        n_assert(this->engineAssemblyId != Scripting::AssemblyId::Invalid());
+        if (this->engineAssemblyId == Scripting::AssemblyId::Invalid())
+        {
+            n_warning("Could not load the script engine assembly. Scripting is disabled for this run");
+            return;
+        }
 
         Util::String pluginPath = this->assemblyPath.GetHostAndLocalPath();
         this->reloadWatchPath = pluginPath.ExtractDirName();
@@ -156,6 +181,26 @@ ScriptFeatureUnit::OnActivate()
         // plugin does can write a level
         PropertyLevelExtension::Register(this->server, this->engineAssemblyId);
 
+        // The memory panel reads through these. They are resolved here rather than by the panel, because
+        // the panel is not the only thing that can be open when the runtime is, and a panel has no business
+        // resolving an entry point every frame
+        MemoryProfile::Register(this->server, this->engineAssemblyId);
+
+        // The managed physics phase runs inside the physics frame event rather than at the managed frame.
+        // The managed frame events happen before the frame pipeline runs, so a property that reads a body
+        // from OnFrame sees the step of the previous frame. PhysX only allows a body to be read after
+        // fetchResults(). The callback sits after the poll
+        // processors of that event, so a read here sees this step and a write is picked up by the next one.
+        Game::FrameEvent* physicsEvent = Game::GetWorld(WORLD_DEFAULT)->GetFramePipeline().FindFrameEvent("OnPhysicsFrame"_atm);
+        if (physicsEvent != nullptr)
+        {
+            physicsEvent->AddCallback(220, Game::PlayPhase, [](Game::World* world)
+            {
+                if (ScriptFeatureUnit::HasInstance())
+                    ScriptFeatureUnit::Instance()->OnPhysicsFrame();
+            });
+        }
+
         // Worlds that already exist when the feature unit is attached are not reported by
         // OnWorldCreated, so mirror them here.
         for (uint32_t worldIndex = 0; worldIndex < Game::GameServer::MaxWorlds; worldIndex++)
@@ -165,7 +210,11 @@ ScriptFeatureUnit::OnActivate()
 
         int result = this->server->ExecUnmanagedCall(this->engineAssemblyId, this->mainEntry, pluginPath);
 
-        n_assert(result == 0);
+        if (result != 0)
+        {
+            n_warning("The script plugin did not load. Scripting is disabled for this run");
+            this->engineAssemblyId = Scripting::AssemblyId::Invalid();
+        }
     }
 }
 
@@ -175,6 +224,11 @@ ScriptFeatureUnit::OnActivate()
 void
 ScriptFeatureUnit::OnDeactivate()
 {
+#if WITH_NEBULA_EDITOR
+    // The extension holds these as plain function pointers, so this side takes them back
+    ClearEditorContributions();
+#endif
+
     if (IO::FileWatcher::HasInstance() && !this->reloadWatchPath.IsEmpty())
     {
         IO::FileWatcher::Instance()->Unwatch(this->reloadWatchPath);
@@ -191,6 +245,9 @@ ScriptFeatureUnit::OnDeactivate()
     this->flushEntityCreates = nullptr;
     this->collectGarbage = nullptr;
     this->clearWorld = nullptr;
+
+    // The panel holds nothing itself, but these pointers go stale when the server closes below
+    MemoryProfile::Clear();
 
     if (this->engineAssemblyId == Scripting::AssemblyId::Invalid())
     {
@@ -305,6 +362,18 @@ ScriptFeatureUnit::OnFrame()
         return;
 
     this->server->ExecUnmanagedCall(this->engineAssemblyId, this->frameEntry);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ScriptFeatureUnit::OnPhysicsFrame()
+{
+    if (this->engineAssemblyId == Scripting::AssemblyId::Invalid())
+        return;
+
+    this->server->ExecUnmanagedCall(this->engineAssemblyId, this->physicsFrameEntry);
 }
 
 //------------------------------------------------------------------------------

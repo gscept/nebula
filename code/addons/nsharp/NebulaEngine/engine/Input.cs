@@ -87,70 +87,71 @@ namespace Nebula
             Comma = 71,
             Underbar = 72,
             Period = 73,
-            Equality = 74,
-            LeftShift = 75,
-            RightShift = 76,
-            LeftControl = 77,
-            RightControl = 78,
-            LeftMenu = 79,
-            RightMenu = 80,
-            BrowserBack = 81,
-            BrowserForward = 82,
-            BrowserRefresh = 83,
-            BrowserStop = 84,
-            BrowserSearch = 85,
-            BrowserFavorites = 86,
-            BrowserHome = 87,
-            VolumeMute = 88,
-            VolumeDown = 89,
-            VolumeUp = 90,
-            MediaNextTrack = 91,
-            MediaPrevTrack = 92,
-            MediaStop = 93,
-            MediaPlayPause = 94,
-            LaunchMail = 95,
-            LaunchMediaSelect = 96,
-            LaunchApp1 = 97,
-            LaunchApp2 = 98,
-            Key0 = 99,
-            Key1 = 100,
-            Key2 = 101,
-            Key3 = 102,
-            Key4 = 103,
-            Key5 = 104,
-            Key6 = 105,
-            Key7 = 106,
-            Key8 = 107,
-            Key9 = 108,
-            A = 109,
-            B = 110,
-            C = 111,
-            D = 112,
-            E = 113,
-            F = 114,
-            G = 115,
-            H = 116,
-            I = 117,
-            J = 118,
-            K = 119,
-            L = 120,
-            M = 121,
-            N = 122,
-            O = 123,
-            P = 124,
-            Q = 125,
-            R = 126,
-            S = 127,
-            T = 128,
-            U = 129,
-            V = 130,
-            W = 131,
-            X = 132,
-            Y = 133,
-            Z = 134,
+            Minus = 74,
+            Equality = 75,
+            LeftShift = 76,
+            RightShift = 77,
+            LeftControl = 78,
+            RightControl = 79,
+            LeftMenu = 80,
+            RightMenu = 81,
+            BrowserBack = 82,
+            BrowserForward = 83,
+            BrowserRefresh = 84,
+            BrowserStop = 85,
+            BrowserSearch = 86,
+            BrowserFavorites = 87,
+            BrowserHome = 88,
+            VolumeMute = 89,
+            VolumeDown = 90,
+            VolumeUp = 91,
+            MediaNextTrack = 92,
+            MediaPrevTrack = 93,
+            MediaStop = 94,
+            MediaPlayPause = 95,
+            LaunchMail = 96,
+            LaunchMediaSelect = 97,
+            LaunchApp1 = 98,
+            LaunchApp2 = 99,
+            Key0 = 100,
+            Key1 = 101,
+            Key2 = 102,
+            Key3 = 103,
+            Key4 = 104,
+            Key5 = 105,
+            Key6 = 106,
+            Key7 = 107,
+            Key8 = 108,
+            Key9 = 109,
+            A = 110,
+            B = 111,
+            C = 112,
+            D = 113,
+            E = 114,
+            F = 115,
+            G = 116,
+            H = 117,
+            I = 118,
+            J = 119,
+            K = 120,
+            L = 121,
+            M = 122,
+            N = 123,
+            O = 124,
+            P = 125,
+            Q = 126,
+            R = 127,
+            S = 128,
+            T = 129,
+            U = 130,
+            V = 131,
+            W = 132,
+            X = 133,
+            Y = 134,
+            Z = 135,
 
-            NumKeyCodes = 135,
-            InvalidKey = 136,
+            NumKeyCodes = 136,
+            InvalidKey = 137,
         }
 
         /// <summary>
@@ -164,6 +165,29 @@ namespace Nebula
 
             NumMouseButtons = 3,
             InvalidMouseButton = 4,
+        }
+
+        /// <summary>
+        /// The modifier bits the engine's Input::Modifier::Code has. The values are the contract between
+        /// the two sides, same as the key codes. A group is the pair of sides, and a side is one bit.
+        /// </summary>
+        public enum Modifier : uint
+        {
+            NoModifier = 0,
+
+            LeftControlModifier = 1 << 0,
+            RightControlModifier = 1 << 1,
+            LeftShiftModifier = 1 << 2,
+            RightShiftModifier = 1 << 3,
+            LeftAltModifier = 1 << 4,
+            RightAltModifier = 1 << 5,
+            LeftSuperModifier = 1 << 6,
+            RightSuperModifier = 1 << 7,
+
+            ControlModifier = LeftControlModifier | RightControlModifier,
+            ShiftModifier = LeftShiftModifier | RightShiftModifier,
+            AltModifier = LeftAltModifier | RightAltModifier,
+            SuperModifier = LeftSuperModifier | RightSuperModifier,
         }
 
         /// <summary>
@@ -200,7 +224,8 @@ namespace Nebula
 
             /// <summary>
             /// The layout the engine writes with. The eight byte fields come first and then the four byte ones,
-            /// which is the order that puts the entry at 128 bytes on both sides without padding.
+            /// which is the order that puts the entry at 136 bytes on both sides: 132 of fields and 4 bytes of
+            /// padding at the end, because the eight byte fields put the entry on an eight byte boundary.
             /// </summary>
             [StructLayout(LayoutKind.Sequential)]
             private struct Snapshot
@@ -218,6 +243,7 @@ namespace Nebula
                 internal uint hasFocus;
                 internal uint mouseCaptured;
                 internal uint keyCaptured;
+                internal uint mods;
 
                 internal float pixelX;
                 internal float pixelY;
@@ -232,11 +258,50 @@ namespace Nebula
             private static readonly byte[] charBuffer = new byte[MaxCharInput];
             private static readonly GCHandle charHandle = GCHandle.Alloc(charBuffer, GCHandleType.Pinned);
 
+            /// <summary>
+            /// The sizes the action mirror is built on. The engine states the same numbers and the test
+            /// compares them, because the layout is the whole contract between the two sides.
+            /// </summary>
+            public const int MaxActions = 256;
+            public const int MaxPlayers = 4;
+
+            /// <summary>
+            /// One action for one player, as the engine wrote it: held, pressed, released, and the analog
+            /// value. Three bytes, one spare byte, then the float. That order makes the entry 8 bytes on both
+            /// sides.
+            /// </summary>
+            [StructLayout(LayoutKind.Sequential)]
+            private struct ActionStateEntry
+            {
+                internal byte held;
+                internal byte down;
+                internal byte released;
+                internal byte pad;
+                internal float value;
+            }
+
+            private static readonly ActionStateEntry[] actionStates = new ActionStateEntry[MaxActions * MaxPlayers];
+            private static readonly int[] lastActionPlayer = new int[MaxActions];
+            private static readonly GCHandle actionHandle = GCHandle.Alloc(actionStates, GCHandleType.Pinned);
+            private static readonly GCHandle lastPlayerHandle = GCHandle.Alloc(lastActionPlayer, GCHandleType.Pinned);
+
             [DllImport("__Internal", EntryPoint = "InputSync")]
             private static extern int SyncCall(IntPtr buffer, int bufferSize);
 
             [DllImport("__Internal", EntryPoint = "InputCharInput")]
             private static extern int CharInputCall(IntPtr outBuffer, int outLen);
+
+            [DllImport("__Internal", EntryPoint = "ActionSync")]
+            private static extern int ActionSyncCall(IntPtr stateBuffer, int stateSize, IntPtr lastPlayerBuffer, int lastPlayerSize);
+
+            [DllImport("__Internal", EntryPoint = "ActionResolve")]
+            private static extern int ActionResolveCall(string name);
+
+            [DllImport("__Internal", EntryPoint = "ActionLoad")]
+            private static extern int ActionLoadCall();
+
+            [DllImport("__Internal", EntryPoint = "ActionSave")]
+            private static extern int ActionSaveCall();
 
             /// <summary>
             /// The size of the layout on this side. The engine asserts the same number, and the test compares
@@ -254,6 +319,17 @@ namespace Nebula
                 int written = SyncCall(handle.AddrOfPinnedObject(), Marshal.SizeOf<Snapshot>());
                 if (written == 0)
                     Array.Clear(buffer, 0, buffer.Length);
+
+                int actionWritten = ActionSyncCall(
+                    actionHandle.AddrOfPinnedObject(),
+                    Marshal.SizeOf<ActionStateEntry>() * MaxActions * MaxPlayers,
+                    lastPlayerHandle.AddrOfPinnedObject(),
+                    Marshal.SizeOf<int>() * MaxActions);
+                if (actionWritten == 0)
+                {
+                    Array.Clear(actionStates, 0, actionStates.Length);
+                    Array.Clear(lastActionPlayer, 0, lastActionPlayer.Length);
+                }
             }
 
             /// <summary>
@@ -346,19 +422,19 @@ namespace Nebula
             /// </summary>
             public static int Wheel => buffer[0].wheel;
 
-            public static Vector2 PixelPosition => new Vector2(buffer[0].pixelX, buffer[0].pixelY);
+            public static Vector2 MousePixelPosition => new Vector2(buffer[0].pixelX, buffer[0].pixelY);
 
             /// <summary>
-            /// The same position as 0.0 through 1.0.
+            /// The mouse position as 0.0 through 1.0.
             /// </summary>
-            public static Vector2 ScreenPosition => new Vector2(buffer[0].screenX, buffer[0].screenY);
+            public static Vector2 MouseScreenPosition => new Vector2(buffer[0].screenX, buffer[0].screenY);
 
             /// <summary>
             /// The movement since the frame started. The engine builds it as the position the frame started at
             /// minus the position the event carried, which is the negative of the delta, and the raw move path
-            /// assigns the delta itself. See ISSUES.md.
+            /// assigns the delta itself.
             /// </summary>
-            public static Vector2 Movement => new Vector2(buffer[0].moveX, buffer[0].moveY);
+            public static Vector2 MouseMovement => new Vector2(buffer[0].moveX, buffer[0].moveY);
 
             public static bool HasFocus => buffer[0].hasFocus != 0;
 
@@ -371,6 +447,17 @@ namespace Nebula
             public static bool KeyCaptured => buffer[0].keyCaptured != 0;
 
             /// <summary>
+            /// The modifiers held at the time of the sync. The engine builds this from its own key states,
+            /// which is what answers for a modifier key on its own.
+            /// </summary>
+            public static Modifier Modifiers => (Modifier)buffer[0].mods;
+
+            /// <summary>
+            /// Held at the time of the sync. A group is held when either side of it is.
+            /// </summary>
+            public static bool HasModifier(Modifier mod) => (buffer[0].mods & (uint)mod) != 0;
+
+            /// <summary>
             /// The text the keyboard produced during this frame. Text only crosses through a buffer this side
             /// owns, so this is the call that reads it. Empty when nothing was typed.
             /// </summary>
@@ -378,6 +465,106 @@ namespace Nebula
             {
                 int length = CharInputCall(charHandle.AddrOfPinnedObject(), MaxCharInput);
                 return length > 0 ? Encoding.UTF8.GetString(charBuffer, 0, length) : string.Empty;
+            }
+
+            /// <summary>
+            /// The size of the action mirror on this side. The engine states the same number and the test
+            /// compares them.
+            /// </summary>
+            public static int ActionSnapshotSize => Marshal.SizeOf<ActionStateEntry>() * MaxActions * MaxPlayers;
+
+            /// <summary>
+            /// The id a name refers to, or -1 when the map does not have it. Resolve once and keep the id: a
+            /// reload changes bindings but never the order the actions are in, so an id you keep is still the
+            /// same action. The name is marshalled, so call this at setup rather than in the frame.
+            /// </summary>
+            public static int ResolveAction(string name) => ActionResolveCall(name);
+
+            /// <summary>
+            /// Read the definitions file and then the player's file over it. Returns true when a file was read.
+            /// An id you keep is still the same action afterwards, because a reload only adds actions at the
+            /// end. A settings menu can rebind and reload without resolving again. The mirror is refreshed by
+            /// the next Sync.
+            /// </summary>
+            public static bool LoadKeymap() => ActionLoadCall() != 0;
+
+            /// <summary>
+            /// Write every action as it is now, to the player's file. The definitions file is never written.
+            /// </summary>
+            public static bool SaveKeymap() => ActionSaveCall() != 0;
+
+            /// <summary>
+            /// The entry an action and a player decide. The mirror is one block per player, each MaxActions
+            /// entries long, which is the layout the engine writes.
+            /// </summary>
+            private static int Entry(int action, int player) => player * MaxActions + action;
+
+            /// <summary>
+            /// Held at the time of the sync. An action answers for a player through the device that player is
+            /// on, so a game pad binding does not answer for a player on the keyboard.
+            /// </summary>
+            public static bool IsActionHeld(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return false;
+
+                return actionStates[Entry(action, player)].held != 0;
+            }
+
+            public static bool IsActionPressed(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return false;
+
+                return actionStates[Entry(action, player)].down != 0;
+            }
+
+            public static bool IsActionReleased(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return false;
+
+                return actionStates[Entry(action, player)].released != 0;
+            }
+
+            /// <summary>
+            /// The analog value of one action: 1.0 or -1.0 for a digital action, and the deadzoned value for a
+            /// stick, a trigger, or the mouse.
+            /// </summary>
+            public static float GetActionValue(int action, int player = 0)
+            {
+                if (action < 0 || action >= MaxActions || player < 0 || player >= MaxPlayers)
+                    return 0.0f;
+
+                return actionStates[Entry(action, player)].value;
+            }
+
+            /// <summary>
+            /// Two actions as one axis: the positive value minus the negative one.
+            /// </summary>
+            public static float GetAxis(int negativeAction, int positiveAction, int player = 0)
+            {
+                return GetActionValue(positiveAction, player) - GetActionValue(negativeAction, player);
+            }
+
+            /// <summary>
+            /// Two axes as a pair.
+            /// </summary>
+            public static Vector2 GetAxis2(int negativeX, int positiveX, int negativeY, int positiveY, int player = 0)
+            {
+                return new Vector2(GetAxis(negativeX, positiveX, player), GetAxis(negativeY, positiveY, player));
+            }
+
+            /// <summary>
+            /// The player that last triggered an action, or -1 when none has. This is what a shared action
+            /// answers with when the game does not know who asked for it.
+            /// </summary>
+            public static int GetLastActionPlayer(int action)
+            {
+                if (action < 0 || action >= MaxActions)
+                    return -1;
+
+                return lastActionPlayer[action];
             }
         }
     }

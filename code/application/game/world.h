@@ -145,11 +145,16 @@ public:
     bool HasComponent(Entity entity) const;
     /// Check if entity has a specific component. (SLOW!)
     bool HasComponent(Entity entity, ComponentId component) const;
+
+    /// The data of a component, read from the entity's table when it is there, otherwise from its chain of
+    /// staged commands. Returns nullptr when the entity has neither. Returned pointer is not safe between frames!
+    byte* FindComponentData(Entity entity, ComponentId component) const;
     
-    /// Remove a component from an entity
+    /// Remove a component from an entity. Only a component which is in the entity's table can be removed,
+    /// because decay runs through the decay record of the table column, and a staged component has none
     template <typename TYPE>
     void RemoveComponent(Entity entity);
-    /// Remove a component from an entity
+    /// Remove a component from an entity. Only a component which is in the entity's table
     void RemoveComponent(Entity entity, ComponentId component);
 
     /// Set the value of an entitys component
@@ -159,7 +164,8 @@ public:
     template <typename TYPE>
     TYPE GetComponent(Entity entity);
 
-    /// Mark an entity as modified in its table.
+    /// Mark an entity as modified in its table. This needs a row, so a change made to a component which is only
+    /// staged cannot be recorded, and a processor built with OnlyModified() does not see it
     void MarkAsModified(Game::Entity entity);
 
     /// Query the entity database using specified filter set. This does NOT wait for resources to be available.
@@ -170,6 +176,12 @@ public:
 
     /// Get a decay buffer for the given component
     ComponentDecayBuffer const GetDecayBuffer(ComponentId component);
+    /// Put the value an entity's component holds into the component's decay buffer, the way
+    /// removing it would, and leave the component on the entity. Replacing the value of a live
+    /// component and initializing it again leaves what the old value's init made, a graphics entity,
+    /// with nothing pointing at it, and this is what lets its manager clean it up. Only components
+    /// flagged to decay have a buffer, the decay callbacks are not run.
+    void DecayComponentValue(Entity entity, ComponentId component);
 
     /// preload a level that can be instantiated
     PackedLevel* PreloadLevel(Util::String const& path);
@@ -251,6 +263,9 @@ private:
         ComponentId componentId = ComponentId::Invalid();
         SizeT dataSize = 0;
         void* data = nullptr;
+        /// The next command staged for the same entity, or InvalidIndex. A staged component is not in the
+        /// entity's table, so the chain is what answers for it until the queue runs
+        IndexT next = InvalidIndex;
     };
 
     struct RemoveComponentCommand
@@ -288,6 +303,8 @@ private:
     /// Copies the component to the decay table and runs its decay callback. The entity is the owner
     /// of the component, which is what allows the callback to touch anything related to it
     void DecayComponent(ComponentId component, MemDb::TableId tableId, MemDb::ColumnIndex column, MemDb::RowId instance, Entity entity);
+    /// Copies a component value to the component's decay buffer
+    void AppendToDecayBuffer(ComponentId component, const void* value);
 
     ///  Move a instance/row within a partition
     void MoveInstance(MemDb::Table::Partition* partition, MemDb::RowId from, MemDb::RowId to);
@@ -297,6 +314,13 @@ private:
     /// Removes all components in cmds from entity
     void RemoveComponentsFromEntity(Entity entity, RemoveComponentCommand* cmds, SizeT numCmds);
 
+    /// Stage a component for an entity and put it on the entity's chain of staged commands
+    void* StageComponent(Entity entity, ComponentId component, const void* value, SizeT typeSize);
+    /// The first command on the entity's chain of staged commands, or InvalidIndex
+    IndexT StagedHead(Entity entity) const;
+    /// A component on the entity's chain of staged commands, or nullptr
+    void* FindStagedComponent(Entity entity, ComponentId component) const;
+
     /// used to allocate entity ids for this world
     EntityPool pool;
     /// Number of entities alive
@@ -305,6 +329,9 @@ private:
     EntityCreatedCallback entityCreatedCallback;
     /// maps entity index to table+row pair
     Util::Array<EntityMapping> entityMap;
+    /// the first staged command per entity index. Read by HasComponent and GetComponent for a component that
+    /// is staged and therefore not in the entity's table yet
+    Util::Array<IndexT> stagedHeads;
     /// contains all entity instances
     Ptr<MemDb::Database> db;
     /// world hash
@@ -371,9 +398,12 @@ World::SetComponent(Entity entity, TYPE const& value)
         "SetComponent: Provided value's type is not the correct size for the given ComponentId."
     );
 #endif
-    EntityMapping mapping = this->GetEntityMapping(entity);
-    TYPE* ptr = (TYPE*)this->GetInstanceBuffer(mapping.table, mapping.instance.partition, GetComponentId<TYPE>());
-    *(ptr + mapping.instance.index) = value;
+
+    TYPE* ptr = reinterpret_cast<TYPE*>(FindComponentData(entity, GetComponentId<TYPE>()));
+#if NEBULA_DEBUG
+    n_assert2(ptr != nullptr, "SetComponent: Entity does not have the component, staged or in a table!");
+#endif
+    *ptr = value;
 }
 
 //------------------------------------------------------------------------------
@@ -396,9 +426,13 @@ World::GetComponent(Entity entity)
         "GetComponent: Provided value's type is not the correct size for the given ComponentId."
     );
 #endif
-    EntityMapping mapping = this->GetEntityMapping(entity);
-    TYPE* ptr = (TYPE*)this->GetInstanceBuffer(mapping.table, mapping.instance.partition, GetComponentId<TYPE>());
-    return *(ptr + mapping.instance.index);
+    Game::ComponentId const id = Game::GetComponentId<TYPE>();
+
+    byte* data = this->FindComponentData(entity, id);
+#if NEBULA_DEBUG
+    n_assert2(data != nullptr, "GetComponent: Entity does not have the component, staged or in a table!");
+#endif
+    return *(TYPE*)data;
 }
 
 //------------------------------------------------------------------------------
@@ -454,17 +488,7 @@ World::AddComponent(Entity entity)
     n_assert(MemDb::AttributeRegistry::TypeSize(id) == sizeof(TYPE));
     //n_assert(!this->HasComponent<TYPE>(entity));
 #endif
-    TYPE* data = this->componentStageAllocator.Alloc<TYPE>();
-    const void* defaultValue = MemDb::AttributeRegistry::DefaultValue(id);
-    Memory::Copy(defaultValue, data, sizeof(TYPE));
-
-    AddStagedComponentCommand cmd = {
-        .entity = entity,
-        .componentId = id,
-        .dataSize = sizeof(TYPE),
-        .data = data,
-    };
-    this->addStagedQueue.Append(cmd);
+    TYPE* data = (TYPE*)this->StageComponent(entity, id, nullptr, sizeof(TYPE));
 
     MemDb::Attribute* attr = MemDb::AttributeRegistry::GetAttribute(id);
     ComponentInterface* cInterface;
@@ -496,16 +520,7 @@ World::AddComponent(Entity entity, TYPE const& component)
     n_assert(MemDb::AttributeRegistry::TypeSize(id) == sizeof(TYPE));
     //n_assert(!this->HasComponent<TYPE>(entity));
 #endif
-    TYPE* data = this->componentStageAllocator.Alloc<TYPE>();
-    Memory::Copy(&component, data, sizeof(TYPE));
-
-    AddStagedComponentCommand cmd = {
-        .entity = entity,
-        .componentId = id,
-        .dataSize = sizeof(TYPE),
-        .data = data,
-    };
-    this->addStagedQueue.Append(cmd);
+    TYPE* data = (TYPE*)this->StageComponent(entity, id, &component, sizeof(TYPE));
 
     MemDb::Attribute* attr = MemDb::AttributeRegistry::GetAttribute(id);
     ComponentInterface* cInterface;

@@ -14,6 +14,7 @@
 #include "physicsfeature/physicsfeatureunit.h"
 #include "memdb/attributeregistry.h"
 #include "physics/actorcontext.h"
+#include "physics/charactercontext.h"
 
 namespace Test
 {
@@ -618,6 +619,72 @@ PhysicsManagerTest::Run()
     world->DeleteEntity(lateChild);
     world->DeleteEntity(lateParent);
     StepPhysicsFrames(1);
+
+    // A handle which is only staged is not in a table, so a mark on the entity has to be written where
+    // the accessor which answered for it found it. This is the state an entity is in when the inits run
+    // without the add queue, which is what the editor's mirror does: the init of a body ensures a
+    // handle, and that handle is on the chain until the queue runs. What is written to the chain is what
+    // the queue copies into the table
+    {
+        Game::Entity const stagedBody = world->CreateEntity();
+        world->SetComponent<Game::Position>(stagedBody, Game::Position(3.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(stagedBody, Game::Orientation(Math::quat()));
+        world->SetComponent<Game::Scale>(stagedBody, Game::Scale(Math::vec3(1.0f, 1.0f, 1.0f)));
+
+        // Initialization off keeps the handle on the chain, which is what makes the mark the only thing
+        // written to it
+        world->componentInitializationEnabled = false;
+        world->AddComponent<PhysicsFeature::StaticBody>(stagedBody);
+        world->AddComponent<PhysicsFeature::PhysicsActor>(stagedBody);
+
+        VERIFY(world->HasComponent<PhysicsFeature::PhysicsActor>(stagedBody));
+
+        // The default of the handle already has the pose bit, so the bits the mark adds are what show
+        // the write reached the handle
+        VERIFY(PendingOf(world, stagedBody) == PhysicsFeature::PendingPose);
+
+        PhysicsFeature::PhysicsManager::MarkBodyChanged(world, stagedBody);
+        VERIFY(PendingOf(world, stagedBody) ==
+            (PhysicsFeature::PendingPose | PhysicsFeature::PendingBody | PhysicsFeature::PendingShape));
+
+        world->componentInitializationEnabled = true;
+        world->ExecuteAddComponentCommands();
+
+        // The handle is in a table now, and it holds the mark which was written to the chain
+        VERIFY(PendingOf(world, stagedBody) ==
+            (PhysicsFeature::PendingPose | PhysicsFeature::PendingBody | PhysicsFeature::PendingShape));
+
+        world->DeleteEntity(stagedBody);
+        StepPhysicsFrames(1);
+    }
+
+    // A character entity has no body component, so nothing but the decay of the character component
+    // releases its controller. The controller owns the physx actor and shape the handle names, so the
+    // records go with it
+    {
+        Game::Entity const character = world->CreateEntity();
+        world->SetComponent<Game::Position>(character, Game::Position(5.0f, 0.0f, 0.0f));
+
+        PhysicsFeature::Character comp;
+        comp.shape = PhysicsFeature::CharacterShape::Capsule;
+        comp.radius = 0.4f;
+        comp.height = 1.0f;
+        world->AddComponent(character, Game::GetComponentId<PhysicsFeature::Character>(), &comp);
+
+        StepPhysicsFrames(1);
+
+        Physics::CharacterId const controller = world->GetComponent<PhysicsFeature::Character>(character).characterId;
+        VERIFY(Physics::CharacterContext::IsValid(controller));
+
+        Physics::ActorId const record = Physics::CharacterContext::GetCharacterActor(controller);
+        VERIFY(Physics::ActorContext::IsValid(record));
+
+        world->DeleteEntity(character);
+        StepPhysicsFrames(1);
+
+        VERIFY(!Physics::CharacterContext::IsValid(controller));
+        VERIFY(!Physics::ActorContext::IsValid(record));
+    }
 }
 
 } // namespace Test

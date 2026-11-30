@@ -28,6 +28,12 @@ option(N_SHADER_DEBUG "Output textual version of shader binary code to binary ou
 option(N_DEBUG_SYMBOLS "Generate debug symbols for release builds" OFF)
 option(N_SANITIZERS "Build with sanitizers (only supported on linux)" OFF)
 option(N_ENABLE_TBUI "Build the tbui addon and its test app" OFF)
+option(N_ENABLE_RMLUI "Build the rmlui addon (RmlUi HTML/CSS game UI)" OFF)
+
+if (N_ENABLE_TBUI AND N_ENABLE_RMLUI)
+    # both render in the StaticUI To Backbuffer subgraph, which takes a single callback
+    message(FATAL_ERROR "N_ENABLE_TBUI and N_ENABLE_RMLUI are mutually exclusive")
+endif()
 option(N_ENABLE_PHYSICS_FORMAT_NVX "Compile the nvx mesh reader into the physics cooking layer" ON)
 option(N_ENABLE_PHYSICS_FORMAT_DDS "Compile the DDS heightfield reader into the physics cooking layer" ON)
 
@@ -691,7 +697,20 @@ macro(set_nebula_export_dir)
             list(APPEND ADDON_LIST tbui)
         endif()
     endif()
+    if(N_ENABLE_RMLUI)
+        if(NOT rmlui IN_LIST ADDON_LIST)
+            list(APPEND ADDON_LIST rmlui)
+        endif()
+    endif()
 endmacro()
+
+if(N_USE_COMPILETIME_PROJECT_ROOT)
+    # Embed where this project's shaders, frame scripts and materials are
+    # compiled to, so the runtime export: assign matches the projectinfo DestDir
+    set_nebula_export_dir()
+    get_filename_component(nebula_export_root "${EXPORT_DIR}" ABSOLUTE)
+    add_definitions(-DNEBULA_EXPORT_ROOT=\"${nebula_export_root}\")
+endif()
 
 macro(compile_gpulang_recursive)
 

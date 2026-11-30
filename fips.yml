@@ -6,10 +6,6 @@ imports:
     fips-glew:
         git: https://github.com/gscept/fips-glew.git
         group: gfx
-    fips-stackwalker:
-        git: https://github.com/gscept/fips-stackwalker.git
-        cond: "FIPS_WINDOWS"
-        group: misc
     fips-imgui:
         git: https://github.com/gscept/fips-imgui.git
         branch: "imgui_v1.92.8-docking"
@@ -40,6 +36,8 @@ imports:
     #    git: https://github.com/gscept/fips-ultralight.git
     fips-turbobadger:
         git: https://github.com/gscept/fips-turbobadger.git
+    fips-rmlui:
+        git: https://github.com/gscept/fips-rmlui.git
     gpulang:
         git: https://github.com/gscept/GPULang.git
         group: gpulang
@@ -60,7 +58,7 @@ exports:
         - code/audio
         - code/input
         - code/options
-        - toolkit/editor
+        - toolkit
     modules:
         foundation: code/foundation
         render: code/render

@@ -220,6 +220,207 @@ namespace Nebula
         }
 
         /// <summary>
+        /// The entity references one text carries, as "path\tguid" lines. The level format cannot see inside
+        /// the text, so this is how it knows which parts of it name entities, and it is what lets it put its
+        /// own file's guids back into the text.
+        ///
+        /// Only the fields this side knows are entity references, so a property the text names but this build
+        /// does not have cannot be answered for.
+        /// </summary>
+        public static List<string> CollectRefs(string text)
+        {
+            List<string> lines = [];
+            JsonNode parsed = string.IsNullOrEmpty(text) ? null : JsonNode.Parse(text);
+            JsonObject obj = parsed is JsonObject o ? o : null;
+            if (obj == null)
+            {
+                return lines;
+            }
+
+            foreach (KeyValuePair<string, JsonNode> entry in obj)
+            {
+                // AsObject() throws when the node is not an object, so the type is checked rather than asked
+                // for
+                JsonObject fields = entry.Value is JsonObject f ? f : null;
+                if (fields == null)
+                {
+                    continue;
+                }
+
+                Type type = GetPropertyType(entry.Key);
+                if (type == null)
+                {
+                    continue;
+                }
+
+                foreach (FieldInfo field in GetSerializableFields(type))
+                {
+                    if (field.FieldType != typeof(Nebula.Game.Entity))
+                    {
+                        continue;
+                    }
+
+                    // A field the text does not carry names nothing, and a field it carries as null is a
+                    // reference with no target rather than a reference the text left out
+                    if (!fields.ContainsKey(field.Name))
+                    {
+                        continue;
+                    }
+
+                    JsonNode value = fields[field.Name];
+                    if (value is not JsonValue valueString || valueString.GetValueKind() != JsonValueKind.String)
+                    {
+                        continue;
+                    }
+
+                    string guid = valueString.GetValue<string>();
+                    if (string.IsNullOrEmpty(guid))
+                    {
+                        continue;
+                    }
+
+                    lines.Add(entry.Key + "." + field.Name + "\t" + guid);
+                }
+            }
+
+            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // bytes. An order that differed between the writers would read as a change no value made
+            lines.Sort((left, right) => string.CompareOrdinal(left, right));
+
+            return lines;
+        }
+
+        public static int TextRefs(string text, IntPtr outBuffer, int maxLen)
+        {
+            return WriteNames(CollectRefs(text), outBuffer, maxLen);
+        }
+
+        /// <summary>
+        /// The text with the named paths' references put as the given guids, as "path\tguid" lines. This is
+        /// what lets a text that names one file's records be written into a file that names them by its own.
+        /// A path given with no guid is written as nothing, which is what a file with no record for the target
+        /// can carry.
+        /// </summary>
+        public static string RemapRefs(string text, string pairs)
+        {
+            JsonNode node = string.IsNullOrEmpty(text) ? null : JsonNode.Parse(text);
+            JsonObject obj = node is JsonObject o ? o : null;
+            if (obj == null)
+            {
+                return text;
+            }
+
+            // The paths are grouped by the property they name, because the text is written one property at a
+            // time and a path is a property and a field rather than one key
+            Dictionary<string, Dictionary<string, string>> byProperty = [];
+            foreach (string line in SplitKeys(pairs))
+            {
+                int split = line.IndexOf('\t');
+                if (split <= 0)
+                {
+                    continue;
+                }
+
+                string path = line.Substring(0, split);
+                int dot = path.IndexOf('.');
+                if (dot <= 0)
+                {
+                    continue;
+                }
+
+                string propertyName = path.Substring(0, dot);
+                if (!byProperty.ContainsKey(propertyName))
+                {
+                    byProperty[propertyName] = [];
+                }
+                byProperty[propertyName][path.Substring(dot + 1)] = line.Substring(split + 1);
+            }
+
+            if (byProperty.Count == 0)
+            {
+                return text;
+            }
+
+            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // bytes. A property is written with its fields in name order, and the properties in name order
+            List<string> names = [];
+            foreach (KeyValuePair<string, JsonNode> entry in obj)
+            {
+                names.Add(entry.Key);
+            }
+            names.Sort((left, right) => string.CompareOrdinal(left, right));
+
+            ArrayBufferWriter<byte> buffer = new();
+            using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer, writerOptions))
+            {
+                writer.WriteStartObject();
+
+                foreach (string name in names)
+                {
+                    writer.WritePropertyName(name);
+
+                    JsonObject fields = obj[name] is JsonObject f ? f : null;
+                    if (fields == null)
+                    {
+                        WriteNode(writer, obj[name]);
+                        continue;
+                    }
+
+                    Dictionary<string, string> remapped =
+                        byProperty.TryGetValue(name, out Dictionary<string, string> named) ? named : null;
+
+                    List<string> fieldNames = [];
+                    foreach (KeyValuePair<string, JsonNode> field in fields)
+                    {
+                        fieldNames.Add(field.Key);
+                    }
+                    fieldNames.Sort((left, right) => string.CompareOrdinal(left, right));
+
+                    writer.WriteStartObject();
+
+                    foreach (string field in fieldNames)
+                    {
+                        writer.WritePropertyName(field);
+
+                        if (remapped == null || !remapped.ContainsKey(field))
+                        {
+                            WriteNode(writer, fields[field]);
+                            continue;
+                        }
+
+                        if (string.IsNullOrEmpty(remapped[field]))
+                        {
+                            writer.WriteNullValue();
+                        }
+                        else
+                        {
+                            writer.WriteStringValue(remapped[field]);
+                        }
+                    }
+
+                    writer.WriteEndObject();
+                }
+
+                writer.WriteEndObject();
+            }
+
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+
+        public static int RemapRefs(string text, string pairs, IntPtr outBuffer, int maxLen)
+        {
+            try
+            {
+                return WriteText(RemapRefs(text, pairs), outBuffer, maxLen);
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine("[NSharp] Property level format could not remap refs: " + exception);
+                return 0;
+            }
+        }
+
+        /// <summary>
         /// What the base text gives when the keys the other text carries are put over it. A text that is not
         /// an object carries nothing, and a key the base does not have joins it.
         /// </summary>
@@ -263,13 +464,19 @@ namespace Nebula
             JsonObject baseObj = baseNode is JsonObject b ? b : null;
 
             // The keys are grouped by the property they name, because the text is written one property at a
-            // time and a key is a path rather than a field
+            // time and a key is a path rather than a field. A key with no field names the whole node, which
+            // is what a node the instance took off its chain is recorded as
             Dictionary<string, List<string>> byProperty = [];
+            List<string> wholeNode = [];
             foreach (string key in named)
             {
                 int split = key.IndexOf('.');
-                if (split <= 0)
+                if (split < 0)
                 {
+                    if (!wholeNode.Contains(key))
+                    {
+                        wholeNode.Add(key);
+                    }
                     continue;
                 }
 
@@ -289,6 +496,13 @@ namespace Nebula
                 names.Add(entry.Key);
                 entry.Value.Sort((left, right) => string.CompareOrdinal(left, right));
             }
+            foreach (string node in wholeNode)
+            {
+                if (!names.Contains(node))
+                {
+                    names.Add(node);
+                }
+            }
             names.Sort((left, right) => string.CompareOrdinal(left, right));
 
             ArrayBufferWriter<byte> buffer = new();
@@ -306,7 +520,27 @@ namespace Nebula
                         continue;
                     }
 
-                    JsonObject fields = baseObj != null && baseObj[name] is JsonObject f ? f : null;
+                    bool baseHas = baseObj != null && baseObj.ContainsKey(name);
+                    JsonNode baseValue = baseHas ? baseObj[name] : null;
+
+                    if (wholeNode.Contains(name))
+                    {
+                        writer.WritePropertyName(name);
+
+                        if (!baseHas)
+                        {
+                            Nebula.Game.Property instance = (Nebula.Game.Property)Activator.CreateInstance(type);
+                            WritePropertyFields(writer, type, instance, null, null, null);
+                        }
+                        else
+                        {
+                            WriteNode(writer, baseValue);
+                        }
+
+                        continue;
+                    }
+
+                    JsonObject fields = baseValue is JsonObject f ? f : null;
 
                     // A field the base does not have falls back to what a default instance holds, which is
                     // what a revert to a prefab that never mentioned the field gives back
@@ -611,10 +845,10 @@ namespace Nebula
 
         /// <summary>
         /// One entity, put back from the json the file carried for it. Exact: the entity's properties are the
-        /// nodes the text names, and what it does not name is taken off. A command holds the entity's whole text,
-        /// so this is what makes a change that took one property off read as a change rather than as an addition.
-        /// A property the text names but the assembly does not have is skipped, because there is no type to make
-        /// it from.
+        /// nodes the text names, and what it does not name is taken off. A command holds the
+        /// entity's whole text, so this is what makes a change that took one property off read as a change
+        /// rather than as an addition. A property the text names but the assembly does not have is skipped,
+        /// because there is no type to make it from.
         /// </summary>
         public static unsafe int ApplyEntity(ulong entityId, IntPtr jsonUtf8, int length)
         {
@@ -650,7 +884,7 @@ namespace Nebula
                             continue;
                         }
 
-                        if (obj == null || !obj.ContainsKey(property.GetType().Name))
+                        if (obj == null || !obj.ContainsKey(property.GetType().Name) || obj[property.GetType().Name] == null)
                         {
                             stale.Add(property);
                         }
@@ -670,7 +904,15 @@ namespace Nebula
 
                 foreach (KeyValuePair<string, JsonNode> entry in obj)
                 {
-                    ApplyProperty(entity, entry.Key, entry.Value?.ToJsonString());
+                    // A node the text carries as null names the property but has nothing for it. That is
+                    // what an instance says when it took a node its chain has off, and there is no value to
+                    // put on the entity
+                    if (entry.Value == null)
+                    {
+                        continue;
+                    }
+
+                    ApplyProperty(entity, entry.Key, entry.Value.ToJsonString());
                 }
 
                 return 1;
@@ -734,6 +976,12 @@ namespace Nebula
         private static readonly byte[] comboOptions = new byte[4096];
         private static readonly byte[] stringBuffer = new byte[1024];
         private static readonly float[] floatBuffer = new float[4];
+
+        // The id the surface reads as no entity, and the same value Editor::InvalidEntityId is. It is not
+        // Game::Entity::Invalid read back as an id, because that entity has no reserved bits and answers as
+        // 0xFFFFFFFFFF. This side has no mirror for an entity it cannot resolve, so a reference with nothing
+        // behind it is null here and the sentinel there
+        private const ulong InvalidEntityId = 0xFFFFFFFFFFFFFFFF;
 
         /// <summary>
         /// The property section the inspector draws. The panel owns the window and calls this inside it, so
@@ -1003,6 +1251,36 @@ namespace Nebula
                     changed = true;
                 }
             }
+            else if (field.FieldType == typeof(Nebula.Game.Entity))
+            {
+                // The name on the row is the scene's and the drop can only be accepted by the side that draws
+                // with ImGui, so this row is the surface's. What comes back is an id, because that is the only
+                // thing that crosses the boundary
+                Nebula.Game.Entity reference = current as Nebula.Game.Entity;
+                ulong value = reference?.Id ?? InvalidEntityId;
+
+                if (DrawSurface.RowEntity(field.Name, value, out ulong dropped, null))
+                {
+                    // A reference is only something the file can name when the file has a record for the
+                    // target, and an entity of another world is not something this property can be given, so a
+                    // drop from another world is left as the value the row already had
+                    World world = World.Get((uint)(entityId >> 32));
+                    if (dropped == InvalidEntityId)
+                    {
+                        current = null;
+                    }
+                    else if (world != null && (uint)(dropped >> 32) == world.Id)
+                    {
+                        current = ResolveEntity(world, dropped);
+                    }
+                    else
+                    {
+                        return;
+                    }
+
+                    changed = true;
+                }
+            }
             else
             {
                 // No widget for this field. It is shown as it reads rather than written through something that
@@ -1237,7 +1515,25 @@ namespace Nebula
         private static byte[] BuildJson(Nebula.Game.Entity entity, HashSet<string> keys)
         {
             List<Nebula.Game.Property> properties = SortedProperties(entity);
-            if (properties.Count == 0)
+
+            // A key with no field names the whole node rather than a field of it. That is what an
+            // instance says when it took a node its chain has off: there is no value left to write for
+            // it, and the null node is what the merge reads as the node being absent
+            List<string> absent = [];
+            if (keys != null)
+            {
+                foreach (string key in keys)
+                {
+                    if (key.IndexOf('.') < 0 && !absent.Contains(key))
+                    {
+                        absent.Add(key);
+                    }
+                }
+
+                absent.Sort((left, right) => string.CompareOrdinal(left, right));
+            }
+
+            if (properties.Count == 0 && absent.Count == 0)
             {
                 return [];
             }
@@ -1247,10 +1543,29 @@ namespace Nebula
             {
                 writer.WriteStartObject();
 
+                // Sorted, because every writer here produces the same order and the level format compares
+                // texts as bytes. An absent node has no property to read its name from, so it joins the
+                // order by its name
+                int absentIndex = 0;
                 for (int i = 0; i < properties.Count; i++)
                 {
                     Nebula.Game.Property property = properties[i];
                     Type type = property.GetType();
+
+                    while (absentIndex < absent.Count && string.CompareOrdinal(absent[absentIndex], type.Name) < 0)
+                    {
+                        writer.WritePropertyName(absent[absentIndex]);
+                        writer.WriteNullValue();
+                        absentIndex++;
+                    }
+
+                    if (absentIndex < absent.Count && absent[absentIndex] == type.Name)
+                    {
+                        writer.WritePropertyName(type.Name);
+                        writer.WriteNullValue();
+                        absentIndex++;
+                        continue;
+                    }
 
                     // A property with none of its keys authored is nothing the entity has to say about it:
                     // the chain already gives it exactly what it holds
@@ -1261,6 +1576,13 @@ namespace Nebula
 
                     writer.WritePropertyName(type.Name);
                     WritePropertyFields(writer, type, property, null, null, keys);
+                }
+
+                while (absentIndex < absent.Count)
+                {
+                    writer.WritePropertyName(absent[absentIndex]);
+                    writer.WriteNullValue();
+                    absentIndex++;
                 }
 
                 writer.WriteEndObject();

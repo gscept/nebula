@@ -19,6 +19,7 @@
 #include "imguiinputhandler.h"
 #include "memory/arenaallocator.h"
 #include "frame/framecode.h"
+#include "util/delegate.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui.h"
@@ -32,6 +33,22 @@ namespace Dynui
 extern ImGuiKey NebulaToImguiKeyCodes[];
 extern Util::Array<Util::String> ImguiDragAndDropFiles;
 extern const char* EditorUIPath;
+
+/// The platform side of a secondary ImGui viewport
+struct ImGuiWindowHandle
+{
+    CoreGraphics::WindowId wnd;
+
+    /// The frame the window was last moved or resized by ImGui itself. The window system reports
+    /// those changes back as move and resize events, but late, after ImGui has already moved the
+    /// window further. Taken as moves the user made, they put the window back where it was a few
+    /// frames ago, which is what makes a dragged window jump. They are ignored for a few frames
+    int ownPosFrame = -1000;
+    int ownSizeFrame = -1000;
+};
+
+/// how many frames after ImGui moved or resized a window its own change can still come back
+constexpr int ImGuiWindowEchoFrames = 3;
 
 struct ImguiTextureId
 {
@@ -64,7 +81,6 @@ void DeallocateImguiTextureId(Ids::Id32 id);
 extern ImFont* ImguiFont;
 extern ImFont* ImguiBoldFont;
 extern ImFont* ImguiItFont;
-extern ImFont* ImguiIconFont;
 
 class ImguiContext : public Graphics::GraphicsContext
 {
@@ -86,6 +102,10 @@ public:
     /// handle event
     static bool HandleInput(const Input::InputEvent& event);
 
+    /// the keys a text field did not take. The callback answers whether it took one, and the event
+    /// does not go on to the input server when it did
+    static void SetKeyCallback(Util::Delegate<bool(Input::Key::Code, bool, Input::Modifier::Code)> callback);
+
     /// called if the window size has changed
     static void OnViewportResized(const uint framescriptHash, SizeT width, SizeT height);
     /// called before frame
@@ -93,6 +113,9 @@ public:
 
     /// called after frame
     static void EndFrame(const Graphics::FrameContext& ctx);
+
+    /// draw and show a window ImGui made for a window dragged out of the main window. Not for the main window
+    static void PresentWindow(const CoreGraphics::WindowId window, IndexT frameIndex, IndexT bufferIndex);
 
     /// get the unscaled base style, call ApplyBaseStyle after modifying it
     static ImGuiStyle& GetBaseStyle();
@@ -103,6 +126,9 @@ public:
 
 private:
     static void RecoverImGuiContextErrors();
+
+    /// the keys a text field did not take
+    static Util::Delegate<bool(Input::Key::Code, bool, Input::Modifier::Code)> keyCallback;
 };
 
 /// Helper function to recreate the ImGUI close button used for windows and tabs

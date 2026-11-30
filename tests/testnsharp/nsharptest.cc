@@ -10,8 +10,10 @@
 #include "profiling/profiling.h"
 #include "game/gameserver.h"
 #include "game/api.h"
+#include "game/component.h"
 #include "game/world.h"
 #include "game/timesource.h"
+#include "memdb/attributeregistry.h"
 #include "components/nsharpcomponents.h"
 
 #include "nsharp/api/input.h"
@@ -22,6 +24,11 @@
 #include "input/mouse.h"
 #include "input/key.h"
 #include "input/mousebutton.h"
+#include "input/actionmap.h"
+
+#include "io/ioserver.h"
+#include "io/stream.h"
+#include "io/uri.h"
 
 namespace Test
 {
@@ -145,6 +152,99 @@ InputTestMouseButtonCount()
     return (int)Input::MouseButton::NumMouseButtons;
 }
 
+// The action mirror is the same kind of contract: the entry size and the two constants are stated on both
+// sides, and this is where the test compares them
+NEBULA_EXPORT int
+ActionTestEntrySize()
+{
+    return (int)sizeof(Scripting::Api::ActionStateEntry);
+}
+
+NEBULA_EXPORT int
+ActionTestMaxActions()
+{
+    return (int)Input::MaxActions;
+}
+
+NEBULA_EXPORT int
+ActionTestMaxPlayers()
+{
+    return (int)Input::MaxPlayers;
+}
+
+// Put an action on the map the mirror reads. The test registers it here and reads it through the mirror,
+// because that is the only way to compare the two sides
+NEBULA_EXPORT int
+ActionTestRegister(const char* name, int kind, float deadzone)
+{
+    if (!Input::ActionMap::HasInstance())
+        return -1;
+
+    return (int)Input::ActionMap::Instance()->Register(Util::String(name), (Input::ActionKind)kind, deadzone);
+}
+
+NEBULA_EXPORT void
+ActionTestAddBinding(int action, int source, int code)
+{
+    if (!Input::ActionMap::HasInstance())
+        return;
+
+    Input::ActionMap::Instance()->AddBinding((Input::ActionId)action, (Input::SourceType)source, code,
+        Input::Modifier::NoModifier, 1.0f);
+}
+
+// The keymap's two files. The test points the map at its own files, because the test app is not a project
+// app and the managed side cannot name them
+NEBULA_EXPORT void
+ActionTestSetPaths(const char* defaultPath, const char* userPath)
+{
+    if (!Input::ActionMap::HasInstance())
+        return;
+
+    Input::ActionMap::Instance()->SetDefaultPath(Util::String(defaultPath));
+    Input::ActionMap::Instance()->SetUserPath(Util::String(userPath));
+}
+
+NEBULA_EXPORT int
+ActionTestWriteFile(const char* path, const char* text)
+{
+    const Util::String fileText(text);
+
+    const IO::URI uri(path);
+    IO::EnsureDirectoriesForFile(uri);
+
+    Ptr<IO::Stream> stream = IO::CreateStream(uri);
+    if (!stream.isvalid())
+        return 0;
+
+    stream->SetAccessMode(IO::Stream::WriteAccess);
+    if (!stream->Open())
+        return 0;
+
+    stream->Write(fileText.AsCharPtr(), (IO::Stream::Size)fileText.Length());
+    stream->Close();
+    return 1;
+}
+
+NEBULA_EXPORT void
+ActionTestRemoveFile(const char* path)
+{
+    const IO::URI uri(path);
+    if (IO::FileExists(uri))
+        IO::DeleteFile(uri);
+}
+
+// The action state is built after the events have been pumped, which is what OnFrame does. A test that reads
+// the mirror has to run the frame, not only put an event in it
+NEBULA_EXPORT void
+InputTestPollFrame()
+{
+    if (!testInputServer.isvalid())
+        return;
+
+    testInputServer->OnFrame();
+}
+
 // A key code as the engine's own dictionary reads it. The managed enum is written out by hand, so this is
 // where the test checks that the two agree
 NEBULA_EXPORT int
@@ -203,6 +303,14 @@ InputTestPutMouseMove(float x, float y)
     e.SetAbsMousePos(Math::vec2(x, y));
     e.SetNormMousePos(Math::vec2(x, y));
     testInputServer->PutEvent(e);
+}
+
+// The window is the one that re-bases the handler after a warp, and the test has no window, so the handler is
+// re-based here with the same values the window would have computed
+NEBULA_EXPORT void
+InputTestWarpMouse(float x, float y)
+{
+    testInputServer->GetDefaultMouse()->WarpPosition(Math::vec2(x, y), Math::vec2(x, y));
 }
 
 NEBULA_EXPORT void
@@ -430,6 +538,50 @@ ResolveThroughExtension(const char* baseText, const char* keys, const char* expe
 
 //------------------------------------------------------------------------------
 /**
+    The entity references a text names, read through the extension's hook rather than through the
+    managed method directly, which is the path the document takes. The answer comes back as the same
+    block of "path\tguid" lines the extension hands over, because the container C++ holds them in is
+    not something the managed side can read back.
+*/
+NEBULA_EXPORT bool
+TextRefsMatch(const char* text, const char* expectedPairs)
+{
+    Util::Array<Game::TextRef> named;
+    Scripting::PropertyLevelExtension::TextRefs(text, named);
+
+    Util::String pairs;
+    for (IndexT i = 0; i < named.Size(); i++)
+    {
+        if (!pairs.IsEmpty())
+            pairs += "\n";
+
+        pairs += named[i].path;
+        pairs += "\t";
+
+        // A reference with no target is a line with nothing after the tab, which is what the writer
+        // gives an extension for a target the file has no record for
+        if (named[i].guid.IsValid())
+            pairs += named[i].guid.AsString();
+    }
+
+    return pairs == Util::String(expectedPairs);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The text with the named paths' references put as the given guids, through the extension's hook.
+    This is the path the document takes when it writes a text it cannot read.
+*/
+NEBULA_EXPORT bool
+RemappedTextMatches(const char* text, const char* pairs, const char* expected)
+{
+    Util::String out;
+    Scripting::PropertyLevelExtension::Remap(text, pairs, out);
+    return out == Util::String(expected);
+}
+
+//------------------------------------------------------------------------------
+/**
     The override marker. The marker is the editor's own and this side cannot read it, so a row asks for one key at
     a time through a callback. The scene's marker is not reachable from a test, so the test installs its own
     answer here and records which key the row asked about.
@@ -579,6 +731,74 @@ TestArrayOfVec4(Math::vec4* arr, int size)
     }
 }
 
+// The layout the engine has for a component, which is what a managed mirror has to match. The
+// generator builds the managed struct from its own size table, so the managed test compares that
+// table against these, and these come from the compiler rather than from the table.
+
+//------------------------------------------------------------------------------
+/**
+*/
+NEBULA_EXPORT uint32_t
+ComponentTypeSizeForManaged(uint32_t componentId)
+{
+    return (uint32_t)MemDb::AttributeRegistry::TypeSize(componentId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+NEBULA_EXPORT uint32_t
+ComponentNumFieldsForManaged(uint32_t componentId)
+{
+    Game::ComponentInterface* cInterface =
+        static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(componentId));
+    if (cInterface == nullptr)
+        return 0;
+
+    return (uint32_t)cInterface->GetNumFields();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+NEBULA_EXPORT uint32_t
+ComponentFieldOffsetForManaged(uint32_t componentId, uint32_t fieldIndex)
+{
+    Game::ComponentInterface* cInterface =
+        static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(componentId));
+    if (cInterface == nullptr || fieldIndex >= (uint32_t)cInterface->GetNumFields())
+        return 0;
+
+    return (uint32_t)cInterface->GetFieldByteOffsets()[fieldIndex];
+}
+
+//------------------------------------------------------------------------------
+/**
+    The name is copied into a buffer the caller owns. A DllImport that returns a string makes the
+    marshaler free the pointer it was given, and that pointer is the engine's string.
+*/
+NEBULA_EXPORT bool
+ComponentFieldNameForManaged(uint32_t componentId, uint32_t fieldIndex, char* outBuffer, uint32_t bufferSize)
+{
+    if (bufferSize == 0)
+        return false;
+
+    Game::ComponentInterface* cInterface =
+        static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(componentId));
+    if (cInterface == nullptr || fieldIndex >= (uint32_t)cInterface->GetNumFields())
+        return false;
+
+    const char* name = cInterface->GetFieldNames()[fieldIndex];
+    uint32_t i = 0;
+    while (i + 1 < bufferSize && name[i] != 0)
+    {
+        outBuffer[i] = name[i];
+        i++;
+    }
+    outBuffer[i] = 0;
+    return true;
+}
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -663,6 +883,7 @@ NSharpTest::Run()
     StepFrame();
     StepFrame();
     StepFrame();
+    StepFrame();
     StepFrame();  // the time source mirror, one frame per phase
     StepFrame();
     StepFrame();
@@ -677,6 +898,31 @@ NSharpTest::Run()
     StepFrame();
     StepFrame();
     StepFrame();  // the text the keyboard produced, and the server is closed after it
+
+    StepFrame();  // the layout the generator assumed for every component, against the engine's own
+
+    // The activation gate, one frame per phase
+    for (IndexT i = 0; i < 7; i++)
+        StepFrame();
+
+    // The action queue, one frame per phase
+    for (IndexT i = 0; i < 9; i++)
+        StepFrame();
+
+    // The activation order guarantee, one frame per phase
+    StepFrame();
+    StepFrame();
+
+    // The events a property gets without saying which ones, one frame per phase
+    StepFrame();
+    StepFrame();
+    StepFrame();
+
+    // The fault guard, one frame per phase
+    for (IndexT i = 0; i < 4; i++)
+        StepFrame();
+
+    StepFrame();  // the log hook with percents in the message
 
     VERIFY(capturedJsonLengthOk);
     VERIFY(capturedJsonTextOk);

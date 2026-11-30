@@ -391,7 +391,7 @@ World::ExportLevel(Util::String const& path)
                     }
 
                     auto vector_fields = builder.CreateVector(fields);
-                    auto component_name = builder.CreateString(cInterface->GetName());
+                    auto component_name = builder.CreateString(cInterface->GetFullyQualifiedName());
                     auto component_description =
                         CreateComponentDescription(builder, component_name, cInterface->typeSize, vector_fields);
 
@@ -516,6 +516,7 @@ World::AllocateEntityId()
     if (this->pool.Allocate(entity))
     {
         this->entityMap.Append({MemDb::InvalidTableId, MemDb::InvalidRow});
+        this->stagedHeads.Append(InvalidIndex);
     }
     entity.world = (uint32_t)this->worldId;
     this->numEntities++;
@@ -531,6 +532,10 @@ World::DeallocateEntityId(Entity entity)
     n_assert(!this->HasInstance(entity));
     this->pool.Deallocate(entity);
     this->numEntities--;
+
+    // The id goes back to the pool and can be given to another entity, so nothing may still be chained to it
+    if (entity.index < (IndexT)this->stagedHeads.Size())
+        this->stagedHeads[entity.index] = InvalidIndex;
 }
 
 //------------------------------------------------------------------------------
@@ -731,35 +736,7 @@ void
 World::DecayComponent(Game::ComponentId component, MemDb::TableId tableId, MemDb::ColumnIndex column, MemDb::RowId instance, Entity entity)
 {
     if (MemDb::AttributeRegistry::Flags(component) & ComponentFlags::COMPONENTFLAG_DECAY)
-    {
-        if (component.id >= this->componentDecayTable.Size())
-            this->componentDecayTable.Resize(
-                component.id + 16
-            ); // increment with a couple of extra elements, instead of doubling size, just to avoid extreme overallocation
-        ComponentDecayBuffer& decayBuffer = this->componentDecayTable[component.id];
-
-        uint64_t const typeSize = (uint64_t)MemDb::AttributeRegistry::TypeSize(component);
-
-        if (decayBuffer.capacity == 0)
-        {
-            decayBuffer.size = 0;
-            decayBuffer.capacity = 64;
-            decayBuffer.buffer = Memory::Alloc(Memory::HeapType::DefaultHeap, decayBuffer.capacity * typeSize);
-        }
-
-        if (decayBuffer.capacity == decayBuffer.size)
-        {
-            void* oldBuffer = decayBuffer.buffer;
-            decayBuffer.capacity *= 2;
-            decayBuffer.buffer = Memory::Alloc(Memory::HeapType::DefaultHeap, decayBuffer.capacity * typeSize);
-            Memory::Copy(oldBuffer, decayBuffer.buffer, typeSize * (uint64_t)decayBuffer.size);
-            Memory::Free(Memory::HeapType::DefaultHeap, oldBuffer);
-        }
-
-        void* dst = ((byte*)decayBuffer.buffer) + (typeSize * (uint64_t)decayBuffer.size);
-        decayBuffer.size++;
-        Memory::Copy(this->db->GetTable(tableId).GetValuePointer(column, instance), dst, typeSize);
-    }
+        this->AppendToDecayBuffer(component, this->db->GetTable(tableId).GetValuePointer(column, instance));
 
     // run the decay callback if one is registered, independent of the decay buffer flag. The
     // component is still readable from its table while the callback runs
@@ -768,6 +745,59 @@ World::DecayComponent(Game::ComponentId component, MemDb::TableId tableId, MemDb
     {
         cInterface->Decay(this, entity, this->db->GetTable(tableId).GetValuePointer(column, instance));
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+World::DecayComponentValue(Entity entity, ComponentId component)
+{
+    if (!(MemDb::AttributeRegistry::Flags(component) & ComponentFlags::COMPONENTFLAG_DECAY))
+        return;
+    if (!this->IsValid(entity) || !this->HasInstance(entity))
+        return;
+
+    const EntityMapping mapping = this->GetEntityMapping(entity);
+    MemDb::Table& table = this->db->GetTable(mapping.table);
+    if (!table.HasAttribute(component))
+        return;
+    this->AppendToDecayBuffer(component, table.GetValuePointer(table.GetAttributeIndex(component), mapping.instance));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+World::AppendToDecayBuffer(Game::ComponentId component, const void* value)
+{
+    if (component.id >= this->componentDecayTable.Size())
+        this->componentDecayTable.Resize(
+            component.id + 16
+        ); // increment with a couple of extra elements, instead of doubling size, just to avoid extreme overallocation
+    ComponentDecayBuffer& decayBuffer = this->componentDecayTable[component.id];
+
+    uint64_t const typeSize = (uint64_t)MemDb::AttributeRegistry::TypeSize(component);
+
+    if (decayBuffer.capacity == 0)
+    {
+        decayBuffer.size = 0;
+        decayBuffer.capacity = 64;
+        decayBuffer.buffer = Memory::Alloc(Memory::HeapType::DefaultHeap, decayBuffer.capacity * typeSize);
+    }
+
+    if (decayBuffer.capacity == decayBuffer.size)
+    {
+        void* oldBuffer = decayBuffer.buffer;
+        decayBuffer.capacity *= 2;
+        decayBuffer.buffer = Memory::Alloc(Memory::HeapType::DefaultHeap, decayBuffer.capacity * typeSize);
+        Memory::Copy(oldBuffer, decayBuffer.buffer, typeSize * (uint64_t)decayBuffer.size);
+        Memory::Free(Memory::HeapType::DefaultHeap, oldBuffer);
+    }
+
+    void* dst = ((byte*)decayBuffer.buffer) + (typeSize * (uint64_t)decayBuffer.size);
+    decayBuffer.size++;
+    Memory::Copy(value, dst, typeSize);
 }
 
 //------------------------------------------------------------------------------
@@ -791,17 +821,7 @@ World::AddComponent(Entity entity, Game::ComponentId id, const void* value)
     );
 #endif
     SizeT const typeSize = MemDb::AttributeRegistry::TypeSize(id);
-    void* data = this->componentStageAllocator.Alloc(typeSize);
-    const void* initialValue = value != nullptr ? value : MemDb::AttributeRegistry::DefaultValue(id);
-    Memory::Copy(initialValue, data, typeSize);
-
-    AddStagedComponentCommand cmd = {
-        .entity = entity,
-        .componentId = id,
-        .dataSize = typeSize,
-        .data = data,
-    };
-    this->addStagedQueue.Append(cmd);
+    void* data = this->StageComponent(entity, id, value, typeSize);
 
     if (this->componentInitializationEnabled)
     {
@@ -817,6 +837,91 @@ World::AddComponent(Entity entity, Game::ComponentId id, const void* value)
     }
 
     return data;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Stage a component for an entity and put it on the entity's chain of staged commands. A staged component is
+    not in the entity's table, so the chain is what answers for it until the queue runs. It is what lets an Init
+    read a component that was staged before it
+*/
+void*
+World::StageComponent(Game::Entity entity, Game::ComponentId component, const void* value, SizeT typeSize)
+{
+    void* data = this->componentStageAllocator.Alloc(typeSize);
+    const void* initialValue = value != nullptr ? value : MemDb::AttributeRegistry::DefaultValue(component);
+    Memory::Copy(initialValue, data, typeSize);
+
+    IndexT const index = this->addStagedQueue.Size();
+
+    AddStagedComponentCommand cmd;
+    cmd.entity = entity;
+    cmd.componentId = component;
+    cmd.dataSize = typeSize;
+    cmd.data = data;
+    cmd.next = this->StagedHead(entity);
+    this->addStagedQueue.Append(cmd);
+
+    if (entity.index >= (IndexT)this->stagedHeads.Size())
+        this->stagedHeads.Resize(entity.index + 256, InvalidIndex); // grow a bit extra
+    this->stagedHeads[entity.index] = index;
+
+    return data;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+IndexT
+World::StagedHead(Game::Entity entity) const
+{
+    if (entity.index >= (IndexT)this->stagedHeads.Size())
+        return InvalidIndex;
+
+    return this->stagedHeads[entity.index];
+}
+
+//------------------------------------------------------------------------------
+/**
+    The component on the entity's chain of staged commands, or nullptr when the entity has no staged component
+    with that id
+*/
+void*
+World::FindStagedComponent(Game::Entity entity, Game::ComponentId component) const
+{
+    IndexT node = this->StagedHead(entity);
+    while (node != InvalidIndex)
+    {
+        AddStagedComponentCommand const& cmd = this->addStagedQueue[node];
+        if (cmd.componentId == component)
+            return cmd.data;
+
+        node = cmd.next;
+    }
+
+    return nullptr;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The data of a component, read from the entity's table when it is there, otherwise from its chain of staged
+    commands. Returns nullptr when the entity has neither
+
+    Assumes the entity is valid.
+*/
+byte*
+World::FindComponentData(Game::Entity entity, Game::ComponentId component) const
+{
+    if (this->HasInstance(entity))
+    {
+        EntityMapping mapping = this->GetEntityMapping(entity);
+        MemDb::Table& tbl = this->db->GetTable(mapping.table);
+        MemDb::ColumnIndex const attrIndex = tbl.GetAttributeIndex(component);
+        if (attrIndex != MemDb::ColumnIndex::Invalid())
+            return (byte*)tbl.GetValuePointer(attrIndex, mapping.instance);
+    }
+
+    return (byte*)this->FindStagedComponent(entity, component);
 }
 
 //------------------------------------------------------------------------------
@@ -943,8 +1048,16 @@ World::EnumerateEntities(EntityCreatedCallback const& callback)
 bool
 World::HasComponent(Game::Entity const entity, ComponentId const component) const
 {
-    EntityMapping mapping = this->GetEntityMapping(entity);
-    return this->db->GetTable(mapping.table).HasAttribute(component);
+    if (this->IsValid(entity) && this->HasInstance(entity))
+    {
+        EntityMapping mapping = this->GetEntityMapping(entity);
+        if (this->db->GetTable(mapping.table).HasAttribute(component))
+            return true;
+    }
+
+    // The component can be staged rather than in the entity's table. The chain is the only place it is before
+    // the queue runs, which is where an Init reads the entity
+    return this->FindStagedComponent(entity, component) != nullptr;
 }
 
 //------------------------------------------------------------------------------
@@ -979,26 +1092,46 @@ World::ExecuteAddComponentCommands()
         this->hierarchy->ResolvePending();
         return;
     }
-    this->addStagedQueue.QuickSortWithFunc(sortFunc);
-
-    auto* currentCmd = this->addStagedQueue.Begin();
-    auto* end = this->addStagedQueue.End();
-    while (currentCmd != end)
+    
+    // Loop and copy the queue for each iteration, as the queue might reallocate while iterating due to OnInit adding new components
+    // and we still want to add all component in a single frame
+    while (!this->addStagedQueue.IsEmpty())
     {
-        Entity currentEntity = currentCmd->entity;
-        auto* firstCmdOfEntity = currentCmd;
-        SizeT numEntityCmds = 0;
-        while (currentCmd != end && currentCmd->entity == currentEntity)
+        Util::Array<AddStagedComponentCommand> addCommands = this->addStagedQueue;
+        // sort by entity, so we can batch add components cheaply
+        addCommands.QuickSortWithFunc(sortFunc);
+        
+        // clear the add queue. this doesn't mean it's going to be empty after all OnInits have been executed, so we have to run another check
+        this->addStagedQueue.Reset();
+
+        // The chain indexes into the queue, so it goes with it. The components of this batch are in the
+        // entity's table from here on, which is where they are read from
+        for (IndexT i = 0; i < addCommands.Size(); i++)
         {
-            numEntityCmds++;
-            currentCmd++;
+            Game::Entity const cmdEntity = addCommands[i].entity;
+            if (cmdEntity.index < (IndexT)this->stagedHeads.Size())
+                this->stagedHeads[cmdEntity.index] = InvalidIndex;
         }
-        AddStagedComponentsToEntity(currentEntity, firstCmdOfEntity, numEntityCmds);
+
+        auto* currentCmd = addCommands.Begin();
+        auto* end = addCommands.End();
+        while (currentCmd != end)
+        {
+            Entity currentEntity = currentCmd->entity;
+            auto* firstCmdOfEntity = currentCmd;
+            SizeT numEntityCmds = 0;
+            while (currentCmd != end && currentCmd->entity == currentEntity)
+            {
+                numEntityCmds++;
+                currentCmd++;
+            }
+            AddStagedComponentsToEntity(currentEntity, firstCmdOfEntity, numEntityCmds);
+        }
     }
+
     // release all memory of the staged components
     componentStageAllocator.Release();
-    addStagedQueue.Reset();
-
+    
     // An instance could not be computed when it was added because its components, or its parent's, were not in a
     // table yet. They are now, so resolve them
     this->hierarchy->ResolvePending();
@@ -1048,6 +1181,13 @@ World::ExecuteRemoveComponentCommands()
 void
 World::AddStagedComponentsToEntity(Entity entity, AddStagedComponentCommand* cmds, SizeT numCmds)
 {
+    // The entity was deleted after the components were staged, for example when the editor
+    // rebuilds the world, so there is nothing to add them to
+    if (!this->IsValid(entity))
+    {
+        return;
+    }
+
     MemDb::TableSignature signature;
 
     if (this->HasInstance(entity))
@@ -1141,13 +1281,11 @@ World::RemoveComponentsFromEntity(Entity entity, RemoveComponentCommand* cmds, S
     {
         auto const* cmd = cmds + i;
 #if NEBULA_DEBUG
-        /*
-        if (!signature.IsSet(cmd->componentId))
-        {
-            Util::String errorMsg = Util::String::Sprintf("Tried to remove component '%s' from an entity does not have the given component!", MemDb::AttributeRegistry::GetAttribute(cmd->componentId)->name.Value());
-            n_error(errorMsg.AsCharPtr());
-        }
-        */
+        n_assert2(
+            signature.IsSet(cmd->componentId),
+            "RemoveComponent: Tried to remove a component from an entity which does not have it in its table. A "
+            "component which is only staged has no decay record, so it cannot be removed."
+        );
 #endif
         signature.ClearBit(cmd->componentId);
     }
@@ -1193,9 +1331,12 @@ World::GetInstanceBuffer(MemDb::TableId const tid, uint16_t partitionId, Compone
     MemDb::Table& tbl = this->db->GetTable(tid);
     auto attrIndex = tbl.GetAttributeIndex(component);
 #if NEBULA_DEBUG
+
+    // If you hit this assert, it might be that you're trying to read a component that has been
+    // staged, but not added to the table. In that case, read it through FindComponentData instead.
     n_assert_fmt(
         attrIndex != MemDb::ColumnIndex::Invalid(),
-        "GetInstanceBuffer: Entity table does not have component with id '%i'!\n",
+        "GetInstanceBuffer: Entity table does not have component with id '%i'!",
         component.id
     );
 #endif
@@ -1560,9 +1701,14 @@ World::SetComponentValue(Game::Entity entity, Game::ComponentId component, void*
         "SetComponent: Provided value's type is not the correct size for the given ComponentId."
     );
 #endif
-    EntityMapping mapping = this->GetEntityMapping(entity);
-    byte* const ptr = (byte*)this->GetInstanceBuffer(mapping.table, mapping.instance.partition, component);
-    byte* valuePtr = ptr + (mapping.instance.index * size);
+
+    if (size == 0)
+        return;
+
+    byte* const valuePtr = this->FindComponentData(entity, component);
+#if NEBULA_DEBUG
+    n_assert2(valuePtr != nullptr, "SetComponent: Entity does not have the component, staged or in a table!");
+#endif
     Memory::Copy(value, valuePtr, size);
 
     // A write which does not go through one of the transform specializations below has no way of knowing that the
@@ -1598,6 +1744,14 @@ World::ReinitializeComponent(Game::Entity entity, Game::ComponentId component, v
     EntityMapping mapping = this->GetEntityMapping(entity);
 
     MemDb::ColumnIndex const columnIndex = this->db->GetTable(mapping.table).GetAttributeIndex(component);
+
+#if NEBULA_DEBUG
+    n_assert2(
+        columnIndex != MemDb::ColumnIndex::Invalid(),
+        "ReinitializeComponent: Entity table does not have the component. A component which is only staged has no "
+        "decay record, so it cannot be reinitialized. Write it through SetComponentValue instead."
+    );
+#endif
 
     // Decay the old component, this will allow managers to clean up any resources used before reinitializing
     this->DecayComponent(component, mapping.table, columnIndex, mapping.instance, entity);
