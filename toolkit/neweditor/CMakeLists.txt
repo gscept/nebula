@@ -12,14 +12,9 @@ target_include_directories(neweditor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_precompile_headers(neweditor PRIVATE [["foundation/stdneb.h"]])
 
 # The icon table is generated from the font in the engine's font folder. The name list is the input.
-# The output goes to the build folder, with the same path the include reads, so nothing generated
-# lands in the source tree.
-fips_generate(FROM lucide-icons.txt TYPE lucide_icons OUT_OF_SOURCE
-    HEADER neweditor/base/iconregistry.h SOURCE neweditor/base/iconregistry.cc
+fips_generate(FROM lucide-icons.txt TYPE lucide_icons
+    HEADER base/iconregistry.h SOURCE base/iconregistry.cc
     ARGS "{ font: '${NROOT}/syswork/data/fonts/lucide.ttf' }")
-# The generator only adds the build folder for this directory. A feature that draws its own panel
-# draws the same icons, so the folder goes to whatever uses the editor
-target_include_directories(neweditor PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
 
 fips_dir(base)
     fips_files(
