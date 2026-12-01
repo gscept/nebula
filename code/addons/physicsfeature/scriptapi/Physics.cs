@@ -223,6 +223,108 @@ namespace PhysicsFeature
         }
 
         // ------------------------------------------------------------------------------------------
+        // Shape casts
+        // ------------------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Closest hit along a swept sphere, on the default scene with a filter that accepts everything.
+        /// </summary>
+        /// <remarks>
+        /// Distance is how far the shape travelled, measured from its center rather than from its surface,
+        /// so a radius 1 sphere whose center is 5 from a surface reports 4. The hit point is the contact
+        /// point, which is a different number. A shape that already overlaps geometry at the start reports
+        /// distance 0, and its normal is the reverse of the cast direction rather than a surface normal.
+        /// A box cast is a few thousandths short, because PhysX uses an edge tolerance for a box against a
+        /// box.
+        /// </remarks>
+        public static bool SphereCast(Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit hit)
+        {
+            QueryFilter filter = NewQueryFilter();
+            return SphereCast(DefaultScene, center, radius, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool SphereCast(Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return SphereCast(DefaultScene, center, radius, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool SphereCast(uint scene, Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return Native.SphereCast(scene, center, radius, direction, maxDistance, ref hit, ref filter);
+        }
+
+        /// <summary>
+        /// First hit found along a swept sphere, which is not necessarily the closest.
+        /// </summary>
+        /// <remarks>
+        /// This is the fast path for a caller that only needs to know that something is in the way, such as
+        /// a line of sight check. Use SphereCast when the caller needs the closest hit or the distance.
+        /// </remarks>
+        public static bool SphereCastAny(Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit hit)
+        {
+            QueryFilter filter = NewQueryFilter();
+            return SphereCastAny(DefaultScene, center, radius, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool SphereCastAny(Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return SphereCastAny(DefaultScene, center, radius, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool SphereCastAny(uint scene, Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return Native.SphereCastAny(scene, center, radius, direction, maxDistance, ref hit, ref filter);
+        }
+
+        /// <summary>
+        /// Closest hit along a swept box, on the default scene with a filter that accepts everything.
+        /// </summary>
+        /// <remarks>
+        /// The orientation is the orientation of the box at the start of the cast, and the box does not
+        /// rotate while it is swept. Distance is measured from the center of the box, so a box with half
+        /// extents of 1 whose center is 5 from a surface reports 4. See the remarks on SphereCast for what
+        /// a hit that started inside geometry answers with.
+        /// </remarks>
+        public static bool BoxCast(Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit hit)
+        {
+            QueryFilter filter = NewQueryFilter();
+            return BoxCast(DefaultScene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool BoxCast(Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return BoxCast(DefaultScene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool BoxCast(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return Native.BoxCast(scene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
+        }
+
+        /// <summary>
+        /// First hit found along a swept box, which is not necessarily the closest.
+        /// </summary>
+        /// <remarks>
+        /// See the remarks on SphereCastAny.
+        /// </remarks>
+        public static bool BoxCastAny(Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit hit)
+        {
+            QueryFilter filter = NewQueryFilter();
+            return BoxCastAny(DefaultScene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool BoxCastAny(Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return BoxCastAny(DefaultScene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
+        }
+
+        public static bool BoxCastAny(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit hit, ref QueryFilter filter)
+        {
+            return Native.BoxCastAny(scene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
+        }
+
+
+        // ------------------------------------------------------------------------------------------
         // Characters
         // ------------------------------------------------------------------------------------------
 
@@ -343,6 +445,22 @@ namespace PhysicsFeature
             [DllImport("__Internal", EntryPoint = "Physics_SegmentCast")]
             [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool SegmentCast(uint scene, Vector3 from, Vector3 to, ref RaycastHit outHit, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_SphereCast")]
+            [return: MarshalAs(UnmanagedType.I1)]
+            public static extern bool SphereCast(uint scene, Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit outHit, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_SphereCastAny")]
+            [return: MarshalAs(UnmanagedType.I1)]
+            public static extern bool SphereCastAny(uint scene, Vector3 center, float radius, Vector3 direction, float maxDistance, ref ShapeCastHit outHit, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_BoxCast")]
+            [return: MarshalAs(UnmanagedType.I1)]
+            public static extern bool BoxCast(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit outHit, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_BoxCastAny")]
+            [return: MarshalAs(UnmanagedType.I1)]
+            public static extern bool BoxCastAny(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit outHit, ref QueryFilter filter);
 
             [DllImport("__Internal", EntryPoint = "Physics_IsCharacterValid")]
             [return: MarshalAs(UnmanagedType.I1)]

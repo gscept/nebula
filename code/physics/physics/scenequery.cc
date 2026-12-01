@@ -97,6 +97,48 @@ FillHit(Physics::RaycastHit& out, const PxRaycastHit& hit)
 
 //------------------------------------------------------------------------------
 /**
+    Fill a shape cast hit from a PhysX sweep hit. The shape and the actor carry the same ids a raycast
+    hit reads, so the entity and the shape id are resolved the same way.
+
+    @note PhysX only writes the position and the normal when the hit flags ask for them, and the query
+    runs with eDEFAULT, which asks for both. A sweep that started inside geometry reports distance 0,
+    and its normal is the reverse of the sweep direction, which is the convention PhysX uses for an
+    initial overlap.
+*/
+static void
+FillShapeCastHit(Physics::ShapeCastHit& out, const PxSweepHit& hit)
+{
+    out.point.x = hit.position.x;
+    out.point.y = hit.position.y;
+    out.point.z = hit.position.z;
+
+    out.normal.x = hit.normal.x;
+    out.normal.y = hit.normal.y;
+    out.normal.z = hit.normal.z;
+
+    out.distance = hit.distance;
+    out.faceIndex = hit.faceIndex;
+
+    out.shapeId = 0xFFFFFFFF;
+    out.entity = 0;
+
+    if (hit.shape != nullptr)
+    {
+        ShapeId const shapeId((uint32_t)(uintptr_t)hit.shape->userData);
+        if (ActorContext::IsValidShape(shapeId))
+            out.shapeId = shapeId.id;
+    }
+
+    if (hit.actor != nullptr)
+    {
+        ActorId const actorId((uint32_t)(uintptr_t)hit.actor->userData);
+        if (ActorContext::IsValid(actorId))
+            out.entity = ActorContext::GetActor(actorId).userData;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 static bool
 QueryRay(IndexT scene, const Math::point& origin, const Math::vector& direction, float maxDistance, Physics::RaycastHit& out, const Physics::QueryFilter& filter)
@@ -127,6 +169,73 @@ QueryRay(IndexT scene, const Math::point& origin, const Math::vector& direction,
     return true;
 }
 
+//------------------------------------------------------------------------------
+/**
+    Sweep a shape through the scene and report one hit.
+
+    anyHit makes the query stop at the first shape it finds, which is not necessarily the closest.
+    With that flag the first hit is still reported through the blocking slot of the buffer, so the
+    same fill is used for both.
+*/
+static bool
+QuerySweep(IndexT scene, const Physics::QueryShape& shape, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter, bool anyHit)
+{
+    if (maxDistance <= 0.0f)
+        return false;
+
+    Physics::Scene& s = Physics::GetScene(scene);
+    if (s.scene == nullptr)
+        return false;
+
+    // PhysX asserts on a geometry with a zero or negative parameter, so an invalid shape answers false
+    // here rather than reaching the query
+    PxSphereGeometry sphere;
+    PxBoxGeometry box;
+    const PxGeometry* geometry = nullptr;
+
+    if (shape.type == Physics::ColliderType_Sphere)
+    {
+        sphere = PxSphereGeometry(shape.sphereRadius);
+        if (!sphere.isValid())
+            return false;
+        geometry = &sphere;
+    }
+    else if (shape.type == Physics::ColliderType_Box)
+    {
+        box = PxBoxGeometry(shape.boxExtents.x, shape.boxExtents.y, shape.boxExtents.z);
+        if (!box.isValid())
+            return false;
+        geometry = &box;
+    }
+    else
+    {
+        // PhysX can sweep a capsule, but the query shape does not carry the parameters for one yet
+        return false;
+    }
+
+    QueryFilterCallback callback;
+    callback.group = filter.group;
+    callback.mask = filter.mask;
+    callback.excludeActorId = filter.excludeActorId.id;
+
+    PxQueryFilterData filterData;
+    filterData.flags = PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER;
+    if (anyHit)
+        filterData.flags |= PxQueryFlag::eANY_HIT;
+
+    // The distance is clamped by PhysX to PX_MAX_SWEEP_DISTANCE, which is large enough that a caller
+    // asking for infinity is not a problem
+    PxSweepBuffer buffer;
+    if (!s.scene->sweep(*geometry, Neb2PxTrans(shape.transform), Neb2PxVec(direction), maxDistance, buffer, PxHitFlag::eDEFAULT, filterData, &callback))
+        return false;
+
+    if (!buffer.hasBlock)
+        return false;
+
+    FillShapeCastHit(out, buffer.block);
+    return true;
+}
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------------
@@ -151,6 +260,80 @@ SegmentCast(IndexT scene, const Math::point& from, const Math::point& to, Physic
         return false;
 
     return QueryRay(scene, from, Math::normalize(direction), length, out, filter);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ShapeCast(IndexT scene, const Physics::QueryShape& shape, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter)
+{
+    return QuerySweep(scene, shape, direction, maxDistance, out, filter, false);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ShapeCastAny(IndexT scene, const Physics::QueryShape& shape, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter)
+{
+    return QuerySweep(scene, shape, direction, maxDistance, out, filter, true);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+SphereCast(IndexT scene, const Math::point& center, float radius, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter)
+{
+    Physics::QueryShape shape;
+    shape.type = Physics::ColliderType_Sphere;
+    shape.transform.position = Math::vec3(center.x, center.y, center.z);
+    shape.sphereRadius = radius;
+
+    return QuerySweep(scene, shape, direction, maxDistance, out, filter, false);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+SphereCastAny(IndexT scene, const Math::point& center, float radius, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter)
+{
+    Physics::QueryShape shape;
+    shape.type = Physics::ColliderType_Sphere;
+    shape.transform.position = Math::vec3(center.x, center.y, center.z);
+    shape.sphereRadius = radius;
+
+    return QuerySweep(scene, shape, direction, maxDistance, out, filter, true);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+BoxCast(IndexT scene, const Math::transform& pose, const Math::vec3& halfExtents, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter)
+{
+    Physics::QueryShape shape;
+    shape.type = Physics::ColliderType_Box;
+    shape.transform = pose;
+    shape.boxExtents = halfExtents;
+
+    return QuerySweep(scene, shape, direction, maxDistance, out, filter, false);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+BoxCastAny(IndexT scene, const Math::transform& pose, const Math::vec3& halfExtents, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter)
+{
+    Physics::QueryShape shape;
+    shape.type = Physics::ColliderType_Box;
+    shape.transform = pose;
+    shape.boxExtents = halfExtents;
+
+    return QuerySweep(scene, shape, direction, maxDistance, out, filter, true);
 }
 
 } // namespace Physics

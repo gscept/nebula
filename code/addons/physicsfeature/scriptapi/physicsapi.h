@@ -44,9 +44,11 @@ NEBULA_EXPORT uint32_t Physics_GetSceneForWorld(uint32_t worldId);
 NEBULA_EXPORT bool Physics_Raycast(uint32_t scene, Math::point origin, Math::vector direction, float maxDistance, PhysicsFeature::RaycastHit* outHit, const PhysicsFeature::QueryFilter* filter);
 NEBULA_EXPORT bool Physics_SegmentCast(uint32_t scene, Math::point from, Math::point to, PhysicsFeature::RaycastHit* outHit, const PhysicsFeature::QueryFilter* filter);
 
-// ------------------------------------------------------------------------------------------
-// Character controllers
-// ------------------------------------------------------------------------------------------
+NEBULA_EXPORT bool Physics_SphereCast(uint32_t scene, Math::point center, float radius, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter);
+NEBULA_EXPORT bool Physics_SphereCastAny(uint32_t scene, Math::point center, float radius, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter);
+NEBULA_EXPORT bool Physics_BoxCast(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter);
+NEBULA_EXPORT bool Physics_BoxCastAny(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter);
+
 
 NEBULA_EXPORT bool Physics_IsCharacterValid(uint32_t characterId);
 

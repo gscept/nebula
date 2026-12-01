@@ -33,6 +33,34 @@
 				"description": "Touched triangle for a mesh, convex or height field. 0xFFFFFFFF for other shapes"
 			}
 		},
+		"ShapeCastHit": {
+			"entity": {
+				"type": "entity",
+				"description": "The entity the hit shape belongs to, which is the body the shape hangs off rather than the collider entity when the collider is on a child"
+			},
+			"shapeId": {
+				"type": "uint",
+				"default": -1,
+				"description": "The shape this side hit. 0xFFFFFFFF when the hit shape is no longer in the shape pool. The shape that was cast is not reported, because a query shape is not in the shape pool"
+			},
+			"distance": {
+				"type": "float",
+				"description": "How far the cast shape travelled, measured from its center or its origin rather than from its surface. A radius 1 sphere whose center is 5 from a surface reports 4. A shape that already overlapped geometry at the start reports 0. A box cast is a few thousandths short, because PhysX uses an edge tolerance for a box against a box"
+			},
+			"point": {
+				"type": "vec3",
+				"description": "World space contact point at the moment of the hit"
+			},
+			"normal": {
+				"type": "vec3",
+				"description": "World space surface normal at the hit. For a hit that started inside geometry this is the reverse of the cast direction rather than a surface normal"
+			},
+			"faceIndex": {
+				"type": "uint",
+				"default": -1,
+				"description": "Touched triangle for a mesh, convex or height field. 0xFFFFFFFF for other shapes"
+			}
+		},
 		"QueryFilter": {
 			"group": {
 				"type": "uint",
@@ -47,7 +75,7 @@
 			"excludeActorId": {
 				"type": "uint",
 				"default": -1,
-				"description": "The actor to skip. A ground check needs this because the ray starts inside the shape the caller owns"
+				"description": "A single actor to skip."
 			}
 		}
 	},

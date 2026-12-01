@@ -9,6 +9,7 @@
 #include "physicsinterface.h"
 #include "physics/physxstate.h"
 #include "physics/actorcontext.h"
+#include "physics/charactercontext.h"
 #include "physics/scenequery.h"
 
 #include "PxPhysicsAPI.h"
@@ -18,17 +19,6 @@ using namespace physx;
 namespace Test
 {
 __ImplementClass(Test::SceneQueryTest, 'SQTC', Test::TestCase);
-
-//------------------------------------------------------------------------------
-/**
-*/
-static bool
-NearlyEqual(float a, float b)
-{
-    float diff = a - b;
-    if (diff < 0.0f) { diff = -diff; }
-    return diff < 0.0001f;
-}
 
 //------------------------------------------------------------------------------
 /**
@@ -78,11 +68,11 @@ SceneQueryTest::Run()
     VERIFY(Physics::Raycast(scene, Math::point(0.0f, 10.0f, 0.0f), Math::vector(0.0f, -1.0f, 0.0f), 6.0f, hit, filter));
     VERIFY(hit.entity == 1234);
     VERIFY(hit.shapeId == shape.id);
-    VERIFY(NearlyEqual(hit.distance, 4.0f));
-    VERIFY(NearlyEqual(hit.point.y, 6.0f));
+    VERIFY(Math::nearequal(hit.distance, 4.0f, 0.0001f));
+    VERIFY(Math::nearequal(hit.point.y, 6.0f, 0.0001f));
     // PhysX reports the surface normal pointing out of the shape, so a ray hitting the top face from
     // above gets the up normal rather than the ray's own direction
-    VERIFY(NearlyEqual(hit.normal.y, 1.0f));
+    VERIFY(Math::nearequal(hit.normal.y, 1.0f, 0.0001f));
 
     // A ray that stops before it reaches the shape
     VERIFY(!Physics::Raycast(scene, Math::point(0.0f, 10.0f, 0.0f), Math::vector(0.0f, -1.0f, 0.0f), 3.0f, hit, filter));
@@ -92,7 +82,7 @@ SceneQueryTest::Run()
 
     // The segment is the direction and the distance, so two points do not have to be normalized first
     VERIFY(Physics::SegmentCast(scene, Math::point(0.0f, 10.0f, 0.0f), Math::point(0.0f, 5.0f, 0.0f), hit, filter));
-    VERIFY(NearlyEqual(hit.distance, 4.0f));
+    VERIFY(Math::nearequal(hit.distance, 4.0f, 0.0001f));
     VERIFY(hit.shapeId == shape.id);
 
     // A segment with no length
@@ -159,6 +149,146 @@ SceneQueryTest::Run()
     Physics::state.Step(0.016f, scene);
     VERIFY(Physics::Raycast(scene, origin, down, 6.0f, hit, filter));
 
+    // ------------------------------------------------------------------------------------------
+    // Shape casts
+    // ------------------------------------------------------------------------------------------
+
+    // Distance is the distance the cast shape travelled, measured from its pose origin rather than from
+    // its surface. A radius 1 sphere with its center at y 10 has its surface 4 above the top face of the
+    // box, so it travels 3 before the surface touches. The contact point is the number 4 below the origin,
+    // which is a different value than the distance
+    Physics::QueryShape castShape;
+    Physics::ShapeCastHit castHit;
+
+    castShape.type = Physics::ColliderType_Sphere;
+    castShape.sphereRadius = 1.0f;
+    castShape.transform = Math::transform(Math::vec3(0.0f, 10.0f, 0.0f));
+
+    VERIFY(Physics::ShapeCast(scene, castShape, down, 6.0f, castHit, filter));
+    VERIFY(castHit.entity == 1234);
+    VERIFY(castHit.shapeId == shape.id);
+    VERIFY(Math::nearequal(castHit.distance, 3.0f, 0.0001f));
+    VERIFY(Math::nearequal(castHit.point.y, 6.0f, 0.0001f));
+    VERIFY(Math::nearequal(castHit.normal.y, 1.0f, 0.0001f));
+
+    // The named wrapper answers with the same hit as the generic one
+    VERIFY(Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 0.0f), 1.0f, down, 6.0f, castHit, filter));
+    VERIFY(Math::nearequal(castHit.distance, 3.0f, 0.0001f));
+
+    // A cast that stops before its surface reaches the shape
+    VERIFY(!Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 0.0f), 1.0f, down, 2.0f, castHit, filter));
+
+    // A shape that already overlaps geometry at the start reports distance 0, and the normal is the reverse
+    // of the cast direction rather than a surface normal
+    VERIFY(Physics::SphereCast(scene, Math::point(0.0f, 5.0f, 0.0f), 1.0f, down, 6.0f, castHit, filter));
+    VERIFY(Math::nearequal(castHit.distance, 0.0f, 0.0001f));
+    VERIFY(Math::nearequal(castHit.normal.y, 1.0f, 0.0001f));
+    VERIFY(castHit.entity == 1234);
+
+    // A box with unit half extents has its bottom face 1 below its origin, so it travels the same distance
+    // as the sphere did. The box does not rotate while it is swept. PhysX uses a small edge tolerance for
+    // a box against a box, so these distances are not exact
+    castShape.type = Physics::ColliderType_Box;
+    castShape.boxExtents = Math::vec3(1.0f, 1.0f, 1.0f);
+    castShape.transform = Math::transform(Math::vec3(0.0f, 10.0f, 0.0f));
+
+    VERIFY(Physics::ShapeCast(scene, castShape, down, 6.0f, castHit, filter));
+    VERIFY(Math::nearequal(castHit.distance, 3.0f, 0.01f));
+    VERIFY(Math::nearequal(castHit.point.y, 6.0f, 0.0001f));
+
+    // The pose decides how far the box travels. The same extents turned 90 degrees around X puts the long
+    // axis along Z instead of Y, which leaves 1 rather than 2 between the origin and the bottom face
+    castShape.boxExtents = Math::vec3(1.0f, 2.0f, 1.0f);
+    VERIFY(Physics::ShapeCast(scene, castShape, down, 6.0f, castHit, filter));
+    VERIFY(Math::nearequal(castHit.distance, 2.0f, 0.01f));
+
+    castShape.transform = Math::transform(Math::vec3(0.0f, 10.0f, 0.0f), Math::rotationquataxis(Math::vec3(1.0f, 0.0f, 0.0f), 1.5707963f));
+    VERIFY(Physics::ShapeCast(scene, castShape, down, 6.0f, castHit, filter));
+    VERIFY(Math::nearequal(castHit.distance, 3.0f, 0.01f));
+
+    // The named wrapper reads the same pose
+    VERIFY(Physics::BoxCast(scene, castShape.transform, Math::vec3(1.0f, 2.0f, 1.0f), down, 6.0f, castHit, filter));
+    VERIFY(Math::nearequal(castHit.distance, 3.0f, 0.01f));
+
+    // A shape with a zero or negative parameter is not swept, because PhysX asserts on those rather than
+    // answering false
+    VERIFY(!Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 0.0f), 0.0f, down, 6.0f, castHit, filter));
+    VERIFY(!Physics::BoxCast(scene, Math::transform(Math::vec3(0.0f, 10.0f, 0.0f)), Math::vec3(0.0f, 1.0f, 1.0f), down, 6.0f, castHit, filter));
+
+    // A cast with no length
+    VERIFY(!Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 0.0f), 1.0f, down, 0.0f, castHit, filter));
+
+    // A type the query shape does not build yet answers false rather than reaching the query
+    castShape.type = Physics::ColliderType_Capsule;
+    VERIFY(!Physics::ShapeCast(scene, castShape, down, 6.0f, castHit, filter));
+
+    // The filter is read the same way as for a ray
+    filter.group = 1;
+    filter.mask = 16;
+    VERIFY(!Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 20.0f), 1.0f, down, 6.0f, castHit, filter));
+
+    filter.mask = 8;
+    VERIFY(Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 20.0f), 1.0f, down, 6.0f, castHit, filter));
+    VERIFY(castHit.entity == 4321);
+
+    filter.group = 0;
+    filter.mask = 0xFFFFFFFF;
+    filter.excludeActorId = groupedActor;
+    VERIFY(!Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 20.0f), 1.0f, down, 6.0f, castHit, filter));
+
+    // A third box under the first one, so a cast aimed down can find two shapes. The any hit path reports
+    // the first shape the traversal reaches, which is not ordered, so the test accepts either
+    Physics::BodyDescription below;
+    below.type = Physics::Static;
+    below.scene = scene;
+    below.transform = Math::transform(Math::vec3(0.0f, 0.0f, 0.0f));
+    below.userData = 999;
+
+    Physics::ActorId belowActor = Physics::ActorContext::CreateActor(below);
+    VERIFY(Physics::ActorContext::IsValid(belowActor));
+
+    Physics::ColliderDescription belowCollider;
+    belowCollider.type = Physics::ColliderType_Box;
+    belowCollider.boxExtents = Math::vec3(1.0f, 1.0f, 1.0f);
+
+    Physics::ShapeId belowShape = Physics::ActorContext::AddShape(belowActor, belowCollider);
+    VERIFY(Physics::ActorContext::IsValidShape(belowShape));
+
+    VERIFY(Physics::SphereCastAny(scene, Math::point(0.0f, 10.0f, 0.0f), 1.0f, down, 12.0f, castHit, filter));
+    VERIFY(castHit.entity == 1234 || castHit.entity == 999);
+
+    // The closest hit path is ordered, so it always names the box at y 5
+    VERIFY(Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 0.0f), 1.0f, down, 12.0f, castHit, filter));
+    VERIFY(castHit.entity == 1234);
+
+    // A character is in the query through the record this context holds for its controller, which is what
+    // lets a hit name the entity the controller belongs to. The shape the controller builds is 0.18 smaller
+    // than the box the create info describes, so the distance is not checked here. See ISSUES.md
+    Physics::CharacterCreateInfo info;
+    info.type = Physics::ColliderType_Box;
+    info.box.halfExtents.x = 0.5f;
+    info.box.halfExtents.y = 0.9f;
+    info.box.halfExtents.z = 0.5f;
+    info.collisionGroup = 8;
+    info.userData = 0x1234;
+
+    Physics::CharacterId character = Physics::CharacterContext::CreateCharacter(Math::vec3(0.0f, 1.5f, 40.0f), info, scene);
+    VERIFY(Physics::CharacterContext::IsValid(character));
+
+    filter.group = 1;
+    filter.mask = 8;
+    VERIFY(Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 40.0f), 1.0f, down, 8.0f, castHit, filter));
+    VERIFY(castHit.entity == 0x1234);
+    VERIFY(castHit.shapeId == Physics::CharacterContext::GetCharacter(character).shape.id);
+    VERIFY(castHit.distance > 0.0f);
+
+    // A cast is only allowed while the scene is not simulating, and the step fetches its results first
+    Physics::state.Step(0.016f, scene);
+    VERIFY(Physics::SphereCast(scene, Math::point(0.0f, 10.0f, 40.0f), 1.0f, down, 8.0f, castHit, filter));
+
+    Physics::CharacterContext::DestroyCharacter(character);
+    Physics::ActorContext::RemoveShape(belowShape);
+    Physics::ActorContext::DiscardActor(belowActor);
     Physics::ActorContext::RemoveShape(groupedShape);
     Physics::ActorContext::DiscardActor(groupedActor);
     Physics::ActorContext::RemoveShape(shape);

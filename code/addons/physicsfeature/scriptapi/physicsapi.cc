@@ -23,6 +23,7 @@ namespace ScriptApi
 // The managed mirror and the physics module both describe a query hit. The layout is the contract
 // between them, so this is checked at compile time rather than left to a test
 static_assert(sizeof(PhysicsFeature::RaycastHit) == sizeof(Physics::RaycastHit), "RaycastHit layout mismatch between the physics module and the managed mirror");
+static_assert(sizeof(PhysicsFeature::ShapeCastHit) == sizeof(Physics::ShapeCastHit), "ShapeCastHit layout mismatch between the physics module and the managed mirror");
 static_assert(sizeof(PhysicsFeature::QueryFilter) == sizeof(Physics::QueryFilter), "QueryFilter layout mismatch between the physics module and the managed mirror");
 
 //------------------------------------------------------------------------------
@@ -252,6 +253,27 @@ CopyHit(const Physics::RaycastHit& hit, PhysicsFeature::RaycastHit* outHit)
 
 //------------------------------------------------------------------------------
 /**
+    Write a shape cast hit into the buffer the managed side owns.
+*/
+static void
+CopyShapeCastHit(const Physics::ShapeCastHit& hit, PhysicsFeature::ShapeCastHit* outHit)
+{
+    outHit->entity = hit.entity;
+    outHit->shapeId = hit.shapeId;
+    outHit->distance = hit.distance;
+    outHit->faceIndex = hit.faceIndex;
+
+    outHit->point.x = hit.point.x;
+    outHit->point.y = hit.point.y;
+    outHit->point.z = hit.point.z;
+
+    outHit->normal.x = hit.normal.x;
+    outHit->normal.y = hit.normal.y;
+    outHit->normal.z = hit.normal.z;
+}
+
+//------------------------------------------------------------------------------
+/**
     The filter arrives as a pointer because a blittable managed struct passed with ref is a pointer on this
     side. The excluded actor is named by an id the managed side holds, so it has to be resolved against the
     pool before the query uses it
@@ -297,6 +319,80 @@ Physics_SegmentCast(uint32_t scene, Math::point from, Math::point to, PhysicsFea
         return false;
 
     CopyHit(hit, outHit);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+Physics_SphereCast(uint32_t scene, Math::point center, float radius, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter)
+{
+    if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
+        return false;
+
+    Physics::ShapeCastHit hit;
+    if (!Physics::SphereCast((IndexT)scene, center, radius, direction, maxDistance, hit, ResolveFilter(filter)))
+        return false;
+
+    CopyShapeCastHit(hit, outHit);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The first hit found along a swept sphere, which is not necessarily the closest
+*/
+bool
+Physics_SphereCastAny(uint32_t scene, Math::point center, float radius, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter)
+{
+    if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
+        return false;
+
+    Physics::ShapeCastHit hit;
+    if (!Physics::SphereCastAny((IndexT)scene, center, radius, direction, maxDistance, hit, ResolveFilter(filter)))
+        return false;
+
+    CopyShapeCastHit(hit, outHit);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+Physics_BoxCast(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter)
+{
+    if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
+        return false;
+
+    Math::transform const pose(Math::vec3(center.x, center.y, center.z), orientation);
+
+    Physics::ShapeCastHit hit;
+    if (!Physics::BoxCast((IndexT)scene, pose, halfExtents, direction, maxDistance, hit, ResolveFilter(filter)))
+        return false;
+
+    CopyShapeCastHit(hit, outHit);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The first hit found along a swept box, which is not necessarily the closest
+*/
+bool
+Physics_BoxCastAny(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter)
+{
+    if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
+        return false;
+
+    Math::transform const pose(Math::vec3(center.x, center.y, center.z), orientation);
+
+    Physics::ShapeCastHit hit;
+    if (!Physics::BoxCastAny((IndexT)scene, pose, halfExtents, direction, maxDistance, hit, ResolveFilter(filter)))
+        return false;
+
+    CopyShapeCastHit(hit, outHit);
     return true;
 }
 
