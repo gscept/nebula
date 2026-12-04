@@ -10,6 +10,7 @@
 #include "lib/mie-rayleigh.gpuh"
 
 const VOLUME_FOG_STEPS = 32u;
+const HEIGHT_FOG_ANISOTROPY = 0.2f;
 
 uniform Lighting : *mutable rgba16f texture2D;
 //------------------------------------------------------------------------------
@@ -236,6 +237,37 @@ GlobalLightFog(worldPos : f32x3, viewVec : f32x3, dist : f32) f32x3
 
 //------------------------------------------------------------------------------
 /**
+    Light scattered by the height fog: the sun, mostly forward, and the ambient light of the sky
+*/
+HeightFogLight(worldPos : f32x3, viewVec : f32x3, dist : f32) f32x3
+{
+    var scattered = sampleCubeLod(PerTickParams.IrradianceMap, SkyLightSampler, f32x3(0, 1, 0), 0).rgb * PerTickParams.SkyLight;
+    for (var i = 0u; i < LightUniforms.NumDirectionalLights; i++)
+    {
+        const li = LightLists.DirectionalLights[i];
+        if li.stageMask & ViewConstants.StageMask
+        {
+            var shadowFactor = 1.0f;
+            if (FlagSet(li.flags, USE_SHADOW_BITFLAG))
+            {
+                shadowFactor = CSMPS(
+                    f32x4(worldPos, 1)
+                    , dist
+                    , li.cascadeTransforms
+                    , li.cascadeDistances
+                    , li.shadowMap
+                    , li.shadowMapPixelSize
+                    , li.shadowBias
+                );
+            }
+            scattered += li.color * HenyeyGreensteinPhase(dot(viewVec, li.direction.xyz), HEIGHT_FOG_ANISOTROPY) * shadowFactor;
+        }
+    }
+    return scattered;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 threads_x(64)
 entry_point
@@ -319,19 +351,31 @@ csRender() void
         LocalFogVolumes(idx, samplePos, localParticleDensity, localAbsorption);
 
         // local particle density is the result of our volumes + global particle density increment
-        localParticleDensity = (localParticleDensity + globalParticleDensity) * oneDivFogSteps;
+        var heightDensity = 0.0f;
+        if length(samplePos - eye) > VolumeFogUniforms.GlobalStart
+        {
+            heightDensity = VolumeFogUniforms.GlobalDensity * length(viewVec) * exp(-max(VolumeFogUniforms.GlobalHeightFalloff * (samplePos.y - VolumeFogUniforms.GlobalHeight), -8.0f));
+        }
+        localParticleDensity = (localParticleDensity + globalParticleDensity + heightDensity) * oneDivFogSteps;
 
         // calculate the total particle density, required for Tr(x, xt)
         totalParticleDensity += localParticleDensity;
 
         // equation tells us Tr(x, xt) * ot(x) is the weight used for each scattered light sample
         const weight = exp(-totalParticleDensity) * localParticleDensity;
+        const heightFogWeight = exp(-totalParticleDensity) * heightDensity * oneDivFogSteps;
 
         // this is the Lscat calculation
-        light += GlobalLightFog(samplePos, rayDirection, length(eye-samplePos)) * weight * localAbsorption;
+        light += GlobalLightFog(samplePos, rayDirection, length(eye-samplePos)) * (weight - heightFogWeight) * localAbsorption;
+        if heightFogWeight > 0.0f
+        {
+            light += HeightFogLight(samplePos, rayDirection, length(eye-samplePos)) * heightFogWeight * localAbsorption;
+        }
         light += LocalLightsFog(idx, samplePos) * weight * localAbsorption;
     }
-    const weight = (exp(-totalParticleDensity));
+    const transmittance = exp(-totalParticleDensity);
+    const weight = max(transmittance, 1.0f - VolumeFogUniforms.GlobalMaxOpacity);
+    light *= (1.0f - weight) / max(1.0f - transmittance, 0.0001f);
 
     // pass weight to combine pass so we can handle the Tr(x, xs) * Ls(xs, w0) 
     // part of the equation (how much of the surface is visible)

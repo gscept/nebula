@@ -100,6 +100,7 @@ GraphicsFeatureUnit::OnAttach()
     this->RegisterComponentType<Model>({.decay = true, .OnInit = &GraphicsManager::InitModel });
     this->RegisterComponentType<Decal>({.decay = true, .OnInit = &GraphicsManager::InitDecal});
     this->RegisterComponentType<Terrain>({ .decay = true, .OnInit = &GraphicsManager::InitTerrain });
+    this->RegisterComponentType<Environment>({ .decay = true, .OnInit = &GraphicsManager::InitEnvironment });
     this->RegisterComponentType<Camera>();
 
 #if WITH_NEBULA_EDITOR

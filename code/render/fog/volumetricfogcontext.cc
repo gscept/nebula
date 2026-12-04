@@ -40,6 +40,7 @@ struct
     Util::FixedArray<CoreGraphics::ResourceTableId> resourceTables;
     float turbidity;
     Math::vec3 color;
+    VolumetricFogContext::HeightFog heightFog;
 
     // these are used to update the light clustering
     Volumefog::FogBox fogBoxes[128];
@@ -383,6 +384,24 @@ VolumetricFogContext::SetGlobalFogTurbidity(float turbidity)
 //------------------------------------------------------------------------------
 /**
 */
+const VolumetricFogContext::HeightFog&
+VolumetricFogContext::GetGlobalHeightFog()
+{
+    return fogState.heightFog;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+VolumetricFogContext::SetGlobalHeightFog(const HeightFog& fog)
+{
+    fogState.heightFog = fog;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 void
 VolumetricFogContext::UpdateFogVolumes(const Graphics::FrameContext& ctx)
 {
@@ -447,6 +466,11 @@ VolumetricFogContext::UpdateFogVolumes(const Graphics::FrameContext& ctx)
     fogState.fogUniforms.NumVolumeFogClusters = Clustering::ClusterContext::GetNumClusters();
     fogState.fogUniforms.GlobalTurbidity = fogState.turbidity;
     fogState.color.store(fogState.fogUniforms.GlobalAbsorption);
+    fogState.fogUniforms.GlobalDensity = fogState.heightFog.density;
+    fogState.fogUniforms.GlobalHeight = fogState.heightFog.height;
+    fogState.fogUniforms.GlobalHeightFalloff = fogState.heightFog.heightFalloff;
+    fogState.fogUniforms.GlobalStart = fogState.heightFog.start;
+    fogState.fogUniforms.GlobalMaxOpacity = fogState.heightFog.maxOpacity;
     fogState.fogUniforms.DownscaleFog = 4;
 
     ResourceTableSetRWTexture(fogState.resourceTables[bufferIndex], { FrameScript_default::Texture_VolumetricFogBuffer0(), Volumefog::Lighting::BINDING, 0, CoreGraphics::InvalidSamplerId });

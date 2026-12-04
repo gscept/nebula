@@ -179,6 +179,7 @@ struct TickParams
     PrimaryColors : f32x3;
     TonemapWeight : f32;
     Lum : f32;
+    SkyLight : f32x3;   // scale of the ambient light and reflections
 
 	Scene : u32;
     NormalBuffer : u32;
@@ -539,6 +540,11 @@ struct VolumeFogParams
     NumVolumeFogClusters : u32;
     GlobalAbsorption : f32x3;
     GlobalTurbidity : f32;
+    GlobalDensity : f32;        // extinction per meter at the global height
+    GlobalHeight : f32;
+    GlobalHeightFalloff : f32;
+    GlobalStart : f32;
+    GlobalMaxOpacity : f32;
 };
 
 @Visibility("CS|VS|PS|RCS")

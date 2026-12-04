@@ -110,6 +110,7 @@ ImGuiKey NebulaToImguiKeyCodes[] =
     ImGuiKey_Comma,          // Code::Comma
     ImGuiKey_None,           // Code::Underbar (No direct mapping)
     ImGuiKey_Period,         // Code::Period
+    ImGuiKey_Minus,          // Code::Minus
     ImGuiKey_Equal,          // Code::Equality
     ImGuiKey_LeftShift,      // Code::LeftShift
     ImGuiKey_RightShift,     // Code::RightShift
@@ -174,6 +175,9 @@ ImGuiKey NebulaToImguiKeyCodes[] =
     ImGuiKey_None,           // Code::NumKeyCodes (No direct mapping, represents total count)
     ImGuiKey_None            // Code::InvalidKey (No direct mapping)
 };
+
+// The table is indexed by the key code, so one missing row moves every key after it onto its neighbour
+static_assert(sizeof(NebulaToImguiKeyCodes) / sizeof(NebulaToImguiKeyCodes[0]) == Key::InvalidKey + 1, "NebulaToImguiKeyCodes does not match Input::Key::Code");
 
 Ids::IdAllocator<ImguiTextureId> ImguiTextureIdAllocator(0xFFF);
 

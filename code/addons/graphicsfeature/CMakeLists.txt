@@ -33,6 +33,7 @@ fips_dir(components)
 		lighting.json
 		model.json
         terrain.json
+        environment.json
 	)
 fips_dir(editor)
 	fips_files(

@@ -76,6 +76,19 @@ public:
     /// Set global particle turbidity
     static void SetGlobalFogTurbidity(float turbidity);
 
+    struct HeightFog
+    {
+        float density = 0.0f;       // extinction per meter at the height
+        float height = 0.0f;
+        float heightFalloff = 0.0f; // per meter
+        float start = 0.0f;         // distance from the camera without fog
+        float maxOpacity = 1.0f;
+    };
+    /// Get global height fog
+    static const HeightFog& GetGlobalHeightFog();
+    /// Set global height fog
+    static void SetGlobalHeightFog(const HeightFog& fog);
+
     /// prepare light lists
     static void UpdateFogVolumes(const Graphics::FrameContext& ctx);
     /// render ui
