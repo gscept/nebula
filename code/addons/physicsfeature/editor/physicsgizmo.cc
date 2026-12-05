@@ -7,7 +7,9 @@
 
 #if WITH_NEBULA_EDITOR
 #include "game/component.h"
+#include "game/world.h"
 #include "neweditor/api/gizmo.h"
+#include "neweditor/model/scene.h"
 #include "physicsfeature/components/physicsfeature.h"
 #include "math/mat4.h"
 #include "math/quat.h"
@@ -20,8 +22,21 @@ namespace PhysicsFeature
 // debug draw's
 static const Math::vec4 ColliderColor(0.20f, 0.60f, 0.35f, 1.0f);
 
-// The same color with alpha, for the faces
-static const Math::vec4 ColliderFill(0.20f, 0.60f, 0.35f, 0.20f);
+// A volume is drawn in a color of its own, so a shape that only reports overlaps is not mistaken for one
+// that collides
+static const Math::vec4 TriggerColor(0.75f, 0.45f, 0.20f, 1.0f);
+
+//------------------------------------------------------------------------------
+/**
+*/
+static Math::vec4
+GizmoColor(const Editor::Gizmo::GizmoFrame& frame)
+{
+    Game::World* world = frame.scene->GetAuthoringWorld();
+    if (world != nullptr && world->HasComponent<PhysicsFeature::TriggerVolume>(frame.entity))
+        return TriggerColor;
+    return ColliderColor;
+}
 
 // The handle id for each face. The id has to be the same string every frame
 static const char* const FaceNames[3][2] = {
@@ -95,8 +110,11 @@ DrawBoxColliderGizmo(const Editor::Gizmo::GizmoFrame& frame)
         Math::rotate(base->localOrientation, Math::vec3(0.0f, 0.0f, 1.0f))
     };
 
+    const Math::vec4 color = GizmoColor(frame);
+    const Math::vec4 fill = Math::vec4(color.x, color.y, color.z, 0.20f);
+
     Editor::Gizmo::HandleStyle style = Editor::Gizmo::DefaultHandleStyle();
-    style.color = ColliderColor;
+    style.color = color;
 
     const bool wholeSize = frame.view->alt;
 
@@ -145,10 +163,10 @@ DrawBoxColliderGizmo(const Editor::Gizmo::GizmoFrame& frame)
 
     const Math::mat4 drawn = frame.transform * Math::trs(value.localPosition, value.localOrientation, Math::vec3(1.0f));
 
-    Editor::Gizmo::DrawBox(drawn * Math::scaling(value.extents * 2.0f), ColliderFill, 1.0f,
+    Editor::Gizmo::DrawBox(drawn * Math::scaling(value.extents * 2.0f), fill, 1.0f,
         Editor::Gizmo::DrawFlag_Translucent);
 
-    DrawShapeEdges(drawn, value.extents, ColliderColor);
+    DrawShapeEdges(drawn, value.extents, color);
 
     if (changed)
         Editor::Gizmo::CommitComponent(frame.scene, frame.entity, frame.component, &value, sizeof(value));
@@ -181,7 +199,8 @@ DrawSphereColliderGizmo(const Editor::Gizmo::GizmoFrame& frame)
     };
 
     Editor::Gizmo::HandleStyle style = Editor::Gizmo::DefaultHandleStyle();
-    style.color = ColliderColor;
+    const Math::vec4 color = GizmoColor(frame);
+    style.color = color;
     style.tip = "radius";
 
     float out;
@@ -195,7 +214,7 @@ DrawSphereColliderGizmo(const Editor::Gizmo::GizmoFrame& frame)
     }
 
     for (int i = 0; i < 3; i++)
-        Editor::Gizmo::DrawCircle(center, value.radius, axes[i], ColliderColor, 1.0f,
+        Editor::Gizmo::DrawCircle(center, value.radius, axes[i], color, 1.0f,
             Editor::Gizmo::DrawFlag_AlwaysOnTop);
 
     if (changed)

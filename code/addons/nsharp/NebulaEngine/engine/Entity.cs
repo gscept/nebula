@@ -230,7 +230,7 @@ namespace Nebula
             /// This is the set of what is attached to the entity. The level format reads it, and hot reload walks
             /// it and reattaches the properties in it.
             /// </remarks>
-            internal IReadOnlyList<Property> Properties => this.properties;
+            public IReadOnlyList<Property> Properties => this.properties;
 
             /// <summary>
             /// Gets the property by its type, for a type that is only known at runtime.

@@ -215,16 +215,21 @@ ApplyShapeFlags(PxShape* shape, bool isTrigger)
     that filters by group has nothing to read otherwise. Note that a shape with the default
     group 0 has zero filter data, which is why the query filter in physics/scenequery.cc does
     not rely on PhysX's own data filter
+
+    @note word2 is the set of groups a trigger accepts and word3 bit 0 is whether it reports the overlap
+    ending. Only the simulation filter reads those two, and only for a trigger pair
 */
 static void
-ApplyShapeFilterData(PxShape* shape, ActorId actor)
+ApplyShapeFilterData(PxShape* pxShape, ActorId actor, const Shape& shape)
 {
     Actor& owner = ActorContext::GetActor(actor);
     PxFilterData filter;
     filter.word0 = owner.collisionGroup;
     filter.word1 = owner.feedback;
-    shape->setSimulationFilterData(filter);
-    shape->setQueryFilterData(filter);
+    filter.word2 = shape.mask;
+    filter.word3 = shape.reportExit ? 1 : 0;
+    pxShape->setSimulationFilterData(filter);
+    pxShape->setQueryFilterData(filter);
 }
 
 //------------------------------------------------------------------------------
@@ -236,6 +241,8 @@ ApplyShapeState(Shape& shape, const ColliderDescription& desc)
 {
     shape.materialId = desc.materialId;
     shape.isTrigger = desc.isTrigger;
+    shape.mask = desc.mask;
+    shape.reportExit = desc.reportExit;
 
     PxShape* pxShape = shape.shape;
     pxShape->setLocalPose(Neb2PxTrans(desc.transform));
@@ -243,7 +250,7 @@ ApplyShapeState(Shape& shape, const ColliderDescription& desc)
     PxMaterial* material = ResolveShapeMaterial(desc.materialId);
     pxShape->setMaterials(&material, 1);
     ApplyShapeFlags(pxShape, desc.isTrigger);
-    ApplyShapeFilterData(pxShape, shape.actor);
+    ApplyShapeFilterData(pxShape, shape.actor, shape);
 }
 
 //------------------------------------------------------------------------------
@@ -859,7 +866,7 @@ ActorContext::UpdateBody(ActorId id, const BodyDescription& desc)
         {
             if (GET_SHAPE(sid).shape != nullptr)
             {
-                ApplyShapeFilterData(GET_SHAPE(sid).shape, id);
+                ApplyShapeFilterData(GET_SHAPE(sid).shape, id, GET_SHAPE(sid));
             }
         }
     }
@@ -916,6 +923,7 @@ ActorContext::UpdateShape(ShapeId id, const ColliderDescription& desc)
     bool const geometryChanged = hash != shape.geometryHash;
     bool const materialChanged = shape.materialId != desc.materialId;
     bool const triggerChanged = shape.isTrigger != desc.isTrigger;
+    bool const filterChanged = shape.mask != desc.mask || shape.reportExit != desc.reportExit;
 
     if (geometryChanged)
     {
@@ -935,6 +943,8 @@ ActorContext::UpdateShape(ShapeId id, const ColliderDescription& desc)
 
     shape.materialId = desc.materialId;
     shape.isTrigger = desc.isTrigger;
+    shape.mask = desc.mask;
+    shape.reportExit = desc.reportExit;
 
     // the pose is the one thing which is cheap to apply and can change every frame
     shape.shape->setLocalPose(Neb2PxTrans(desc.transform));
@@ -948,8 +958,8 @@ ActorContext::UpdateShape(ShapeId id, const ColliderDescription& desc)
     }
     if (triggerChanged || geometryChanged)
         ApplyShapeFlags(shape.shape, desc.isTrigger);
-    if (geometryChanged)
-        ApplyShapeFilterData(shape.shape, shape.actor);
+    if (geometryChanged || filterChanged)
+        ApplyShapeFilterData(shape.shape, shape.actor, shape);
 
     // the mass comes from the shape volumes and the material densities, so only those two changes
     // need the mass and inertia to be recomputed

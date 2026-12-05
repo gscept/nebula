@@ -13,6 +13,8 @@
 #include "game/component.h"
 #include "game/world.h"
 #include "game/timesource.h"
+#include "math/point.h"
+#include "math/vector.h"
 #include "memdb/attributeregistry.h"
 #include "components/nsharpcomponents.h"
 
@@ -729,6 +731,35 @@ TestArrayOfVec4(Math::vec4* arr, int size)
             testArrayOfVec4Result = false;
         }
     }
+}
+
+// The native side writes into an array the managed side owns. A DllImport array parameter is read-only to
+// the marshaler unless C# marks it [Out], so the writes here only reach the caller when the attribute is
+// there. The managed test reads the array back and checks the values.
+NEBULA_EXPORT void
+TestWriteArrayOfVec3(Math::vec3* arr, int size)
+{
+    for (IndexT i = 0; i < size; i++)
+    {
+        arr[i] = Math::vec3((float)i + 1, (float)i + 2, (float)i + 3);
+    }
+}
+
+// A call that mixes a math struct with other arguments. Both sides have to classify the struct the same
+// way: the marshaler passes a 16 byte struct by value in SSE registers, and a compiler that treats the
+// type as construct-by-reference reads it as a pointer instead, which puts every argument after it in the
+// wrong registers. The arguments are taken by value here because that is what the managed side passes, and
+// the values are echoed back through an array so the managed side can see what the native function was
+// actually given.
+NEBULA_EXPORT void
+TestMixedMathArgs(Math::point center, Math::vector direction, float radius, int tag, Math::vec3* out)
+{
+    for (IndexT i = 0; i < 3; i++)
+    {
+        out[0][i] = center[i];
+        out[1][i] = direction[i];
+    }
+    out[2] = Math::vec3(radius, (float)tag, 0);
 }
 
 // The layout the engine has for a component, which is what a managed mirror has to match. The

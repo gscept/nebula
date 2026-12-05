@@ -61,6 +61,42 @@
 				"description": "Touched triangle for a mesh, convex or height field. 0xFFFFFFFF for other shapes"
 			}
 		},
+		"OverlapHit": {
+			"entity": {
+				"type": "entity",
+				"description": "The entity the shape belongs to."
+			},
+			"shapeId": {
+				"type": "uint",
+				"default": -1,
+				"description": "The shape this side hit, or invalid"
+			}
+		},
+		"TriggerEvent": {
+			"entity": {
+				"type": "entity",
+				"description": "The entity the trigger volume belongs to"
+			},
+			"otherEntity": {
+				"type": "entity",
+				"description": "The entity the other shape belongs to, or invalid"
+			},
+			"shapeId": {
+				"type": "uint",
+				"default": -1,
+				"description": "The shape of the volume, or invalid"
+			},
+			"otherShapeId": {
+				"type": "uint",
+				"default": -1,
+				"description": "The shape that entered or left, or invalid"
+			},
+			"status": {
+				"type": "PhysicsFeature::TriggerStatus",
+				"default": 0,
+				"description": "Whether the shapes started or stopped overlapping on this step"
+			}
+		},
 		"QueryFilter": {
 			"group": {
 				"type": "uint",
@@ -70,7 +106,7 @@
 			"mask": {
 				"type": "uint",
 				"default": -1,
-				"description": "The set of groups this query accepts, matched against word0 of the shape's filter data"
+				"description": "The set of groups this query accepts, matched against word0 of the shape's filter data. A trigger shape also carries the set of groups it accepts, and that is matched against the query's group"
 			},
 			"excludeActorId": {
 				"type": "uint",
@@ -84,6 +120,11 @@
 			"Static": 0,
 			"Kinematic": 1,
 			"Dynamic": 2
+		},
+		"TriggerStatus": {
+			"Invalid": 0,
+			"Enter": 1,
+			"Exit": 2
 		},
 		"Shape": {
 			"Sphere": 0,
@@ -301,11 +342,6 @@
 				"default": [0, 0, 0, 1],
 				"description": "Orientation of the shape relative to the body entity, added on top of the entity local transform."
 			},
-			"isTrigger": {
-				"type": "bool",
-				"default": false,
-				"description": "A trigger shape does not participate in the simulation. Note that the engine does not report trigger events yet."
-			},
 			"extents": {
 				"type": "vec3",
 				"default": [0.5, 0.5, 0.5],
@@ -328,11 +364,6 @@
 				"default": [0, 0, 0, 1],
 				"description": "Orientation of the shape relative to the body entity, added on top of the entity local transform."
 			},
-			"isTrigger": {
-				"type": "bool",
-				"default": false,
-				"description": "A trigger shape does not participate in the simulation. Note that the engine does not report trigger events yet."
-			},
 			"radius": {
 				"type": "float",
 				"default": 0.5,
@@ -354,11 +385,6 @@
 				"type": "quat",
 				"default": [0, 0, 0, 1],
 				"description": "Orientation of the shape relative to the body entity, added on top of the entity local transform."
-			},
-			"isTrigger": {
-				"type": "bool",
-				"default": false,
-				"description": "A trigger shape does not participate in the simulation. Note that the engine does not report trigger events yet."
 			},
 			"radius": {
 				"type": "float",
@@ -386,11 +412,6 @@
 				"type": "quat",
 				"default": [0, 0, 0, 1],
 				"description": "Orientation of the shape relative to the body entity, added on top of the entity local transform."
-			},
-			"isTrigger": {
-				"type": "bool",
-				"default": false,
-				"description": "A trigger shape does not participate in the simulation. Note that the engine does not report trigger events yet."
 			}
 		},
 		"MeshCollider": {
@@ -408,11 +429,6 @@
 				"type": "quat",
 				"default": [0, 0, 0, 1],
 				"description": "Orientation of the shape relative to the body entity, added on top of the entity local transform."
-			},
-			"isTrigger": {
-				"type": "bool",
-				"default": false,
-				"description": "A trigger shape does not participate in the simulation. Note that the engine does not report trigger events yet."
 			},
 			"resource": {
 				"type": "Util::StringAtom",
@@ -447,11 +463,6 @@
 				"default": [0, 0, 0, 1],
 				"description": "Orientation of the shape relative to the body entity, added on top of the entity local transform."
 			},
-			"isTrigger": {
-				"type": "bool",
-				"default": false,
-				"description": "A trigger shape does not participate in the simulation. Note that the engine does not report trigger events yet."
-			},
 			"resource": {
 				"type": "Util::StringAtom",
 				"resourceType": "tex",
@@ -473,6 +484,18 @@
 				"default": 1.0,
 				"description": "World extent of the field along Z."
 			}
+		},
+		"TriggerVolume": {
+			"mask": {
+				"type": "uint",
+				"default": -1,
+				"description": "The set of groups this volume accepts"
+			},
+			"reportExit": {
+				"type": "bool",
+				"default": true,
+				"description": "Whether the volume reports the overlap ending as well as it starting"
+			}
 		}
 	},
 	"messages": {
@@ -481,6 +504,13 @@
 			"args": {
 				"entity":  "Game::Entity",
 				"event": "const Physics::ContactEvent&"
+			}
+		},
+		"TriggerEventMessage": {
+			"fourcc": "TEVM",
+			"args": {
+				"entity":  "Game::Entity",
+				"event": "const Physics::TriggerEvent&"
 			}
 		},
 		"CharacterHitEventMessage": {

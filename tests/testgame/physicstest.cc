@@ -685,6 +685,32 @@ PhysicsManagerTest::Run()
         VERIFY(!Physics::CharacterContext::IsValid(controller));
         VERIFY(!Physics::ActorContext::IsValid(record));
     }
+
+    // A trigger marker on an entity without a collider names nothing, so its init answers with a warning
+    // rather than an assert. This is the state the editor reaches when the marker is added before the
+    // collider, and the shape is built as a trigger when the collider arrives
+    {
+        Game::Entity const marker = world->CreateEntity();
+        world->SetComponent<Game::Position>(marker, Game::Position(6.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(marker, Game::Orientation(Math::quat()));
+
+        world->AddComponent<PhysicsFeature::TriggerVolume>(marker);
+        StepPhysicsFrames(1);
+
+        // The marker had nothing to mark, so it does not make a handle of its own
+        VERIFY(!world->HasComponent<PhysicsFeature::PhysicsActor>(marker));
+
+        world->AddComponent<PhysicsFeature::StaticBody>(marker);
+        world->AddComponent<PhysicsFeature::BoxCollider>(marker);
+        StepPhysicsFrames(1);
+
+        PhysicsFeature::PhysicsActor const handle = world->GetComponent<PhysicsFeature::PhysicsActor>(marker);
+        VERIFY(handle.shapeId != Ids::InvalidId32);
+        VERIFY(Physics::ActorContext::GetShape(Physics::ShapeId(handle.shapeId)).isTrigger);
+
+        world->DeleteEntity(marker);
+        StepPhysicsFrames(1);
+    }
 }
 
 } // namespace Test

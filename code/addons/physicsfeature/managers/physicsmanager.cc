@@ -192,7 +192,8 @@ PhysicsManager::MarkComponentChange(Game::World* world, Game::Entity entity, Gam
         component == Game::GetComponentId<PhysicsFeature::CapsuleCollider>() ||
         component == Game::GetComponentId<PhysicsFeature::PlaneCollider>() ||
         component == Game::GetComponentId<PhysicsFeature::MeshCollider>() ||
-        component == Game::GetComponentId<PhysicsFeature::HeightFieldCollider>())
+        component == Game::GetComponentId<PhysicsFeature::HeightFieldCollider>() ||
+        component == Game::GetComponentId<PhysicsFeature::TriggerVolume>())
     {
         PhysicsManager::MarkShapeChanged(world, entity);
         return;
@@ -709,6 +710,14 @@ BuildStaticBody(Game::World* world, Game::Entity entity, PhysicsFeature::Physics
 static bool
 BuildCollider(Game::World* world, Game::Entity entity, PhysicsFeature::PhysicsActor& actor, Physics::ColliderDescription& desc)
 {
+    if (world->HasComponent<PhysicsFeature::TriggerVolume>(entity))
+    {
+        PhysicsFeature::TriggerVolume const volume = world->GetComponent<PhysicsFeature::TriggerVolume>(entity);
+        desc.isTrigger = true;
+        desc.mask = volume.mask;
+        desc.reportExit = volume.reportExit;
+    }
+
     Game::Entity const bodyEntity = ResolveBodyEntity(world, entity);
     if (bodyEntity == Game::Entity::Invalid())
         return false;
@@ -798,7 +807,6 @@ BuildBoxCollider(Game::World* world, Game::Entity entity, PhysicsFeature::Physic
     Physics::ColliderDescription desc;
     desc.type = Physics::ColliderType_Box;
     desc.materialId = Physics::LookupMaterial(collider.material);
-    desc.isTrigger = collider.isTrigger;
     desc.transform = Math::transform(collider.localPosition, collider.localOrientation);
     desc.boxExtents = collider.extents;
 
@@ -816,7 +824,6 @@ BuildSphereCollider(Game::World* world, Game::Entity entity, PhysicsFeature::Phy
     Physics::ColliderDescription desc;
     desc.type = Physics::ColliderType_Sphere;
     desc.materialId = Physics::LookupMaterial(collider.material);
-    desc.isTrigger = collider.isTrigger;
     desc.transform = Math::transform(collider.localPosition, collider.localOrientation);
     desc.sphereRadius = collider.radius;
 
@@ -834,7 +841,6 @@ BuildCapsuleCollider(Game::World* world, Game::Entity entity, PhysicsFeature::Ph
     Physics::ColliderDescription desc;
     desc.type = Physics::ColliderType_Capsule;
     desc.materialId = Physics::LookupMaterial(collider.material);
-    desc.isTrigger = collider.isTrigger;
     desc.transform = Math::transform(collider.localPosition, collider.localOrientation);
     desc.capsuleRadius = collider.radius;
     desc.capsuleHalfHeight = collider.halfHeight;
@@ -853,7 +859,6 @@ BuildPlaneCollider(Game::World* world, Game::Entity entity, PhysicsFeature::Phys
     Physics::ColliderDescription desc;
     desc.type = Physics::ColliderType_Plane;
     desc.materialId = Physics::LookupMaterial(collider.material);
-    desc.isTrigger = collider.isTrigger;
     desc.transform = Math::transform(collider.localPosition, collider.localOrientation);
 
     return BuildCollider(world, entity, actor, desc);
@@ -870,7 +875,6 @@ BuildMeshCollider(Game::World* world, Game::Entity entity, PhysicsFeature::Physi
     Physics::ColliderDescription desc;
     desc.type = Physics::ColliderType_Mesh;
     desc.materialId = Physics::LookupMaterial(collider.material);
-    desc.isTrigger = collider.isTrigger;
     desc.transform = Math::transform(collider.localPosition, collider.localOrientation);
     desc.resource = collider.resource;
     desc.primGroup = collider.primGroup;
@@ -890,7 +894,6 @@ BuildHeightFieldCollider(Game::World* world, Game::Entity entity, PhysicsFeature
     Physics::ColliderDescription desc;
     desc.type = Physics::ColliderType_HeightField;
     desc.materialId = Physics::LookupMaterial(collider.material);
-    desc.isTrigger = collider.isTrigger;
     desc.transform = Math::transform(collider.localPosition, collider.localOrientation);
     desc.resource = collider.resource;
     desc.heightRange = collider.heightRange;
@@ -1259,6 +1262,36 @@ PhysicsManager::InitHeightFieldCollider(Game::World* world, Game::Entity entity,
 {
     n_assert(!HasOtherCollider(world, entity, Game::GetComponentId<PhysicsFeature::HeightFieldCollider>()));
     EnsureHandle(world, entity);
+}
+
+//------------------------------------------------------------------------------
+/**
+    @note The order the components arrive in does not matter. A marker which arrives before the collider
+    names nothing, and the shape is built as a trigger when the collider arrives.
+*/
+void
+PhysicsManager::InitTriggerVolume(Game::World* world, Game::Entity entity, PhysicsFeature::TriggerVolume*)
+{
+    if (!HasCollider(world, entity))
+    {
+        n_warning("PhysicsManager: trigger volume on an entity without a collider. The marker names "
+                  "nothing until a collider is added\n");
+        return;
+    }
+
+    EnsureHandle(world, entity);
+    PhysicsManager::MarkShapeChanged(world, entity);
+}
+
+//------------------------------------------------------------------------------
+/**
+    A trigger marker which goes away makes the shape a simulation shape again. The collider component is
+    still there, so the shape is not released, only rebuilt without the trigger flag.
+*/
+void
+PhysicsManager::OnTriggerVolumeDecay(Game::World* world, Game::Entity entity, PhysicsFeature::TriggerVolume*)
+{
+    PhysicsManager::MarkShapeChanged(world, entity);
 }
 
 //------------------------------------------------------------------------------

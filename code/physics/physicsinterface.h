@@ -137,6 +137,8 @@ struct Shape
     ActorId actor;
     IndexT materialId;
     bool isTrigger;
+    uint32_t mask = 0xFFFFFFFF;
+    bool reportExit = true;
     /// hash of the description the current geometry was built from, used to detect changes
     uint64_t geometryHash;
     uint64_t userData;
@@ -220,6 +222,32 @@ struct ContactEvent
 
 using EventCallbackType = void (*) (const Util::Array<ContactEvent>&);
 
+enum TriggerStatus
+{
+    TriggerStatus_Invalid = 0,  ///< not a trigger report
+    TriggerStatus_Enter = 1,    ///< the two shapes started overlapping on this step
+    TriggerStatus_Exit = 2,     ///< they stopped overlapping on this step
+};
+
+//------------------------------------------------------------------------------
+/**
+    An overlap a trigger shape reported.
+
+    @note The field order is the layout the C# mirror is generated from, so both sides have to be synced.
+    The order puts the eight byte ids first and the four byte ones after them, which is what keeps the
+    padding the same on both sides.
+*/
+struct TriggerEvent
+{
+    uint64_t entity;      // the entity the trigger shape belongs to, which is the volume
+    uint64_t otherEntity; // the entity the other shape belongs to
+    uint32_t shapeId;
+    uint32_t otherShapeId;
+    TriggerStatus status;
+};
+
+using TriggerEventCallbackType = void (*) (const Util::Array<TriggerEvent>&);
+
 struct CharacterCreateInfo
 {
     struct CapsuleInfo
@@ -300,6 +328,14 @@ struct ColliderDescription
     IndexT materialId = InvalidIndex;
     bool isTrigger = false;
 
+    /// word2 of the shape's filter data, which is the set of groups a trigger shape accepts. Only a
+    /// trigger pair reads it, and the default accepts everything
+    uint32_t mask = 0xFFFFFFFF;
+
+    /// word3 of the shape's filter data, bit 0. A trigger with this bit set reports the overlap ending as
+    /// well as it starting. Only a trigger pair reads it
+    bool reportExit = true;
+
     /// local transform of the shape, relative to the actor it belongs to
     Math::transform transform;
 
@@ -357,7 +393,9 @@ struct Scene
     physx::PxDefaultCpuDispatcher *dispatcher = nullptr;
     UpdateFunctionType updateFunction = nullptr;
     EventCallbackType eventCallback = nullptr;
+    TriggerEventCallbackType triggerEventCallback = nullptr;
     Util::Array<Physics::ContactEvent> eventBuffer;
+    Util::Array<Physics::TriggerEvent> triggerEventBuffer;
     Util::Set<Ids::Id32> activeActors;
 };
 
@@ -383,6 +421,8 @@ Physics::Scene& GetScene(IndexT idx = 0);
 void SetActiveActorCallback(UpdateFunctionType callback, IndexT sceneId = 0);
 ///
 void SetEventCallback(EventCallbackType callback, IndexT sceneId = 0);
+/// called once per step for every trigger pair PhysX reported on that step
+void SetTriggerEventCallback(TriggerEventCallbackType callback, IndexT sceneId = 0);
 
 
 /// render a debug visualization of the level

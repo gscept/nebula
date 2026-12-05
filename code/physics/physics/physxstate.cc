@@ -192,6 +192,73 @@ PhysxState::onContact(const physx::PxContactPairHeader& pairHeader, const physx:
 }
 
 
+//------------------------------------------------------------------------------
+/**
+    The entity a shape belongs to
+*/
+static uint64_t
+ResolveEntity(ShapeId shape, ActorId actor)
+{
+    if (ActorContext::IsValidShape(shape))
+    {
+        uint64_t const entity = ActorContext::GetShape(shape).userData;
+        if (entity != 0)
+            return entity;
+    }
+
+    if (ActorContext::IsValid(actor))
+        return ActorContext::GetActor(actor).userData;
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+PhysxState::onTrigger(physx::PxTriggerPair* pairs, physx::PxU32 count)
+{
+    if (count == 0)
+        return;
+
+    PxScene* pxScene = pairs[0].triggerActor->getScene();
+    n_assert(pxScene != nullptr);
+    SizeT sceneIdx = (SizeT)(uint64_t)pxScene->userData;
+    n_assert(this->activeSceneIds.FindIndex(sceneIdx) != InvalidIndex && this->activeScenes.IsValidIndex(sceneIdx));
+    Scene& scene = this->activeScenes[sceneIdx];
+
+    for (physx::PxU32 i = 0; i < count; i++)
+    {
+        const PxTriggerPair& pair = pairs[i];
+
+        ShapeId shapeId(Ids::InvalidId32);
+        ActorId actorId(Ids::InvalidId32);
+        ShapeId otherShapeId(Ids::InvalidId32);
+        ActorId otherActorId(Ids::InvalidId32);
+
+        if (!pair.flags.isSet(PxTriggerPairFlag::eREMOVED_SHAPE_TRIGGER))
+        {
+            shapeId = ShapeId((uint32_t)(uintptr_t)pair.triggerShape->userData);
+            actorId = ActorId((uint32_t)(uintptr_t)pair.triggerActor->userData);
+        }
+        if (!pair.flags.isSet(PxTriggerPairFlag::eREMOVED_SHAPE_OTHER))
+        {
+            otherShapeId = ShapeId((uint32_t)(uintptr_t)pair.otherShape->userData);
+            otherActorId = ActorId((uint32_t)(uintptr_t)pair.otherActor->userData);
+        }
+
+        TriggerEvent& event = scene.triggerEventBuffer.Emplace();
+        event.shapeId = ActorContext::IsValidShape(shapeId) ? shapeId.id : Ids::InvalidId32;
+        event.otherShapeId = ActorContext::IsValidShape(otherShapeId) ? otherShapeId.id : Ids::InvalidId32;
+        event.entity = ResolveEntity(shapeId, actorId);
+        event.otherEntity = ResolveEntity(otherShapeId, otherActorId);
+
+        // PhysX reports a trigger pair as entering or leaving. There is no persist report
+        event.status = pair.status == PxPairFlag::eNOTIFY_TOUCH_FOUND ? TriggerStatus_Enter : TriggerStatus_Exit;
+    }
+}
+
+
 #pragma warning(pop)
 
 //------------------------------------------------------------------------------
@@ -281,6 +348,7 @@ PreSceneUpdates(Physics::Scene& scene)
 {
     scene.activeActors.Clear();
     scene.eventBuffer.Reset();
+    scene.triggerEventBuffer.Reset();
 }
 
 //------------------------------------------------------------------------------
@@ -300,6 +368,10 @@ PostSceneUpdates(Physics::Scene& scene)
     if (scene.eventCallback != nullptr)
     {
         (*scene.eventCallback)(scene.eventBuffer);
+    }
+    if (scene.triggerEventCallback != nullptr)
+    {
+        (*scene.triggerEventCallback)(scene.triggerEventBuffer);
     }
 
 }

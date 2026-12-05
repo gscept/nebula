@@ -25,6 +25,10 @@ namespace ScriptApi
 static_assert(sizeof(PhysicsFeature::RaycastHit) == sizeof(Physics::RaycastHit), "RaycastHit layout mismatch between the physics module and the managed mirror");
 static_assert(sizeof(PhysicsFeature::ShapeCastHit) == sizeof(Physics::ShapeCastHit), "ShapeCastHit layout mismatch between the physics module and the managed mirror");
 static_assert(sizeof(PhysicsFeature::QueryFilter) == sizeof(Physics::QueryFilter), "QueryFilter layout mismatch between the physics module and the managed mirror");
+static_assert(sizeof(PhysicsFeature::OverlapHit) == sizeof(Physics::OverlapHit), "OverlapHit layout mismatch between the physics module and the managed mirror");
+static_assert(sizeof(PhysicsFeature::TriggerEvent) == sizeof(Physics::TriggerEvent), "TriggerEvent layout mismatch between the physics module and the managed mirror");
+
+static const uint32_t MaxOverlapHits = 256;
 
 //------------------------------------------------------------------------------
 /**
@@ -274,6 +278,29 @@ CopyShapeCastHit(const Physics::ShapeCastHit& hit, PhysicsFeature::ShapeCastHit*
 
 //------------------------------------------------------------------------------
 /**
+*/
+static void
+CopyOverlapHit(const Physics::OverlapHit& hit, PhysicsFeature::OverlapHit* outHit)
+{
+    outHit->entity = hit.entity;
+    outHit->shapeId = hit.shapeId;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static void
+CopyTriggerEvent(const Physics::TriggerEvent& event, PhysicsFeature::TriggerEvent* outEvent)
+{
+    outEvent->entity = event.entity;
+    outEvent->otherEntity = event.otherEntity;
+    outEvent->shapeId = event.shapeId;
+    outEvent->otherShapeId = event.otherShapeId;
+    outEvent->status = (PhysicsFeature::TriggerStatus)event.status;
+}
+
+//------------------------------------------------------------------------------
+/**
     The filter arrives as a pointer because a blittable managed struct passed with ref is a pointer on this
     side. The excluded actor is named by an id the managed side holds, so it has to be resolved against the
     pool before the query uses it
@@ -394,6 +421,67 @@ Physics_BoxCastAny(uint32_t scene, Math::point center, Math::quat orientation, M
 
     CopyShapeCastHit(hit, outHit);
     return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+uint32_t
+Physics_OverlapSphere(uint32_t scene, Math::point center, float radius, PhysicsFeature::OverlapHit* outBuffer, uint32_t maxCount, const PhysicsFeature::QueryFilter* filter)
+{
+    if (outBuffer == nullptr || filter == nullptr || scene == 0xFFFFFFFF || maxCount == 0)
+        return 0;
+
+    Physics::OverlapHit hits[MaxOverlapHits];
+    uint32_t const count = Physics::OverlapSphere((IndexT)scene, center, radius, hits, maxCount < MaxOverlapHits ? maxCount : MaxOverlapHits, ResolveFilter(filter));
+
+    for (uint32_t i = 0; i < count; i++)
+        CopyOverlapHit(hits[i], &outBuffer[i]);
+
+    return count;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+uint32_t
+Physics_OverlapBox(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, PhysicsFeature::OverlapHit* outBuffer, uint32_t maxCount, const PhysicsFeature::QueryFilter* filter)
+{
+    if (outBuffer == nullptr || filter == nullptr || scene == 0xFFFFFFFF || maxCount == 0)
+        return 0;
+
+    Math::transform const pose(Math::vec3(center.x, center.y, center.z), orientation);
+
+    Physics::OverlapHit hits[MaxOverlapHits];
+    uint32_t const count = Physics::OverlapBox((IndexT)scene, pose, halfExtents, hits, maxCount < MaxOverlapHits ? maxCount : MaxOverlapHits, ResolveFilter(filter));
+
+    for (uint32_t i = 0; i < count; i++)
+        CopyOverlapHit(hits[i], &outBuffer[i]);
+
+    return count;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+uint32_t
+Physics_ReadTriggerEvents(uint32_t scene, PhysicsFeature::TriggerEvent* outBuffer, uint32_t maxCount)
+{
+    if (outBuffer == nullptr || scene == 0xFFFFFFFF || maxCount == 0)
+        return 0;
+
+    Physics::Scene& s = Physics::GetScene((IndexT)scene);
+
+    uint32_t written = 0;
+    for (const Physics::TriggerEvent& event : s.triggerEventBuffer)
+    {
+        if (written >= maxCount)
+            break;
+
+        CopyTriggerEvent(event, &outBuffer[written]);
+        written++;
+    }
+    return written;
 }
 
 //------------------------------------------------------------------------------

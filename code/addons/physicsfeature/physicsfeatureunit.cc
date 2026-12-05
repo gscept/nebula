@@ -61,6 +61,7 @@ PhysicsFeatureUnit::OnAttach()
     this->RegisterComponentType<PlaneCollider>({ .OnInit = &PhysicsManager::InitPlaneCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::PlaneCollider> });
     this->RegisterComponentType<MeshCollider>({ .OnInit = &PhysicsManager::InitMeshCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::MeshCollider> });
     this->RegisterComponentType<HeightFieldCollider>({ .OnInit = &PhysicsManager::InitHeightFieldCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::HeightFieldCollider> });
+    this->RegisterComponentType<TriggerVolume>({ .decay = true, .OnInit = &PhysicsManager::InitTriggerVolume, .OnDecay = &PhysicsManager::OnTriggerVolumeDecay });
     
 #if WITH_NEBULA_EDITOR
     // The feature's own contribution. It is registered at attach, because the editor reads the
@@ -171,6 +172,19 @@ PhysicsFeatureUnit::OnActivate()
                     PhysicsFeature::ContactEventMessage::Send(entity, contact);
                 }
             }            
+        }
+    });
+
+    Physics::SetTriggerEventCallback([](const Util::Array<Physics::TriggerEvent>& buffer)
+    {
+        Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+        for (auto const& event : buffer)
+        {
+            Game::Entity entity = Game::Entity::FromId((Ids::Id64)event.entity);
+            if (world->IsValid(entity))
+            {
+                PhysicsFeature::TriggerEventMessage::Send(entity, event);
+            }
         }
     });
 

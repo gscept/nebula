@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 using Nebula;
@@ -323,6 +324,116 @@ namespace PhysicsFeature
             return Native.BoxCastAny(scene, center, orientation, halfExtents, direction, maxDistance, ref hit, ref filter);
         }
 
+        /// <summary>
+        /// Shapes that overlap a sphere, written to the buffer the caller owns. Returns the number written.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The hits are not sorted, and one query answers with at most 256. When there were more hits than
+        /// the buffer can hold, an arbitrary subset is written, so a caller that needs all of them has to
+        /// give a buffer that is at least that big.
+        /// </para>
+        /// <para>
+        /// A trigger shape is reported here like any other shape, because a scene query does not use the
+        /// simulation filter. A volume that only accepts one group is not found from a query of another one.
+        /// </para>
+        /// </remarks>
+        public static uint OverlapSphere(Vector3 center, float radius, OverlapHit[] buffer, ref QueryFilter filter)
+        {
+            return OverlapSphere(DefaultScene, center, radius, buffer, ref filter);
+        }
+
+        public static uint OverlapSphere(uint scene, Vector3 center, float radius, OverlapHit[] buffer, ref QueryFilter filter)
+        {
+            if (buffer == null || buffer.Length == 0)
+                return 0;
+
+            return Native.OverlapSphere(scene, center, radius, buffer, (uint)buffer.Length, ref filter);
+        }
+
+        /// <summary>
+        /// Shapes that overlap a box, written to the buffer the caller owns. Returns the number written.
+        /// </summary>
+        /// <remarks>
+        /// See the remarks on OverlapSphere.
+        /// </remarks>
+        public static uint OverlapBox(Vector3 center, Quaternion orientation, Vector3 halfExtents, OverlapHit[] buffer, ref QueryFilter filter)
+        {
+            return OverlapBox(DefaultScene, center, orientation, halfExtents, buffer, ref filter);
+        }
+
+        public static uint OverlapBox(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, OverlapHit[] buffer, ref QueryFilter filter)
+        {
+            if (buffer == null || buffer.Length == 0)
+                return 0;
+
+            return Native.OverlapBox(scene, center, orientation, halfExtents, buffer, (uint)buffer.Length, ref filter);
+        }
+
+        /// <summary>
+        /// A property that wants the trigger events of the entity it is on.
+        /// </summary>
+        /// <remarks>
+        /// The events are read from the scene's buffer, which the step fills, so a property gets them from
+        /// the managed physics phase. The entity the handler is called on is the one the volume belongs to,
+        /// and the event names the entity that entered or left.
+        /// </remarks>
+        public interface ITriggerHandler
+        {
+            void OnTriggerEnter(in TriggerEvent evt);
+            void OnTriggerExit(in TriggerEvent evt);
+        }
+
+        /// <summary>
+        /// Read the trigger events the last step reported and call the handlers of the entity the volume
+        /// belongs to. Returns the number read.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// This has to be called from the managed physics phase, because the buffer is the one the step
+        /// filled and the next step resets it.
+        /// </para>
+        /// <para>
+        /// An entity with no managed mirror is skipped, which is the case for an entity that only exists on
+        /// the native side.
+        /// </para>
+        /// <para>
+        /// Nothing is allocated here: the events are read from the array the caller owns, and a handler is
+        /// called with a reference into it. A handler that keeps an event has to copy the fields it wants,
+        /// because the buffer is reused on the next call.
+        /// </para>
+        /// </remarks>
+        public static uint PollTriggerEvents(World world, TriggerEvent[] buffer)
+        {
+            if (world == null || buffer == null || buffer.Length == 0)
+                return 0;
+
+            uint scene = Native.GetSceneForWorld(world.Id);
+            uint count = Native.ReadTriggerEvents(scene, buffer, (uint)buffer.Length);
+
+            for (int i = 0; i < count; i++)
+            {
+                ref TriggerEvent evt = ref buffer[i];
+
+                Entity entity = world.GetEntity(evt.entity.id);
+                if (entity == null)
+                    continue;
+
+                IReadOnlyList<Property> properties = entity.Properties;
+                for (int p = 0; p < properties.Count; p++)
+                {
+                    if (properties[p] is ITriggerHandler handler)
+                    {
+                        if (evt.status == TriggerStatus.Enter)
+                            handler.OnTriggerEnter(in evt);
+                        else if (evt.status == TriggerStatus.Exit)
+                            handler.OnTriggerExit(in evt);
+                    }
+                }
+            }
+
+            return count;
+        }
 
         // ------------------------------------------------------------------------------------------
         // Characters
@@ -461,6 +572,15 @@ namespace PhysicsFeature
             [DllImport("__Internal", EntryPoint = "Physics_BoxCastAny")]
             [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool BoxCastAny(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, Vector3 direction, float maxDistance, ref ShapeCastHit outHit, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_OverlapSphere")]
+            public static extern uint OverlapSphere(uint scene, Vector3 center, float radius, [Out] OverlapHit[] outBuffer, uint maxCount, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_OverlapBox")]
+            public static extern uint OverlapBox(uint scene, Vector3 center, Quaternion orientation, Vector3 halfExtents, [Out] OverlapHit[] outBuffer, uint maxCount, ref QueryFilter filter);
+
+            [DllImport("__Internal", EntryPoint = "Physics_ReadTriggerEvents")]
+            public static extern uint ReadTriggerEvents(uint scene, [Out] TriggerEvent[] outBuffer, uint maxCount);
 
             [DllImport("__Internal", EntryPoint = "Physics_IsCharacterValid")]
             [return: MarshalAs(UnmanagedType.I1)]

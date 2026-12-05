@@ -40,6 +40,21 @@ PxFilterFlags Simulationfilter(PxFilterObjectAttributes attributes0,
                                PxU32                       constantBlockSize)
 {
     PxFilterFlags filterFlags = PxDefaultSimulationFilterShader(attributes0, filterData0, attributes1, filterData1, pairFlags, constantBlock, constantBlockSize);
+
+    if (PxFilterObjectIsTrigger(attributes0) || PxFilterObjectIsTrigger(attributes1))
+    {
+        const PxFilterData& volume = PxFilterObjectIsTrigger(attributes0) ? filterData0 : filterData1;
+        const PxFilterData& other = PxFilterObjectIsTrigger(attributes0) ? filterData1 : filterData0;
+
+        if (other.word0 != 0 && (volume.word2 & other.word0) == 0)
+            return PxFilterFlag::eSUPPRESS;
+
+        if (!(volume.word3 & 1))
+            pairFlags &= ~PxPairFlag::eNOTIFY_TOUCH_LOST;
+
+        return filterFlags;
+    }
+
     if (pairFlags & PxPairFlag::eSOLVE_CONTACT)
     {
         if (filterData0.word1 & CollisionFeedback_Full || filterData1.word1 & CollisionFeedback_Full)
@@ -150,6 +165,7 @@ CreateScene()
     scene.physics = state.physics;
     scene.foundation = state.foundation;
     scene.eventBuffer.Reserve(256);
+    scene.triggerEventBuffer.Reserve(256);
     return idx;
 }
 
@@ -221,6 +237,16 @@ SetEventCallback(EventCallbackType callback, IndexT sceneId)
 {
     Scene &scene = GetScene(sceneId);
     scene.eventCallback = callback;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+SetTriggerEventCallback(TriggerEventCallbackType callback, IndexT sceneId)
+{
+    Scene& scene = GetScene(sceneId);
+    scene.triggerEventCallback = callback;
 }
 
 //------------------------------------------------------------------------------

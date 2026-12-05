@@ -1638,6 +1638,20 @@ namespace NST
             [SuppressGCTransition]
             public static extern void TestArrayOfVec4(Vector4[] arr, int size);
 
+            // The native side writes into an array this side owns. Without [Out] the marshaler treats the
+            // array as read-only, so the values the native function put there never show up here
+            [DllImport("__Internal", EntryPoint = "TestWriteArrayOfVec3")]
+            [SuppressGCTransition]
+            public static extern void TestWriteArrayOfVec3([Out] Vector3[] arr, int size);
+
+            // A call that mixes a math struct with other arguments. The marshaler passes the 16 byte struct
+            // by value, and the native side has to classify it the same way for the arguments after it to
+            // arrive. The values come back through an array, because there is no other way to see what the
+            // native function was given
+            [DllImport("__Internal", EntryPoint = "TestMixedMathArgs")]
+            [SuppressGCTransition]
+            public static extern void TestMixedMathArgs(Vector3 center, Vector3 direction, float radius, int tag, [Out] Vector3[] outBuffer);
+
             public static void RunTests()
             {
                 string myStr = "This is a C# string!\n";
@@ -1664,6 +1678,22 @@ namespace NST
                     vec4Arr[i] = new Vector4(1, 2, 3, 4);
                 }
                 TestArrayOfVec4(vec4Arr, vec4Arr.Length);
+
+                // The native side has to be able to write back into an array this side owns
+                Vector3[] written = new Vector3[4];
+                TestWriteArrayOfVec3(written, written.Length);
+                for (int i = 0; i < written.Length; i++)
+                {
+                    Verify(written[i] == new Vector3(i + 1, i + 2, i + 3));
+                }
+
+                // The arguments have to arrive as they were given. A math struct the two sides classify
+                // differently puts the arguments after it in the wrong registers
+                Vector3[] echoed = new Vector3[3];
+                TestMixedMathArgs(new Vector3(1, 2, 3), new Vector3(10, 11, 12), 4.5f, 7, echoed);
+                Verify(echoed[0] == new Vector3(1, 2, 3));
+                Verify(echoed[1] == new Vector3(10, 11, 12));
+                Verify(echoed[2] == new Vector3(4.5f, 7, 0));
             }
         }
     }

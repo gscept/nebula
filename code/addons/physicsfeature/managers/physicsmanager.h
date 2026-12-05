@@ -66,6 +66,14 @@ public:
     static void InitMeshCollider(Game::World*, Game::Entity, PhysicsFeature::MeshCollider*);
     static void InitHeightFieldCollider(Game::World*, Game::Entity, PhysicsFeature::HeightFieldCollider*);
 
+    /// Marks a collider the entity already has as a trigger. A volume does not carry a shape of its own,
+    /// so this only says what the shape the collider component built is. PhysX cannot make a triangle mesh
+    /// or a height field a trigger, so a marker on one of those answers with an error
+    static void InitTriggerVolume(Game::World*, Game::Entity, PhysicsFeature::TriggerVolume*);
+
+    /// decay callback of the trigger marker, which makes the shape stop being a trigger
+    static void OnTriggerVolumeDecay(Game::World*, Game::Entity, PhysicsFeature::TriggerVolume*);
+
     /// Initialize character component. The controller is built from the component, and the entity's Position is
     /// the foot of the character rather than the center of its shape
     static void InitCharacter(Game::World*, Game::Entity, PhysicsFeature::Character*);

@@ -73,6 +73,18 @@ struct ShapeCastHit
 
 //------------------------------------------------------------------------------
 /**
+    A shape an overlap query found.
+
+    @note The field order is the layout the C# mirror is generated from, so both sides have to be synced.
+*/
+struct OverlapHit
+{
+    uint64_t entity; // game entity id
+    uint32_t shapeId;
+};
+
+//------------------------------------------------------------------------------
+/**
     A shape a query sweeps through the scene. Only the parameters matching the type are read.
 
     @note This is not a collider. It has no material, no resource and no entity, and it is not in the
@@ -113,5 +125,14 @@ bool BoxCast(IndexT scene, const Math::transform& pose, const Math::vec3& halfEx
 
 /// First hit found along a swept box. See Physics::ShapeCastAny
 bool BoxCastAny(IndexT scene, const Math::transform& pose, const Math::vec3& halfExtents, const Math::vector& direction, float maxDistance, Physics::ShapeCastHit& out, const Physics::QueryFilter& filter);
+
+/// Shapes that overlap a query shape, written to the caller's buffer. Returns the number written.
+uint32_t OverlapShape(IndexT scene, const Physics::QueryShape& shape, Physics::OverlapHit* out, uint32_t maxCount, const Physics::QueryFilter& filter);
+
+/// Shapes that overlap a sphere. See Physics::OverlapShape
+uint32_t OverlapSphere(IndexT scene, const Math::point& center, float radius, Physics::OverlapHit* out, uint32_t maxCount, const Physics::QueryFilter& filter);
+
+/// Shapes that overlap a box. The pose is the box itself
+uint32_t OverlapBox(IndexT scene, const Math::transform& pose, const Math::vec3& halfExtents, Physics::OverlapHit* out, uint32_t maxCount, const Physics::QueryFilter& filter);
 
 } // namespace Physics

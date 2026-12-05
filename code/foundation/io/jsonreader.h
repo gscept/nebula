@@ -274,10 +274,18 @@ JsonReader::Get(Util::BitField<N>& ret, const char* attr)
     // the list replaces the value, a bit the list leaves out is clear even if the default sets it
     ret = Util::BitField<N>();
     unsigned int count = arr.Size();
-    n_assert(count <= N);
+    if (count > N)
+    {
+        n_warning("JsonReader: attribute '%s' lists %d bits, more than the field's %d\n", attr, count, N);
+        count = N;
+    }
     for (unsigned int i = 0; i < count; i++)
     {
-        n_assert(arr[i] >= 0 && arr[i] < (int)N);
+        if (arr[i] < 0 || arr[i] >= (int)N)
+        {
+            n_warning("JsonReader: attribute '%s' lists bit %d, which is outside the field\n", attr, arr[i]);
+            continue;
+        }
         ret.SetBit(arr[i]);
     }
 }

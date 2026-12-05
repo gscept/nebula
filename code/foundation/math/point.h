@@ -27,7 +27,7 @@ struct NEBULA_ALIGN16 point
     /// construct from single value
     point(scalar v);
     /// copy constructor
-    point(const point& rhs);
+    point(const point& rhs) = default;
     /// construct from vec3
     point(const vec3& rhs);
     /// construct from vec4
@@ -49,7 +49,7 @@ struct NEBULA_ALIGN16 point
     void storeu3(scalar* ptr) const;
 
     /// assignment operator
-    void operator=(const point& rhs);
+    point& operator=(const point& rhs) = default;
     /// assign an vmVector4
     void operator=(const __m128& rhs);
     /// inplace add
@@ -111,15 +111,6 @@ point::point(scalar v)
 /**
 */
 __forceinline
-point::point(const point& rhs)
-{
-    this->vec = rhs.vec;
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-__forceinline
 point::point(const vec3& rhs)
 {
     // mask out xyz and set w to 1
@@ -146,15 +137,6 @@ __forceinline
 point::point(const __m128& rhs)
 {
     this->vec = _mm_insert_ps(rhs, _id_w, 0b11110000);
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-__forceinline void
-point::operator=(const point& rhs)
-{
-    this->vec = rhs.vec;
 }
 
 //------------------------------------------------------------------------------

@@ -49,6 +49,11 @@ NEBULA_EXPORT bool Physics_SphereCastAny(uint32_t scene, Math::point center, flo
 NEBULA_EXPORT bool Physics_BoxCast(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter);
 NEBULA_EXPORT bool Physics_BoxCastAny(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, Math::vector direction, float maxDistance, PhysicsFeature::ShapeCastHit* outHit, const PhysicsFeature::QueryFilter* filter);
 
+NEBULA_EXPORT uint32_t Physics_OverlapSphere(uint32_t scene, Math::point center, float radius, PhysicsFeature::OverlapHit* outBuffer, uint32_t maxCount, const PhysicsFeature::QueryFilter* filter);
+NEBULA_EXPORT uint32_t Physics_OverlapBox(uint32_t scene, Math::point center, Math::quat orientation, Math::vec3 halfExtents, PhysicsFeature::OverlapHit* outBuffer, uint32_t maxCount, const PhysicsFeature::QueryFilter* filter);
+
+NEBULA_EXPORT uint32_t Physics_ReadTriggerEvents(uint32_t scene, PhysicsFeature::TriggerEvent* outBuffer, uint32_t maxCount);
+
 
 NEBULA_EXPORT bool Physics_IsCharacterValid(uint32_t characterId);
 

@@ -27,7 +27,7 @@ struct vector
     /// construct from single value
     vector(scalar v);
     /// copy constructor
-    vector(const vector& rhs);
+    vector(const vector& rhs) = default;
     /// construct from vec3
     vector(const vec3& rhs);
     /// construct from vec4
@@ -45,7 +45,7 @@ struct vector
     void storeu(scalar* ptr) const;
 
     /// assignment operator
-    void operator=(const vector& rhs);
+    vector& operator=(const vector& rhs) = default;
     /// assign an vmVector4
     void operator=(const __m128& rhs);
     /// inplace add
@@ -112,15 +112,6 @@ __forceinline
 vector::vector(scalar v)
 {
     this->vec = _mm_setr_ps(v, v, v, 0);
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-__forceinline
-vector::vector(const vector& rhs)
-{
-    this->vec = rhs.vec;
 }
 
 //------------------------------------------------------------------------------
@@ -205,15 +196,6 @@ __forceinline vector
 operator-(const vector& rhs)
 {
     return vector(_mm_xor_ps(_mm_castsi128_ps(_sign), rhs.vec));
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-__forceinline void
-vector::operator=(const vector& rhs)
-{
-    this->vec = rhs.vec;
 }
 
 //------------------------------------------------------------------------------

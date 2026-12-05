@@ -151,7 +151,7 @@ GatherNavMeshSources(
     if (options.colliders && world->HasComponent<PhysicsFeature::MeshCollider>(gameEntity))
     {
         const PhysicsFeature::MeshCollider& collider = world->GetComponent<PhysicsFeature::MeshCollider>(gameEntity);
-        if (!collider.isTrigger && collider.resource.IsValid())
+        if (!world->HasComponent<PhysicsFeature::TriggerVolume>(gameEntity) && collider.resource.IsValid())
         {
             auto entry = MakeEntry(Navigation::Build::ColliderTransform(position, orientation, collider.localPosition, collider.localOrientation), editable.guid);
             Navigation::MeshSourceT source;
@@ -165,7 +165,7 @@ GatherNavMeshSources(
     if (options.colliders && world->HasComponent<PhysicsFeature::HeightFieldCollider>(gameEntity))
     {
         const PhysicsFeature::HeightFieldCollider& collider = world->GetComponent<PhysicsFeature::HeightFieldCollider>(gameEntity);
-        if (!collider.isTrigger && collider.resource.IsValid())
+        if (!world->HasComponent<PhysicsFeature::TriggerVolume>(gameEntity) && collider.resource.IsValid())
         {
             auto entry = MakeEntry(Navigation::Build::ColliderTransform(position, orientation, collider.localPosition, collider.localOrientation), editable.guid);
             Navigation::HeightFieldSourceT source;

@@ -14,6 +14,7 @@
 #include "actorbuildtest.h"
 #include "scenequerytest.h"
 #include "characterbuildtest.h"
+#include "triggertest.h"
 
 using namespace Core;
 using namespace Test;
@@ -45,6 +46,7 @@ main(int argc, char** argv)
     testRunner->AttachTestCase(ActorBuildTest::Create());
     testRunner->AttachTestCase(SceneQueryTest::Create());
     testRunner->AttachTestCase(CharacterBuildTest::Create());
+    testRunner->AttachTestCase(TriggerTest::Create());
     testRunner->SetVerbose(true);
 
     bool result = testRunner->Run();

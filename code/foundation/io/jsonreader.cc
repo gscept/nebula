@@ -218,8 +218,6 @@ JsonReader::SetToNode(const String& path)
     }
     return true;
 fail:
-    this->parents.Clear();
-    this->parentIdx.Clear();
     return false;
 }
 
@@ -851,7 +849,18 @@ JsonReader::Get<Util::Array<int>>(Util::Array<int>& ret, const char* attr)
 {
     const value_variant* node = this->GetChild(attr);
 
-    n_assert(node->is_array());
+    if (node == nullptr)
+    {
+        n_warning("JsonReader: attribute '%s' is missing\n", attr);
+        return;
+    }
+
+    if (!node->is_array())
+    {
+        n_warning("JsonReader: attribute '%s' is not a list\n", attr);
+        return;
+    }
+
     unsigned int count = node->size();
     ret.Reserve(count);
     for (unsigned int i = 0; i < count; i++)
