@@ -18,7 +18,7 @@ using namespace Core;
 */
 FileStream::FileStream() :
     handle(nullptr),
-    mapHandle(nullptr),
+    mappedSize(0),
     mappedContent(nullptr)
 {
     // empty
@@ -78,7 +78,12 @@ FileStream::CanBeMapped() const
 Stream::Size
 FileStream::GetSize() const
 {
-    n_assert(0 != this->handle);
+    if (0 == this->handle)
+    {
+        // the file was closed after it was memory mapped
+        n_assert(0 != this->mappedSize);
+        return this->mappedSize;
+    }
     return FSWrapper::GetFileSize(this->handle);
 }
 
@@ -123,16 +128,22 @@ void
 FileStream::Close()
 {
     n_assert(this->IsOpen());
-    n_assert(0 != this->handle);
     if (this->IsMapped())
     {
-        if (this->mapHandle == nullptr)
+        if (this->mappedSize == 0)
+        {
             this->Unmap();
+        }
         else
+        {
             this->MemoryUnmap();
+        }
     }
-    FSWrapper::CloseFile(this->handle);
-    this->mapHandle = nullptr;
+    if (0 != this->handle)
+    {
+        FSWrapper::CloseFile(this->handle);
+    }
+    this->mappedSize = 0;
     this->handle = 0;
     Stream::Close();
 }
@@ -240,7 +251,15 @@ void*
 FileStream::MemoryMap()
 {
     n_assert(0 == this->mappedContent);
-    this->mappedContent = FSWrapper::Map(this->handle, this->accessMode, this->mapHandle);
+    n_assert(0 != this->handle);
+    this->mappedContent = FSWrapper::Map(this->handle, this->accessMode, this->mappedSize);
+    if (this->accessMode == ReadAccess)
+    {
+        // the mapping keeps the file alive, closing it here keeps the number of open files down while
+        // resources stream from their mappings
+        FSWrapper::CloseFile(this->handle);
+        this->handle = 0;
+    }
     Stream::Map();
     return this->mappedContent;
 }
@@ -252,8 +271,9 @@ void
 FileStream::MemoryUnmap()
 {
     n_assert(0 != this->mappedContent);
-    FSWrapper::Unmap(this->mapHandle, (char*)this->mappedContent);
+    FSWrapper::Unmap((char*)this->mappedContent, this->mappedSize);
     this->mappedContent = nullptr;
+    this->mappedSize = 0;
     Stream::Unmap();
 }
 

@@ -60,7 +60,7 @@ public:
 
 protected:
     FSWrapper::Handle handle;
-    FSWrapper::Handle mapHandle;
+    Size mappedSize;
     void* mappedContent;
 };
 
