@@ -1,7 +1,7 @@
 #pragma once
 //------------------------------------------------------------------------------
 /**
-    @file rmlui/nsharp/rmluiapi.h
+    rmlui/nsharp/rmluiapi.h
 
     The RmlUi addon as a C boundary for the managed runtime (nsharp). The C#
     side is Nebula.Ui in the NebulaUi assembly.
@@ -21,7 +21,6 @@
     The release callback is called once RmlUi drops the listener, which is when
     the managed side frees its handle.
 
-    @copyright
     (C) 2026 Individual contributors, see AUTHORS file
 */
 //------------------------------------------------------------------------------

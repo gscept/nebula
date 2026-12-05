@@ -86,22 +86,24 @@ private:
     {
         TileCacheEntry entry;
         Math::uint2 offset;
-        Node* prev;
-        Node* next;
+        IndexT prev;
+        IndexT next;
     };
 
     /// insert at beginning of list
-    void InsertBeginning(Node* node);
+    void InsertBeginning(IndexT node);
     /// insert before another node
-    void InsertBefore(Node* node, Node* newNode);
+    void InsertBefore(IndexT node, IndexT newNode);
     /// detach node and fix tail & head
-    void Remove(Node* node);
+    void Remove(IndexT node);
 
     Util::FixedArray<Node> nodes;
 
-    Node* head;
-    Node* tail;
-    Util::Dictionary<TileCacheEntry, Node*> lookup;
+    // the nodes are linked by index, because the cache is copied when its terrain instance moves in the allocator,
+    // and pointers would keep pointing into the nodes of the cache it was copied from
+    IndexT head;
+    IndexT tail;
+    Util::Dictionary<TileCacheEntry, IndexT> lookup;
 
     uint tiles;
     uint tileSize;
@@ -112,8 +114,8 @@ private:
 */
 inline 
 TextureTileCache::TextureTileCache()
-    : head(nullptr)
-    , tail(nullptr)
+    : head(InvalidIndex)
+    , tail(InvalidIndex)
     , tiles(0)
     , tileSize(0)
 {
@@ -133,32 +135,13 @@ TextureTileCache::~TextureTileCache()
 inline void 
 TextureTileCache::Setup(uint tileSize, uint textureSize)
 {
-    this->head = this->tail = nullptr;
     this->tiles = textureSize / tileSize;
     this->tileSize = tileSize;
 
     // keep all nodes linearly in memory!
     this->nodes.Resize(this->tiles * this->tiles);
 
-    // setup storage
-    for (uint x = 0; x < this->tiles; x++)
-    {
-        for (uint y = 0; y < this->tiles; y++)
-        {
-            // calculate node index 2D->1D
-            uint index = x + y * this->tiles;
-
-            // set the data, this will be static
-            Node* node = &this->nodes[index];
-            node->offset = Math::uint2{ x * tileSize, y * tileSize };
-            node->entry = InvalidTileCacheEntry;
-            node->prev = nullptr;
-            node->next = nullptr;
-
-            // Add to linked list
-            this->InsertBeginning(node);
-        }
-    }
+    this->Reset();
 }
 
 //------------------------------------------------------------------------------
@@ -177,29 +160,30 @@ TextureTileCache::Cache(TileCacheEntry entry)
     if (index == InvalidIndex)
     {
         // Grab the tail
-        Node* node = this->tail;
-        this->Remove(node);
-        if (node->entry != InvalidTileCacheEntry)
+        const IndexT nodeIndex = this->tail;
+        Node& node = this->nodes[nodeIndex];
+        this->Remove(nodeIndex);
+        if (node.entry != InvalidTileCacheEntry)
         {
-            this->lookup.Erase(node->entry);
-            result.evicted = node->entry;
+            this->lookup.Erase(node.entry);
+            result.evicted = node.entry;
         }
 
         // make most recent
-        this->InsertBeginning(node);
-        node->entry = entry;
-        this->lookup.Add(entry, node);
+        this->InsertBeginning(nodeIndex);
+        node.entry = entry;
+        this->lookup.Add(entry, nodeIndex);
 
         // update entry
-        result.cached = node->offset;
+        result.cached = node.offset;
         result.didCache = true;
     }
     else
     {
-        Node* node = this->lookup.ValueAtIndex(index);
-        result.cached = node->offset;
-        this->Remove(node);
-        this->InsertBeginning(node);
+        const IndexT nodeIndex = this->lookup.ValueAtIndex(index);
+        result.cached = this->nodes[nodeIndex].offset;
+        this->Remove(nodeIndex);
+        this->InsertBeginning(nodeIndex);
     }
     return result;
 }
@@ -210,36 +194,8 @@ TextureTileCache::Cache(TileCacheEntry entry)
 inline void 
 TextureTileCache::Clear()
 {
-    Node* node = this->head->next;
-    while (node != nullptr)
-    {
-        Node* next = node->next;
-        this->Remove(node);
-        node = next;
-    }
-    this->head = nullptr;
-    this->tail = nullptr;
-
-    // setup storage
-    for (uint x = 0; x < this->tiles; x++)
-    {
-        for (uint y = 0; y < this->tiles; y++)
-        {
-            // calculate node index 2D->1D
-            uint index = x + y * this->tiles;
-
-            // set the data, this will be static
-            Node* node = &this->nodes[index];
-            node->offset = Math::uint2{ x * this->tileSize, y * this->tileSize };
-            node->entry = InvalidTileCacheEntry;
-            node->prev = nullptr;
-            node->next = nullptr;
-
-            // Add to linked list
-            this->InsertBeginning(node);
-        }
-    }
-
+    this->head = InvalidIndex;
+    this->tail = InvalidIndex;
     this->nodes.Clear();
     this->lookup.Clear();
 }
@@ -251,25 +207,25 @@ inline void
 TextureTileCache::Reset()
 {
     // setup storage
-    this->head = nullptr;
-    this->tail = nullptr;
+    this->head = InvalidIndex;
+    this->tail = InvalidIndex;
     this->lookup.Clear();
     for (uint x = 0; x < this->tiles; x++)
     {
         for (uint y = 0; y < this->tiles; y++)
         {
             // calculate node index 2D->1D
-            uint index = x + y * this->tiles;
+            const IndexT index = x + y * this->tiles;
 
             // set the data, this will be static
-            Node* node = &this->nodes[index];
-            node->offset = Math::uint2{ x * tileSize, y * tileSize };
-            node->entry = InvalidTileCacheEntry;
-            node->prev = nullptr;
-            node->next = nullptr;
+            Node& node = this->nodes[index];
+            node.offset = Math::uint2{ x * this->tileSize, y * this->tileSize };
+            node.entry = InvalidTileCacheEntry;
+            node.prev = InvalidIndex;
+            node.next = InvalidIndex;
 
             // Add to linked list
-            this->InsertBeginning(node);
+            this->InsertBeginning(index);
         }
     }
 }
@@ -278,58 +234,71 @@ TextureTileCache::Reset()
 /**
 */
 inline void 
-TextureTileCache::InsertBeginning(Node* node)
+TextureTileCache::InsertBeginning(IndexT node)
 {
-    if (this->head == nullptr)
+    if (this->head == InvalidIndex)
     {
         this->head = node;
         this->tail = node;
-        node->prev = nullptr;
-        node->next = nullptr;
+        this->nodes[node].prev = InvalidIndex;
+        this->nodes[node].next = InvalidIndex;
     }
     else
+    {
         this->InsertBefore(this->head, node);
+    }
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 inline void 
-TextureTileCache::InsertBefore(Node* node, Node* newNode)
+TextureTileCache::InsertBefore(IndexT node, IndexT newNode)
 {
-    newNode->next = node;
-    if (node->prev == nullptr)
+    const IndexT prev = this->nodes[node].prev;
+    this->nodes[newNode].next = node;
+    this->nodes[newNode].prev = prev;
+    if (prev == InvalidIndex)
     {
-        newNode->prev = nullptr;
         this->head = newNode;
     }
     else
     {
-        newNode->prev = node->prev;
-        node->prev->next = newNode;
+        this->nodes[prev].next = newNode;
     }
-    node->prev = newNode;
+    this->nodes[node].prev = newNode;
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 inline void 
-TextureTileCache::Remove(Node* node)
+TextureTileCache::Remove(IndexT node)
 {
+    const IndexT prev = this->nodes[node].prev;
+    const IndexT next = this->nodes[node].next;
+
     // reassign neighbors
-    if (node->prev == nullptr)
-        this->head = node->next;
+    if (prev == InvalidIndex)
+    {
+        this->head = next;
+    }
     else
-        node->prev->next = node->next;
+    {
+        this->nodes[prev].next = next;
+    }
 
-    if (node->next == nullptr)
-        this->tail = node->prev;
+    if (next == InvalidIndex)
+    {
+        this->tail = prev;
+    }
     else
-        node->next->prev = node->prev;
+    {
+        this->nodes[next].prev = prev;
+    }
 
-    node->next = nullptr;
-    node->prev = nullptr;
+    this->nodes[node].next = InvalidIndex;
+    this->nodes[node].prev = InvalidIndex;
 }
 
 } // namespace Terrain

@@ -27,6 +27,7 @@
 #include "math/bbox.h"
 #include "math/line.h"
 #include "math/plane.h"
+#include "imgui_internal.h"
 
 namespace Editor
 {
@@ -37,6 +38,9 @@ static const float DefaultFieldOfView = 70.0f;
 static const float DefaultMoveSpeed = 6.0f;
 static const float ShiftSpeedFactor = 10.0f;
 static const float ZoomSpeed = 0.6f;
+// The share of the orbit distance one pixel of an alt dolly drag moves the camera by, so a dolly
+// feels the same close up and far away
+static const float DollySpeed = 0.005f;
 
 // The distance a focus stands the camera back from the selection. The base of it is the distance
 // that puts the selection's bounding sphere on the edge of the field of view, and the margin is
@@ -48,6 +52,9 @@ static const float MinFocusDistance = 1.0f;
 // pie will switch to game view if true, and reset to last view when stopped
 static Core::CVar* ed_focus_game_on_play = nullptr;
 
+// alt with a mouse button navigates the way Maya does
+static Core::CVar* ed_camera_alt_navigation = nullptr;
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -57,6 +64,7 @@ ViewportPanel::ViewportPanel() :
     moveSpeed(DefaultMoveSpeed),
     viewMode(ViewScene),
     cameraButton(-1),
+    cameraAlt(false),
     dragAnchor(Math::vec2(0, 0)),
     mouseDownOnCanvas(false),
     focused(false),
@@ -119,6 +127,8 @@ ViewportPanel::OnSetup()
 
     ed_focus_game_on_play = Core::CVarCreate(Core::CVarType::CVar_Int, "ed_focus_game_on_play", "1",
         "Switch the viewport to game view when play starts");
+    ed_camera_alt_navigation = Core::CVarCreate(Core::CVarType::CVar_Int, "ed_camera_alt_navigation", "1",
+        "Alt with the left, middle or right button tumbles, tracks or dollies the viewport camera, the way Maya does");
 
     return true;
 }
@@ -326,15 +336,42 @@ ViewportPanel::Draw()
     const bool rightClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right);
     const bool middleClicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
 
+    // Alt with a button is the Maya scheme. With alt the left button belongs to the camera too,
+    // which is why it is only read while alt is down
+    const bool altNavigation = ed_camera_alt_navigation != nullptr && Core::CVarReadInt(ed_camera_alt_navigation) > 0;
+    const bool altDown = altNavigation && (ImGui::IsKeyDown(ImGuiKey_LeftAlt) || ImGui::IsKeyDown(ImGuiKey_RightAlt));
+    const bool altLeftClicked = altDown && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+
     // A camera drag does not need focus, because neither a right nor a middle click focuses a
     // window in ImGui. Without this the drag would only work in a panel that a left click had
     // already focused. Game view does not take the drag, because the view it shows is the game's and
     // not one the panel can turn
-    if (this->viewMode != ViewGame && (rightClicked || middleClicked))
+    if (this->viewMode != ViewGame && this->cameraButton < 0 && (rightClicked || middleClicked || altLeftClicked))
     {
         // The cursor is hidden and locked while the drag runs, so it does not stop at the edge of
         // the window
-        this->cameraButton = rightClicked ? ImGuiMouseButton_Right : ImGuiMouseButton_Middle;
+        if (altLeftClicked)
+            this->cameraButton = ImGuiMouseButton_Left;
+        else
+            this->cameraButton = rightClicked ? ImGuiMouseButton_Right : ImGuiMouseButton_Middle;
+        this->cameraAlt = altDown;
+
+        // The handles read the left press from ImGui themselves, and they leave a press alone
+        // while an item is active. Claiming one for this frame keeps a handle under the cursor from
+        // taking the press the camera took. ImGui lets go of it on the next frame by itself
+        if (altLeftClicked)
+            ImGui::SetActiveID(ImGui::GetID("##cameradrag"), ImGui::GetCurrentWindow());
+
+        // ImGui's keyboard navigation reads a press and release of alt as a toggle to the menu
+        // layer, and a mouse drag in between does not cancel it. Owning alt until it is let go is
+        // what does, so an alt gesture ends where it began
+        if (this->cameraAlt)
+        {
+            const ImGuiID owner = ImGui::GetID("##cameradrag");
+            ImGui::SetKeyOwner(ImGuiKey_LeftAlt, owner, ImGuiInputFlags_LockUntilRelease);
+            ImGui::SetKeyOwner(ImGuiKey_RightAlt, owner, ImGuiInputFlags_LockUntilRelease);
+        }
+
         this->core->SetCameraCapture(true);
         this->OnLockMouse(true);
         this->CenterMouse();
@@ -361,7 +398,21 @@ ViewportPanel::Draw()
             // gesture over
             const Math::vec2 delta = this->OnMouseDelta();
 
-            if (this->cameraButton == ImGuiMouseButton_Right)
+            if (this->cameraAlt)
+            {
+                // Maya: the left button tumbles, the middle button tracks, and the right button
+                // dollies, in when the cursor goes left or down
+                if (this->cameraButton == ImGuiMouseButton_Left)
+                    this->pendingInput.orbit = {-delta.x, -delta.y};
+                else if (this->cameraButton == ImGuiMouseButton_Middle)
+                    this->pendingInput.pan = delta;
+                else
+                {
+                    const float distance = this->core->GetScene()->GetCamera().distance;
+                    this->pendingInput.dolly += (delta.y - delta.x) * DollySpeed * distance;
+                }
+            }
+            else if (this->cameraButton == ImGuiMouseButton_Right)
                 this->pendingInput.look = delta;
             else if (ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift))
                 this->pendingInput.pan = delta;
@@ -714,6 +765,15 @@ ViewportPanel::DrawViewMenu()
     ImGui::SliderFloat("Field of view", &this->fieldOfView, 10.0f, 150.0f, "%.0f deg");
     if (this->orthographic)
         ImGui::SetItemTooltip("Orthographic shows what the field of view shows at the pivot, the wheel zooms");
+
+    ImGui::SeparatorText("Navigation");
+    if (ed_camera_alt_navigation != nullptr)
+    {
+        bool alt = Core::CVarReadInt(ed_camera_alt_navigation) > 0;
+        if (ImGui::Checkbox("Alt navigation (Maya)", &alt))
+            Core::CVarWriteInt(ed_camera_alt_navigation, alt ? 1 : 0);
+        ImGui::SetItemTooltip("Alt + left tumbles, alt + middle tracks, alt + right dollies");
+    }
 
     ImGui::SeparatorText("Look from");
     Editor::EditorCamera& cam = this->core->GetScene()->GetCamera();

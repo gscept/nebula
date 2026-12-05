@@ -5,7 +5,7 @@ fips_begin_lib(toolkitutil)
     target_include_directories(toolkitutil PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CODE_ROOT}/foundation ${CODE_ROOT}/render ${CODE_ROOT}/)
     target_precompile_headers(toolkitutil PRIVATE [["foundation/stdneb.h"]] [["render/stdneb.h"]] [["model/import/base/scenenode.h"]])
     
-    fips_deps(foundation)
+    fips_deps(foundation meshoptimizer)
         fips_files(
             applauncher.cc
             applauncher.h       
@@ -133,6 +133,8 @@ fips_begin_lib(toolkitutil)
                 meshbuilder.h
                 meshbuildergroup.cc
                 meshbuildergroup.h
+                meshbuilderoptimizer.cc
+                meshbuilderoptimizer.h
                 meshbuildersaver.cc
                 meshbuildersaver.h
                 meshbuildertriangle.cc

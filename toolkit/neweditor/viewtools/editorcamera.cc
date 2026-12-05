@@ -81,6 +81,17 @@ Editor::EditorCamera::Update(const EditorCameraInput& input, float dt)
     this->distance = Math::max(this->distance - input.zoom, MinPivotDistance);
     this->targetPosition -= forward * input.zoom;
 
+    // A dolly drag is direct manipulation like the other drags, and it moves only as far as the
+    // distance changed, so the pivot it closes in on stays in front of the camera
+    if (input.dolly != 0.0f)
+    {
+        const float before = this->distance;
+        this->distance = Math::max(this->distance - input.dolly, MinPivotDistance);
+        const Math::vec3 dolly = -forward * (before - this->distance);
+        this->targetPosition += dolly;
+        this->position += dolly;
+    }
+
     // The keys move the point the camera wants to be at, along the basis it looks with
     this->targetPosition += (input.moveDir.z * forward + input.moveDir.x * strafe) * dt;
 

@@ -22,75 +22,96 @@ MeshBuilderVertex::MeshBuilderVertex() :
 
 //------------------------------------------------------------------------------
 /**
+    Lexicographic comparison of n values, returns -1, 0 or +1
+*/
+template <typename T>
+static int
+CompareValues(const T* lhs, const T* rhs, SizeT n)
+{
+    for (IndexT i = 0; i < n; i++)
+    {
+        if (lhs[i] < rhs[i])
+        {
+            return -1;
+        }
+        if (lhs[i] > rhs[i])
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+/**
     Returns +1 if this vertex is greater then other vertex, -1 if 
     this vertex is less then other vertex, 0 if vertices
-    are equal.
+    are equal. The order is lexicographic over the components in the
+    mask, so it is a strict weak ordering and equal vertices sort next
+    to each other.
 */
 int
 MeshBuilderVertex::Compare(const MeshBuilderVertex& rhs) const
 {
     n_assert(this->componentMask == rhs.componentMask);
 
-    if (greater_any(this->base.position, rhs.base.position))
-        return 1;
-    else if (less_any(this->base.position, rhs.base.position))
-        return -1;
-
-    if (this->base.uv.x > rhs.base.uv.x
-        || this->base.uv.y > rhs.base.uv.y)
-        return 1;
-    else if (this->base.uv.x < rhs.base.uv.x
-        || this->base.uv.y < rhs.base.uv.y)
-        return -1;
-
+    int res = CompareValues(&this->base.position.x, &rhs.base.position.x, 3);
+    if (res != 0)
+    {
+        return res;
+    }
+    res = CompareValues(&this->base.uv.x, &rhs.base.uv.x, 2);
+    if (res != 0)
+    {
+        return res;
+    }
     if (AllBits(this->componentMask, Components::Normals))
     {
-        if (greater_any(this->attributes.normal.normal, rhs.attributes.normal.normal))
-            return 1;
-        else if (less_any(this->attributes.normal.normal, rhs.attributes.normal.normal))
-            return -1;
-
-        if (greater_any(this->attributes.normal.tangent, rhs.attributes.normal.tangent))
-            return 1;
-        else if (less_any(this->attributes.normal.tangent, rhs.attributes.normal.tangent))
-            return -1;
+        res = CompareValues(&this->attributes.normal.normal.x, &rhs.attributes.normal.normal.x, 3);
+        if (res != 0)
+        {
+            return res;
+        }
+        res = CompareValues(&this->attributes.normal.tangent.x, &rhs.attributes.normal.tangent.x, 3);
+        if (res != 0)
+        {
+            return res;
+        }
+        res = CompareValues(&this->attributes.normal.sign, &rhs.attributes.normal.sign, 1);
+        if (res != 0)
+        {
+            return res;
+        }
     }
     if (AllBits(this->componentMask, Components::Color))
     {
-        if (greater_any(this->attributes.color.color, rhs.attributes.color.color))
-            return 1;
-        else if (less_any(this->attributes.color.color, rhs.attributes.color.color))
-            return -1;
+        res = CompareValues(&this->attributes.color.color.x, &rhs.attributes.color.color.x, 4);
+        if (res != 0)
+        {
+            return res;
+        }
     }
     if (AllBits(this->componentMask, Components::SecondUv))
     {
-        if (this->attributes.secondUv.uv2.x > rhs.attributes.secondUv.uv2.x
-    || this->attributes.secondUv.uv2.y > rhs.attributes.secondUv.uv2.y)
-            return 1;
-        else if (this->attributes.secondUv.uv2.x < rhs.attributes.secondUv.uv2.x
-            || this->attributes.secondUv.uv2.y < rhs.attributes.secondUv.uv2.y)
-            return -1;
+        res = CompareValues(&this->attributes.secondUv.uv2.x, &rhs.attributes.secondUv.uv2.x, 2);
+        if (res != 0)
+        {
+            return res;
+        }
     }
     if (AllBits(this->componentMask, Components::SkinIndices | Components::SkinWeights))
     {
-        if (greater_any(this->attributes.skin.weights, rhs.attributes.skin.weights))
-            return 1;
-        else if (less_any(this->attributes.skin.weights, rhs.attributes.skin.weights))
-            return -1;
-
-        if (this->attributes.skin.indices.x > rhs.attributes.skin.indices.x
-            || this->attributes.skin.indices.y > rhs.attributes.skin.indices.y
-            || this->attributes.skin.indices.z > rhs.attributes.skin.indices.z
-            || this->attributes.skin.indices.w > rhs.attributes.skin.indices.w)
-            return 1;
-        else if (this->attributes.skin.indices.x < rhs.attributes.skin.indices.x
-            || this->attributes.skin.indices.y < rhs.attributes.skin.indices.y
-            || this->attributes.skin.indices.z < rhs.attributes.skin.indices.z
-            || this->attributes.skin.indices.w < rhs.attributes.skin.indices.w)
-            return -1;
+        res = CompareValues(&this->attributes.skin.weights.x, &rhs.attributes.skin.weights.x, 4);
+        if (res != 0)
+        {
+            return res;
+        }
+        res = CompareValues(this->attributes.skin.indices.v, rhs.attributes.skin.indices.v, 4);
+        if (res != 0)
+        {
+            return res;
+        }
     }
-
-    // fallthrough: all components equal
     return 0;
 }
 

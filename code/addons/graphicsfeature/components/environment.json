@@ -1,0 +1,57 @@
+{
+    "namespace": "GraphicsFeature",
+    "components": {
+        "Environment": {
+            "handle": {
+                "type": "uint",
+                "default": 0,
+                "hideInInspector": true
+            },
+            "sunColor": {
+                "type": "color",
+                "default": [ 1.0, 1.0, 1.0, 1.0 ],
+                "description": "The sun shines along the negative z axis of the entity"
+            },
+            "sunIntensity": {
+                "type": "float",
+                "default": 1000.0
+            },
+            "skyColor": {
+                "type": "color",
+                "default": [ 1.0, 1.0, 1.0, 1.0 ]
+            },
+            "skyIntensity": {
+                "type": "float",
+                "default": 0.0,
+                "description": "Scale of the ambient light and reflections from the sky"
+            },
+            "fogColor": {
+                "type": "color",
+                "default": [ 1.0, 1.0, 1.0, 1.0 ]
+            },
+            "fogDensity": {
+                "type": "float",
+                "default": 0.0,
+                "description": "Extinction per meter at the fog height"
+            },
+            "fogHeight": {
+                "type": "float",
+                "default": 0.0
+            },
+            "fogHeightFalloff": {
+                "type": "float",
+                "default": 0.0,
+                "description": "How fast the fog thins out above the fog height, per meter"
+            },
+            "fogStart": {
+                "type": "float",
+                "default": 0.0,
+                "description": "Distance from the camera without fog"
+            },
+            "fogMaxOpacity": {
+                "type": "float",
+                "default": 1.0
+            }
+        }
+    }
+}

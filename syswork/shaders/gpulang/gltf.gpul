@@ -157,6 +157,81 @@ psGLTFTranslucent(
 }
 
 //------------------------------------------------------------------------------
+/**
+*/
+entry_point
+vsGLTFStaticColored(
+        binding(0) in position : f32x3,
+        binding(1) in normal : f32x3,
+        binding(2) in uv : i32x2,
+        binding(3) in tangent : f32x4,
+        binding(5) in color : f32x4,
+        out Tangent : f32x3,
+        out Normal : f32x3,
+        out Sign : f32,
+        out UV : f32x2,
+        out WorldSpacePos : f32x3,
+        out Color : f32x4
+) void
+{
+    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
+    UV = UnpackUV(uv);
+
+    Tangent = normalize(ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
+    Normal = normalize(ObjectUniforms.Model * f32x4(normal, 0)).xyz;
+    Sign = tangent.w;
+    WorldSpacePos = modelSpace.xyz;
+    Color = color;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Blends to the painted textures where the red of the vertex color is dark
+*/
+early_depth
+entry_point
+psGLTFVertexBlend(
+    in Tangent : f32x3,
+    in Normal : f32x3,
+    in no_interpolate Sign : f32,
+    in UV : f32x2,
+    in WorldSpacePos : f32x3,
+    in Color : f32x4
+) void
+{
+    const paint = 1.0f - Color.r;
+    const baseColor = lerp(
+        sample2D(GLTFVertexBlendConstants.baseColorTexture, MaterialSampler, UV) * GLTFVertexBlendConstants.baseColorFactor,
+        sample2D(GLTFVertexBlendConstants.paintedColorTexture, MaterialSampler, UV),
+        f32x4(paint));
+    const metallicRoughness = lerp(
+        sample2D(GLTFVertexBlendConstants.metallicRoughnessTexture, MaterialSampler, UV) * f32x4(1.0f, GLTFVertexBlendConstants.roughnessFactor, GLTFVertexBlendConstants.metallicFactor, 1.0f),
+        sample2D(GLTFVertexBlendConstants.paintedMetallicRoughnessTexture, MaterialSampler, UV),
+        f32x4(paint));
+    const emissive = sample2D(GLTFVertexBlendConstants.emissiveTexture, MaterialSampler, UV) * GLTFVertexBlendConstants.emissiveFactor;
+    const occlusion = lerp(
+        sample2D(GLTFVertexBlendConstants.occlusionTexture, MaterialSampler, UV).r,
+        sample2D(GLTFVertexBlendConstants.paintedMetallicRoughnessTexture, MaterialSampler, UV).r,
+        paint);
+    const normals = lerp(
+        sample2D(GLTFVertexBlendConstants.normalTexture, NormalSampler, UV) * GLTFVertexBlendConstants.normalScale,
+        sample2D(GLTFVertexBlendConstants.paintedNormalTexture, NormalSampler, UV),
+        f32x4(paint));
+    var material : f32x4;
+    material[MAT_METALLIC] = metallicRoughness.b;
+    material[MAT_ROUGHNESS] = metallicRoughness.g;
+    material[MAT_CAVITY] = occlusion;
+    material[MAT_EMISSIVE] = 0.0f;
+    const N = normalize(UnpackGLTFNormal(Tangent, Normal, Sign, GLTFVertexBlendConstants.normalScale, normals));
+
+    var light = CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, baseColor.rgb, material, N);
+    light += emissive.rgb;
+
+    pixelExportColor(PackColor(light.rgb, baseColor.a), UberShaderOutput.Albedo);
+}
+
+//------------------------------------------------------------------------------
 //  Techniques
 //------------------------------------------------------------------------------
 
@@ -216,6 +291,28 @@ program GLTFSkinned
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Solid;
     RenderState = DefaultState;
+};
+
+@Mask("Static|VertexBlend")
+program GLTFStaticVertexBlend
+{
+    VertexShader = vsGLTFStaticColored;
+    PixelShader = psGLTFVertexBlend;
+    ColorMaskMode = ColorMaskModes.None;
+    ReflectionMethod = ReflectionMethods.ImageBasedLighting;
+    PackColorMethod = PackColorMethods.Solid;
+    RenderState = DefaultState;
+};
+
+@Mask("Static|VertexBlend|DoubleSided")
+program GLTFStaticVertexBlendDoubleSided
+{
+    VertexShader = vsGLTFStaticColored;
+    PixelShader = psGLTFVertexBlend;
+    ColorMaskMode = ColorMaskModes.None;
+    ReflectionMethod = ReflectionMethods.ImageBasedLighting;
+    PackColorMethod = PackColorMethods.Solid;
+    RenderState = DoubleSidedState;
 };
 
 @Mask("Static|DoubleSided")

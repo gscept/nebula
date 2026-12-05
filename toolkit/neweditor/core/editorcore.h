@@ -312,6 +312,8 @@ private:
     /// true while a viewport look drag owns the mouse and keyboard
     bool cameraCapture;
     bool opened;
+    /// the reads of shrunk mapped files the log has reported
+    SizeT mappedFileFaults;
     /// the default shape is built once, on the first frame the dockspace is drawn
     bool layoutBuilt;
 

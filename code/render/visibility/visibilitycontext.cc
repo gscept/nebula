@@ -269,8 +269,8 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 uint64_t index = indexBuffer[i] & 0x00000000FFFFFFFF;
                 Math::ClipStatus::Type clipStatus = indexedClipStatuses[i];
 
-                // If not visible nor active, erase item from index list
-                if (!AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Active)
+                // If not visible, not active or not the level of detail for the distance, erase item from index list
+                if (!AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive)
                     || clipStatus == Math::ClipStatus::Outside)
                 {
                     indexBuffer[i] = indexBuffer[visibleCounter - 1];

@@ -1443,7 +1443,7 @@ CreateGraphicsDevice(const GraphicsDeviceCreateInfo& info)
         | CoreGraphics::BufferUsage::ShaderAddress
         | CoreGraphics::BufferUsage::AccelerationStructureInput;
     state.vertexBuffer = CoreGraphics::CreateBuffer(vboInfo);
-    state.vertexAllocator = Memory::RangeAllocator(info.globalVertexBufferMemorySize, 2048);
+    state.vertexAllocator = Memory::RangeAllocator(info.globalVertexBufferMemorySize, 16384);
 
     CoreGraphics::BufferCreateInfo iboInfo;
     iboInfo.name = "Global Index Cache";
@@ -1457,7 +1457,7 @@ CreateGraphicsDevice(const GraphicsDeviceCreateInfo& info)
         | CoreGraphics::BufferUsage::ShaderAddress
         | CoreGraphics::BufferUsage::AccelerationStructureInput;
     state.indexBuffer = CoreGraphics::CreateBuffer(iboInfo);
-    state.indexAllocator = Memory::RangeAllocator(info.globalIndexBufferMemorySize, 2048);
+    state.indexAllocator = Memory::RangeAllocator(info.globalIndexBufferMemorySize, 16384);
 
     CoreGraphics::BufferCreateInfo uploadInfo;
     uploadInfo.name = "Global Upload Buffer";

@@ -97,6 +97,7 @@ private:
     static int __cdecl VertexSorter(const void* elm0, const void* elm1);
     static MeshBuilder* qsortData;
     friend class MeshBuilderSaver;
+    friend class MeshBuilderOptimizer;
     friend class SkinPartitioner;
     friend class SkinFragment;
     friend class NFbxScene;

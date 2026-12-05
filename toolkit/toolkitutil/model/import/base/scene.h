@@ -40,6 +40,19 @@ public:
     /// gets the category for the scene
     const Util::String& GetCategory() const;
 
+    /// A level of detail generated from the imported mesh, which is LOD 0
+    struct GeneratedLod
+    {
+        /// the part of the triangles of LOD 0 that is kept
+        float ratio = 1.0f;
+        /// the largest simplification error, relative to the extents of the mesh
+        float error = 1.0f;
+        /// the camera distance the level starts at, a negative distance is derived from the error
+        float distance = -1.0f;
+        /// the pixels on a 1080 lines high screen the error may cover at a derived distance
+        float pixelError = 12.0f;
+    };
+
     /// Merges the scene into a set of nodes and their corresponding primitive groups, and a set of meshes
     void OptimizeGraphics(ToolkitUtil::Logger* logger, Util::Array<SceneNode*>& outMeshNodes, Util::Array<MeshBuilder*>& outMeshes);
     /// Merges physics nodes and meshes into a single mesh builder and a set of nodes
@@ -57,12 +70,18 @@ protected:
     void SetupSkeletons();
     /// Extract skeleton roots
     void ExtractSkeletons();
+    /// Generate the requested levels of detail for the mesh OptimizeGraphics merged last, and the nodes drawing them
+    void GenerateLods(ToolkitUtil::Logger* logger, IndexT firstNode, Util::Array<SceneNode*>& outMeshNodes, Util::Array<MeshBuilder*>& outMeshes);
 
     Util::Array<MeshBuilder> meshes;
     Util::Array<SkeletonBuilder> skeletons;
     Util::Array<AnimBuilder> animations;
 
     Util::Array<SceneNode> nodes;
+    /// levels of detail to generate for meshes that don't have levels of their own
+    Util::Array<GeneratedLod> generatedLods;
+    /// the nodes drawing generated levels, owned by the scene
+    Util::Array<SceneNode*> lodNodes;
     Util::String name;
     Util::String category;
     ToolkitUtil::ImportFlags flags;

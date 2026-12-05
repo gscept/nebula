@@ -327,7 +327,7 @@ FadeWeight(const CharacterContext::AnimationRuntime& runtime)
     the skinned shaders read a joint palette that's never uploaded
 */
 bool
-CharacterContext::SetupFromModel(const Graphics::GraphicsEntityId id, const IO::Path& model, const Util::StringAtom& tag)
+CharacterContext::SetupFromModel(const Graphics::GraphicsEntityId id, const IO::Path& model, const Util::StringAtom& tag, const bool loop)
 {
     const Models::NodeInstanceRange& nodeRange = Models::ModelContext::GetModelRenderableRange(id);
     const Models::ModelContext::ModelInstance::Renderable& renderables = Models::ModelContext::GetModelRenderables();
@@ -347,7 +347,8 @@ CharacterContext::SetupFromModel(const Graphics::GraphicsEntityId id, const IO::
 
     CharacterContext::RegisterEntity(id);
     CharacterContext::Setup(id, skeleton.AsString(), 0, animation.AsString(), 0, tag);
-    CharacterContext::PlayClip(id, nullptr, 0, 0, EnqueueMode::Replace);
+    // no loops are endless ones
+    CharacterContext::PlayClip(id, nullptr, 0, 0, EnqueueMode::Replace, 1.0f, loop ? 0 : 1);
     return true;
 }
 

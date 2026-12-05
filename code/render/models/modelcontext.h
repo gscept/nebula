@@ -174,39 +174,44 @@ public:
         IndexT particleConstantsIndex;
     };
 
+    /// How many transform nodes, and how many render nodes, all model instances can have together
+    static constexpr uint MaxNodeInstances = 0x7FFFF;
+    /// How many ranges of those nodes can be allocated, a model instance has one of each
+    static constexpr uint MaxNodeRanges = 0x3FFFF;
+
     struct ModelInstance
     {
         /// Transforms are only used by the model context to traverse and propagate the transform hierarchy
         struct Transformable
         {
-            Util::PinnedArray<0xFFFF, Math::mat4> origTransforms;
-            Util::PinnedArray<0xFFFF, Math::mat4> nodeTransforms;
-            Util::PinnedArray<0xFFFF, uint32_t> nodeParents;
+            Util::PinnedArray<MaxNodeInstances, Math::mat4> origTransforms;
+            Util::PinnedArray<MaxNodeInstances, Math::mat4> nodeTransforms;
+            Util::PinnedArray<MaxNodeInstances, uint32_t> nodeParents;
         } transformable;
 
         /// The bounding boxes are used by visibility and the states by rendering
         struct Renderable
         {
-            Util::PinnedArray<0xFFFF, Math::bbox> nodeBoundingBoxes;
-            Util::PinnedArray<0xFFFF, Util::Tuple<float, float>> nodeLodDistances;
-            Util::PinnedArray<0xFFFF, float> nodeLods;
-            Util::PinnedArray<0xFFFF, float> textureLods;
-            Util::PinnedArray<0xFFFF, uint32_t> nodeTransformIndex;
-            Util::PinnedArray<0xFFFF, uint64_t> nodeSortId;
-            Util::PinnedArray<0xFFFF, NodeInstanceFlags> nodeFlags;
-            Util::PinnedArray<0xFFFF, Materials::MaterialId> nodeMaterials;
-            Util::PinnedArray<0xFFFF, const MaterialTemplatesGPULang::Entry*> nodeMaterialTemplates;
-            Util::PinnedArray<0xFFFF, NodeInstanceState> nodeStates;
-            Util::PinnedArray<0xFFFF, Models::NodeType> nodeTypes;
-            Util::PinnedArray<0xFFFF, Models::ModelNode*> nodes;
-            Util::PinnedArray<0xFFFF, CoreGraphics::MeshId> nodeMeshes;
-            Util::PinnedArray<0xFFFF, CoreGraphics::PrimitiveGroup> nodePrimitiveGroup;
-            Util::PinnedArray<0xFFFF, IndexT> nodePrimitiveGroupIndex;
-            Util::PinnedArray<0xFFFF, Util::Tuple<uint32_t, uint32_t>> nodeDrawModifiers;
+            Util::PinnedArray<MaxNodeInstances, Math::bbox> nodeBoundingBoxes;
+            Util::PinnedArray<MaxNodeInstances, Util::Tuple<float, float>> nodeLodDistances;
+            Util::PinnedArray<MaxNodeInstances, float> nodeLods;
+            Util::PinnedArray<MaxNodeInstances, float> textureLods;
+            Util::PinnedArray<MaxNodeInstances, uint32_t> nodeTransformIndex;
+            Util::PinnedArray<MaxNodeInstances, uint64_t> nodeSortId;
+            Util::PinnedArray<MaxNodeInstances, NodeInstanceFlags> nodeFlags;
+            Util::PinnedArray<MaxNodeInstances, Materials::MaterialId> nodeMaterials;
+            Util::PinnedArray<MaxNodeInstances, const MaterialTemplatesGPULang::Entry*> nodeMaterialTemplates;
+            Util::PinnedArray<MaxNodeInstances, NodeInstanceState> nodeStates;
+            Util::PinnedArray<MaxNodeInstances, Models::NodeType> nodeTypes;
+            Util::PinnedArray<MaxNodeInstances, Models::ModelNode*> nodes;
+            Util::PinnedArray<MaxNodeInstances, CoreGraphics::MeshId> nodeMeshes;
+            Util::PinnedArray<MaxNodeInstances, CoreGraphics::PrimitiveGroup> nodePrimitiveGroup;
+            Util::PinnedArray<MaxNodeInstances, IndexT> nodePrimitiveGroupIndex;
+            Util::PinnedArray<MaxNodeInstances, Util::Tuple<uint32_t, uint32_t>> nodeDrawModifiers;
 
-            Util::PinnedArray<0xFFFF, void*> nodeSpecialData;
+            Util::PinnedArray<MaxNodeInstances, void*> nodeSpecialData;
 #if NEBULA_GRAPHICS_DEBUG
-            Util::PinnedArray<0xFFFF, Util::StringAtom> nodeNames;
+            Util::PinnedArray<MaxNodeInstances, Util::StringAtom> nodeNames;
 #endif
         } renderable;
 

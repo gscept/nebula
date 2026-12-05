@@ -204,6 +204,10 @@ ModelLoader::InitializeResource(const ResourceLoadJob& job, const Ptr<IO::Stream
         }
         n_assert(nodeStack.IsEmpty());
         reader->Close();
+
+        // the whole file is read, so the model doesn't keep it open
+        stream->Close();
+        ret.loaderStreamData.stream = nullptr;
     }
 
     ModelCreateInfo createInfo;
@@ -370,6 +374,10 @@ ModelLoader::ReinitializeResource(const ResourceLoadJob& job, const Ptr<IO::Stre
         }
         n_assert(nodeStack.IsEmpty());
         reader->Close();
+
+        // the whole file is read, so the model doesn't keep it open
+        stream->Close();
+        ret.loaderStreamData.stream = nullptr;
     }
 
     ModelId id = job.id.resource;
