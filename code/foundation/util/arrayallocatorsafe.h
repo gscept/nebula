@@ -52,7 +52,10 @@ struct AllocatorLock
     ~AllocatorLock()
     {
         if (this->didAcquire)
-            this->allocator->Release(this->element);
+        {
+            // The element may have been deallocated in this scope, and belong to another thread already
+            this->allocator->ReleaseIfOwned(this->element);
+        }
     }
 
     bool didAcquire;
@@ -101,6 +104,10 @@ public:
     template <int MEMBER>
     const tuple_array_t<MEMBER, TYPES...>& ConstGet(const uint32_t index) const;
 
+    /// Get a member which is never written after its element was set up, so reading it needs no ownership
+    template <int MEMBER>
+    const tuple_array_t<MEMBER, TYPES...>& GetImmutable(const uint32_t index) const;
+
     /// same as 32 bit get, but const
     template <int MEMBER>
     const tuple_array_t<MEMBER, TYPES...>& Get(const uint32_t index) const;
@@ -139,6 +146,8 @@ public:
     bool Acquire(const uint32_t index);
     /// Release an object, the next thread that acquires may use this instance as it fits
     void Release(const uint32_t index);
+    /// Release an object unless it belongs to another thread by now
+    void ReleaseIfOwned(const uint32_t index);
 
 protected:
      
@@ -341,6 +350,18 @@ ArrayAllocatorSafe<MAX_ALLOCS, TYPES...>::ConstGet(const uint32_t index) const
 template<uint MAX_ALLOCS, class ...TYPES>
 template<int MEMBER>
 inline const tuple_array_t<MEMBER, TYPES...>&
+ArrayAllocatorSafe<MAX_ALLOCS, TYPES...>::GetImmutable(const uint32_t index) const
+{
+    // The arrays are pinned, so the element stays in place while other threads allocate
+    return std::get<soa_tuple_index_v<MEMBER, TYPES...>>(this->objects)[index];
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<uint MAX_ALLOCS, class ...TYPES>
+template<int MEMBER>
+inline const tuple_array_t<MEMBER, TYPES...>&
 ArrayAllocatorSafe<MAX_ALLOCS, TYPES...>::Get(const uint32_t index) const
 {
     // Allow const get when no thread is owning the element as well
@@ -442,6 +463,16 @@ ArrayAllocatorSafe<MAX_ALLOCS, TYPES...>::Release(const uint32_t index)
 {
     n_assert(this->owners[index] == Threading::Thread::GetMyThreadId());
     Threading::Interlocked::Exchange((volatile Threading::ThreadIdStorage*)&this->owners[index], Threading::InvalidThreadId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<uint MAX_ALLOCS, class ...TYPES>
+void
+ArrayAllocatorSafe<MAX_ALLOCS, TYPES...>::ReleaseIfOwned(const uint32_t index)
+{
+    Threading::Interlocked::CompareExchange((volatile Threading::ThreadIdStorage*)&this->owners[index], Threading::InvalidThreadId, Threading::Thread::GetMyThreadId());
 }
 
 } // namespace Util

@@ -19,7 +19,9 @@
 
     The render contexts register their compute subgraphs for the game's script only, so the
     preview's light and decal passes do nothing. The directional light is set per view, which is what
-    lights the preview.
+    lights the preview. The preview's shaders still read the cluster and light buffers the game's
+    script fills on the compute queue, so the game's script waits for the preview's submission before
+    it rewrites them, or the preview reads them half written.
 
     @copyright
     (C) 2026 Individual contributors, see AUTHORS file

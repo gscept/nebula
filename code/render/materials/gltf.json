@@ -49,6 +49,67 @@
             "type": "float"
           }
         ]
+      },
+      {
+        "name": "GLTFVertexBlend",
+        "values": [
+          {
+            "name": "baseColorTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "alphaCutoff",
+            "type": "float"
+          },
+          {
+            "name": "normalTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "metallicRoughnessTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "emissiveTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "occlusionTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "metallicFactor",
+            "type": "float"
+          },
+          {
+            "name": "roughnessFactor",
+            "type": "float"
+          },
+          {
+            "name": "baseColorFactor",
+            "type": "vec4"
+          },
+          {
+            "name": "emissiveFactor",
+            "type": "vec4"
+          },
+          {
+            "name": "normalScale",
+            "type": "float"
+          },
+          {
+            "name": "paintedColorTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "paintedNormalTexture",
+            "type": "textureHandle"
+          },
+          {
+            "name": "paintedMetallicRoughnessTexture",
+            "type": "textureHandle"
+          }
+        ]
       }
     ],
     "Templates": [
@@ -552,6 +613,161 @@
             "batch": "FlatGeometryAlphaLit",
             "shader": "system_shaders/gltf",
             "variation": "Skinned|AlphaBlend|DoubleSided"
+          }
+        ]
+      },
+      {
+        "name": "DefaultGLTFVertexBlend",
+        "virtual": true,
+        "interface": "GLTFVertexBlend",
+        "desc": "Base material for GLTF materials that blend to a second set of textures where the vertex color is dark",
+        "group": "Standard",
+        "variables": [
+          {
+            "name": "baseColorTexture",
+            "defaultValue": "system:white:tex"
+          },
+          {
+            "name": "normalTexture",
+            "defaultValue": "system:nobump:tex"
+          },
+          {
+            "name": "metallicRoughnessTexture",
+            "defaultValue": "system:default_material:tex"
+          },
+          {
+            "name": "emissiveTexture",
+            "defaultValue": "system:black:tex"
+          },
+          {
+            "name": "occlusionTexture",
+            "defaultValue": "system:white:tex"
+          },
+          {
+            "name": "baseColorFactor",
+            "defaultValue": [ 1.0, 1.0, 1.0, 1.0 ],
+            "max": [ 1.0, 1.0, 1.0, 1.0 ]
+          },
+          {
+            "name": "emissiveFactor",
+            "defaultValue": [ 0.0, 0.0, 0.0, 0.0 ],
+            "edit": "color"
+          },
+          {
+            "name": "metallicFactor",
+            "defaultValue": 1.0
+          },
+          {
+            "name": "roughnessFactor",
+            "defaultValue": 1.0
+          },
+          {
+            "name": "normalScale",
+            "defaultValue": 1.0
+          },
+          {
+            "name": "alphaCutoff",
+            "defaultValue": 0.0
+          },
+          {
+            "name": "paintedColorTexture",
+            "defaultValue": "system:white:tex"
+          },
+          {
+            "name": "paintedNormalTexture",
+            "defaultValue": "system:nobump:tex"
+          },
+          {
+            "name": "paintedMetallicRoughnessTexture",
+            "defaultValue": "system:default_material:tex"
+          }
+        ]
+      },
+      {
+        "name": "GLTFVertexBlend",
+        "inherits": "DefaultGLTFVertexBlend",
+        "vertexType": "VertexLayoutType::Colors",
+        "desc": "Vertex blended material for static GLTF models",
+        "group": "Standard",
+        "passes": [
+          {
+            "batch": "Wireframe",
+            "shader": "system_shaders/editor/editor_wireframe",
+            "variation": "Static"
+          },
+          {
+            "batch": "Picking",
+            "shader": "system_shaders/picking",
+            "variation": "Static"
+          },
+          {
+            "batch": "SpotLightShadow",
+            "shader": "system_shaders/shadow",
+            "variation": "Static|Spot"
+          },
+          {
+            "batch": "PointLightShadow",
+            "shader": "system_shaders/shadow",
+            "variation": "Static|Point"
+          },
+          {
+            "batch": "DirectionalLightShadow",
+            "shader": "system_shaders/shadow",
+            "variation": "Static|Global"
+          },
+          {
+            "batch": "FlatGeometryDepth",
+            "shader": "system_shaders/static",
+            "variation": "Static|Depth"
+          },
+          {
+            "batch": "FlatGeometryLit",
+            "shader": "system_shaders/gltf",
+            "variation": "Static|VertexBlend"
+          }
+        ]
+      },
+      {
+        "name": "GLTFVertexBlendDoubleSided",
+        "inherits": "DefaultGLTFVertexBlend",
+        "vertexType": "VertexLayoutType::Colors",
+        "desc": "Vertex blended material for double sided static GLTF models",
+        "group": "Standard",
+        "passes": [
+          {
+            "batch": "Wireframe",
+            "shader": "system_shaders/editor/editor_wireframe",
+            "variation": "Static"
+          },
+          {
+            "batch": "Picking",
+            "shader": "system_shaders/picking",
+            "variation": "Static"
+          },
+          {
+            "batch": "SpotLightShadow",
+            "shader": "system_shaders/shadow",
+            "variation": "Static|Spot"
+          },
+          {
+            "batch": "PointLightShadow",
+            "shader": "system_shaders/shadow",
+            "variation": "Static|Point"
+          },
+          {
+            "batch": "DirectionalLightShadow",
+            "shader": "system_shaders/shadow",
+            "variation": "Static|Global"
+          },
+          {
+            "batch": "FlatGeometryDepth",
+            "shader": "system_shaders/static",
+            "variation": "Static|Depth|DoubleSided"
+          },
+          {
+            "batch": "FlatGeometryLit",
+            "shader": "system_shaders/gltf",
+            "variation": "Static|VertexBlend|DoubleSided"
           }
         ]
       }

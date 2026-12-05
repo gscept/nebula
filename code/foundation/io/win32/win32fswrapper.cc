@@ -146,7 +146,7 @@ Win32FSWrapper::Read(Handle handle, void* buf, Stream::Size numBytes)
 /**
 */
 char*
-Win32FSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedHandle)
+Win32FSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, IO::Stream::Size& mappedSize)
 {
     DWORD access = PAGE_READONLY;
     DWORD mapAccess = FILE_MAP_READ;
@@ -169,12 +169,14 @@ Win32FSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedH
         mapAccess = FILE_MAP_ALL_ACCESS;
         break;
     }
-    mappedHandle = CreateFileMappingW(h, nullptr, access, 0, 0, nullptr);
+    HANDLE mappedHandle = CreateFileMappingW(h, nullptr, access, 0, 0, nullptr);
     n_assert(mappedHandle != nullptr);
 
-    // map the file
+    // map the file, the view keeps the mapping and the file alive, so neither handle is needed after this
     char* ret = (char*)MapViewOfFile(mappedHandle, mapAccess, 0, 0, 0);
     n_assert(ret != nullptr);
+    CloseHandle(mappedHandle);
+    mappedSize = GetFileSize(h);
     return ret;
 }
 
@@ -182,10 +184,9 @@ Win32FSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedH
 /**
 */
 void 
-Win32FSWrapper::Unmap(Handle mapHandle, char* buf)
+Win32FSWrapper::Unmap(char* buf, IO::Stream::Size mappedSize)
 {
     UnmapViewOfFile(buf);
-    CloseHandle(mapHandle);
 }
 
 //------------------------------------------------------------------------------

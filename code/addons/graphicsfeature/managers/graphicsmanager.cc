@@ -22,6 +22,12 @@
 #include "decals/decalcontext.h"
 #include "gi/ddgicontext.h"
 #include "terrain/terraincontext.h"
+#include "fog/volumetricfogcontext.h"
+#include "graphics/environmentcontext.h"
+#include "graphicsfeature/graphicsfeatureunit.h"
+#if WITH_NEBULA_EDITOR
+#include "graphicsfeature/editor/graphicseditor.h"
+#endif
 #include "vegetation/vegetationcontext.h"
 
 #include "nflatbuffer/nebula_flat.h"
@@ -76,6 +82,7 @@ RegisterModelEntity(
     Resources::ResourceName const skeleton,
     uint const stage,
     bool const raytracing,
+    bool const loop,
     Math::mat4 const& t
 )
 {
@@ -85,7 +92,7 @@ RegisterModelEntity(
         gid,
         modelURN,
         "NONE",
-        [gid, modelURN, anim, skeleton, raytracing, t]()
+        [gid, modelURN, anim, skeleton, raytracing, loop, t]()
         {
             if (!Graphics::GraphicsServer::Instance()->IsValidGraphicsEntity(gid))
                 return;
@@ -105,14 +112,14 @@ RegisterModelEntity(
             {
                 Characters::CharacterContext::RegisterEntity(gid);
                 Characters::CharacterContext::Setup(gid, skeletonFile, 0, animFile, 0, "NONE");
-                Characters::CharacterContext::PlayClip(gid, nullptr, 0, 0, Characters::EnqueueMode::Replace);
+                Characters::CharacterContext::PlayClip(gid, nullptr, 0, 0, Characters::EnqueueMode::Replace, 1.0f, loop ? 0 : 1);
             }
             else
             {
                 if (skeletonFile.IsValid())
                     n_warning("Model '%s' names the skeleton '%s' and animation '%s', which are not there\n", modelURN.AsString().AsCharPtr(), skeleton.Value(), anim.Value());
                 // a skinned model without an animation and skeleton set uses the ones packaged with it
-                Characters::CharacterContext::SetupFromModel(gid, modelURN, "NONE");
+                Characters::CharacterContext::SetupFromModel(gid, modelURN, "NONE", loop);
             }
         },
         stage
@@ -197,6 +204,98 @@ DeregisterTerrain(Graphics::GraphicsEntityId gfxId)
     Graphics::DestroyEntity(gfxId);
 }
 
+// What the renderer uses without an Environment, and which Environment is in use
+struct
+{
+    uint active = 0;
+    uint counter = 0;
+    Math::quat orientation;
+
+    Math::point sunDirection;
+    Math::vec3 sunColor;
+    float sunIntensity;
+    float viewportLightIntensity = 0.0f;
+    Math::vec3 skyLight;
+    Math::vec3 fogColor;
+    float fogTurbidity;
+    Fog::VolumetricFogContext::HeightFog heightFog;
+} environmentState;
+
+//------------------------------------------------------------------------------
+/**
+    Points the sun, and the light of the editor's viewport, from a direction
+*/
+static void
+SetSunDirection(const Math::vec3& direction)
+{
+    const float azimuth = atan2f(direction.z, direction.x);
+    // the light's transform is not defined right at the zenith
+    const float zenith = Math::max(Math::acos(Math::clamp(direction.y, -1.0f, 1.0f)), 0.001f);
+    Lighting::LightContext::SetTransform(GraphicsFeatureUnit::Instance()->globalLight, azimuth, zenith);
+#if WITH_NEBULA_EDITOR
+    const Graphics::GraphicsEntityId viewportLight = GraphicsViewportPanel::GetViewportLight();
+    if (viewportLight != Graphics::InvalidGraphicsEntityId && Lighting::LightContext::IsEntityRegistered(viewportLight))
+    {
+        Lighting::LightContext::SetTransform(viewportLight, azimuth, zenith);
+    }
+#endif
+}
+
+//------------------------------------------------------------------------------
+/**
+    The light of the editor's viewport is in all views and much brighter than the sun of an
+    Environment can be. Returns the intensity it had
+*/
+static float
+SetViewportLightIntensity(const float intensity)
+{
+    float previous = 0.0f;
+#if WITH_NEBULA_EDITOR
+    const Graphics::GraphicsEntityId viewportLight = GraphicsViewportPanel::GetViewportLight();
+    if (viewportLight != Graphics::InvalidGraphicsEntityId && Lighting::LightContext::IsEntityRegistered(viewportLight))
+    {
+        previous = Lighting::LightContext::GetIntensity(viewportLight);
+        Lighting::LightContext::SetIntensity(viewportLight, intensity);
+    }
+#endif
+    return previous;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The sun of an Environment shines along the negative z axis
+*/
+static void
+SetSunOrientation(const Math::quat& orientation)
+{
+    environmentState.orientation = orientation;
+    SetSunDirection(Math::xyz(Math::rotationquat(orientation).z_axis()));
+}
+
+//------------------------------------------------------------------------------
+/**
+    Goes back to the renderer's own settings, unless another Environment has taken over already
+*/
+void
+DeregisterEnvironment(const Environment* environment)
+{
+    if (environment->handle == 0 || environment->handle != environmentState.active)
+    {
+        return;
+    }
+
+    const Graphics::GraphicsEntityId sun = GraphicsFeatureUnit::Instance()->globalLight;
+    environmentState.active = 0;
+    SetSunDirection(Math::vec3(environmentState.sunDirection.x, environmentState.sunDirection.y, environmentState.sunDirection.z));
+    Lighting::LightContext::SetColor(sun, environmentState.sunColor);
+    Lighting::LightContext::SetIntensity(sun, environmentState.sunIntensity);
+    SetViewportLightIntensity(environmentState.viewportLightIntensity);
+    Graphics::EnvironmentContext::SetSkyLight(environmentState.skyLight);
+    Fog::VolumetricFogContext::SetGlobalFogAbsorption(environmentState.fogColor);
+    Fog::VolumetricFogContext::SetGlobalFogTurbidity(environmentState.fogTurbidity);
+    Fog::VolumetricFogContext::SetGlobalHeightFog(environmentState.heightFog);
+}
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -274,6 +373,13 @@ GraphicsManager::OnDecay()
     Terrain* terrainData = (Terrain*)terrainDecayBuffer.buffer;
     for (int i = 0; i < terrainDecayBuffer.size; i++)
         DeregisterTerrain((terrainData + i)->graphicsEntityId);
+
+    Game::ComponentDecayBuffer const environmentDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<Environment>());
+    Environment* environmentData = (Environment*)environmentDecayBuffer.buffer;
+    for (int i = 0; i < environmentDecayBuffer.size; i++)
+    {
+        DeregisterEnvironment(environmentData + i);
+    }
     N_MARKER_END();
 }
 
@@ -406,6 +512,30 @@ GraphicsManager::InitUpdateDDGIVolumeTransformProcessor()
 
 //------------------------------------------------------------------------------
 /**
+    The sun only moves when the entity has been turned, what the editor's environment panel has set
+    stays until then
+*/
+void
+GraphicsManager::InitUpdateEnvironmentProcessor()
+{
+    Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+    Game::ProcessorBuilder(world, "GraphicsManager.UpdateEnvironment"_atm)
+        .On("OnEndFrame")
+        .Excluding<Game::Static>()
+        .Func(
+            [](Game::World* world, Game::Orientation const& rot, GraphicsFeature::Environment const& environment)
+            {
+                if (environment.handle == environmentState.active && !(Math::quat(rot) == environmentState.orientation))
+                {
+                    SetSunOrientation(rot);
+                }
+            }
+        )
+        .Build();
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 GraphicsManager::OnActivate()
@@ -415,6 +545,7 @@ GraphicsManager::OnActivate()
     this->InitUpdateLightTransformProcessor();
     this->InitUpdateDecalTransformProcessor();
     this->InitUpdateDDGIVolumeTransformProcessor();
+    this->InitUpdateEnvironmentProcessor();
 }
 
 //------------------------------------------------------------------------------
@@ -568,6 +699,44 @@ GraphicsManager::InitDDGIVolume(Game::World* world, Game::Entity entity, DDGIVol
 
 //------------------------------------------------------------------------------
 /**
+    The renderer has one sun, sky and fog. The newest Environment sets them
+*/
+void
+GraphicsManager::InitEnvironment(Game::World* world, Game::Entity entity, Environment* environment)
+{
+    const Graphics::GraphicsEntityId sun = GraphicsFeatureUnit::Instance()->globalLight;
+    if (environmentState.active == 0)
+    {
+        environmentState.sunDirection = Lighting::LightContext::GetPosition(sun);
+        environmentState.sunColor = Lighting::LightContext::GetColor(sun);
+        environmentState.sunIntensity = Lighting::LightContext::GetIntensity(sun);
+        environmentState.viewportLightIntensity = SetViewportLightIntensity(0.0f);
+        environmentState.skyLight = Graphics::EnvironmentContext::GetSkyLight();
+        environmentState.fogColor = Fog::VolumetricFogContext::GetGlobalFogAbsorption();
+        environmentState.fogTurbidity = Fog::VolumetricFogContext::GetGlobalFogTurbidity();
+        environmentState.heightFog = Fog::VolumetricFogContext::GetGlobalHeightFog();
+    }
+    environment->handle = ++environmentState.counter;
+    environmentState.active = environment->handle;
+
+    SetSunOrientation(world->GetComponent<Game::Orientation>(entity));
+    Lighting::LightContext::SetColor(sun, environment->sunColor.vec);
+    Lighting::LightContext::SetIntensity(sun, environment->sunIntensity);
+    const Math::vec3 skyColor = environment->skyColor.vec;
+    Graphics::EnvironmentContext::SetSkyLight(skyColor * environment->skyIntensity);
+    Fog::VolumetricFogContext::SetGlobalFogAbsorption(environment->fogColor.vec);
+    Fog::VolumetricFogContext::SetGlobalFogTurbidity(0.0f);
+    Fog::VolumetricFogContext::SetGlobalHeightFog({
+        .density = environment->fogDensity,
+        .height = environment->fogHeight,
+        .heightFalloff = environment->fogHeightFalloff,
+        .start = environment->fogStart,
+        .maxOpacity = environment->fogMaxOpacity
+    });
+}
+
+//------------------------------------------------------------------------------
+/**
     A terrain without a file, or whose file isn't exported yet, is the flat default one, so a new
     Terrain component shows something to edit
 */
@@ -642,7 +811,7 @@ GraphicsManager::InitModel(Game::World* world, Game::Entity entity, Model* model
     Game::Scale scale = world->GetComponent<Game::Scale>(entity);
     Math::mat4 worldTransform = Math::trs(pos, orient, scale);
     RegisterModelEntity(
-        model->graphicsEntityId, model->resource, model->anim, model->skeleton, model->stages.GetBits(0), model->raytracing, worldTransform
+        model->graphicsEntityId, model->resource, model->anim, model->skeleton, model->stages.GetBits(0), model->raytracing, model->loop, worldTransform
     );
 }
 
@@ -766,6 +935,23 @@ GraphicsManager::OnCleanup(Game::World* world)
 
             for (IndexT i = 0; i < view.numInstances; ++i)
                 DeregisterTerrain((componentData + i)->graphicsEntityId);
+        }
+
+        Game::DestroyFilter(filter);
+    }
+    { // Environment cleanup
+        Game::Filter filter = Game::FilterBuilder().Including<Environment>().Build();
+        Game::Dataset data = world->Query(filter);
+
+        for (int v = 0; v < data.numViews; v++)
+        {
+            Game::Dataset::View const& view = data.views[v];
+            Environment const* const componentData = (Environment*)view.buffers[0];
+
+            for (IndexT i = 0; i < view.numInstances; ++i)
+            {
+                DeregisterEnvironment(componentData + i);
+            }
         }
 
         Game::DestroyFilter(filter);

@@ -1354,7 +1354,7 @@ LightContext::UpdateLights(const Graphics::FrameContext& ctx)
             case LightType::DirectionalLightType:
             {
                 auto& directionalLight = clusterState.lightList.DirectionalLights[numDirectionalLights];
-                (genericLightAllocator.Get<Light_Color>(typeIds[i]) * genericLightAllocator.Get<Light_Intensity>(typeIds[i])).store(directionalLight.color);
+                (genericLightAllocator.Get<Light_Color>(i) * genericLightAllocator.Get<Light_Intensity>(i)).store(directionalLight.color);
                 directionalLightAllocator.Get<DirectionalLight_Direction>(typeIds[i]).store(directionalLight.direction);
                 const Util::FixedArray<float>& cascadeDistances = directionalLightAllocator.Get<DirectionalLight_CascadeDistances>(typeIds[i]);
                 const Util::FixedArray<Math::mat4> cascadeTransforms = directionalLightAllocator.Get<DirectionalLight_CascadeTransforms>(typeIds[i]);

@@ -2,7 +2,8 @@
     "Nebula": {
         "version": 3,
         "Dependencies": [
-            "Shadows"
+            "Shadows",
+            "Other Views"
         ],
         "ImportBuffers": [
             "ClusterBuffer",
@@ -236,9 +237,10 @@
                 "name": "Compute Prepass",
                 "queue": "Compute",
                 "wait_for_submissions": [
-                    "Scene"
+                    "Scene",
+                    "Other Views"
                 ],
-                "_comment": "Perform clustering AABB generation and run culling for clustering systems",
+                "_comment": "Perform clustering AABB generation and run culling for clustering systems. Other views, such as the editor's asset preview, read the cluster and light buffers written here, so this also waits for the last of them to finish",
                 "ops": [
                     {
                         "subgraph": {

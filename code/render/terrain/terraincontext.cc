@@ -847,8 +847,9 @@ TerrainContext::SetupTerrain(
     runtimeInfo.minHeight = createInfo.minHeight;
 
     // divide world dimensions into 
-    runtimeInfo.numTilesX = createInfo.width / createInfo.tileWidth;
-    runtimeInfo.numTilesY = createInfo.height / createInfo.tileHeight;
+    // round, because fast-math divides with an approximate reciprocal and truncating 1024 / 64 can result in 15
+    runtimeInfo.numTilesX = Math::round(createInfo.width / createInfo.tileWidth);
+    runtimeInfo.numTilesY = Math::round(createInfo.height / createInfo.tileHeight);
     runtimeInfo.tileWidth = createInfo.tileWidth;
     runtimeInfo.tileHeight = createInfo.tileHeight;
     SizeT height = createInfo.maxHeight - createInfo.minHeight;
@@ -856,8 +857,8 @@ TerrainContext::SetupTerrain(
     SizeT numQuadsY = createInfo.quadsPerTileY;
     SizeT numVertsX = numQuadsX + 1;
     SizeT numVertsY = numQuadsY + 1;
-    SizeT vertDistanceX = createInfo.tileWidth  / createInfo.quadsPerTileX;
-    SizeT vertDistanceY = createInfo.tileHeight / createInfo.quadsPerTileY;
+    float vertDistanceX = createInfo.tileWidth / createInfo.quadsPerTileX;
+    float vertDistanceY = createInfo.tileHeight / createInfo.quadsPerTileY;
 
     CoreGraphics::BufferCreateInfo sysBufInfo;
     sysBufInfo.name = "VirtualSystemBuffer"_atm;

@@ -5,6 +5,7 @@
 #include "foundation/stdneb.h"
 #include "scene.h"
 #include "model/meshutil/meshbuilder.h"
+#include "model/meshutil/meshbuilderoptimizer.h"
 #include "model/skeletonutil/skeletonbuilder.h"
 #include "model/modelutil/clip.h"
 #include "model/modelutil/clipevent.h"
@@ -35,7 +36,10 @@ Scene::Scene()
 */
 Scene::~Scene()
 {
-    // Do nothing
+    for (SceneNode* node : this->lodNodes)
+    {
+        delete node;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -100,11 +104,17 @@ Scene::OptimizeGraphics(
         builder->SetPrimitiveTopology(this->meshes[nodes[0]->mesh.meshIndex].GetPrimitiveTopology());
 
         // Sort nodes on material, this allows us to merge all meshes in sequence
+        // Levels of detail are kept apart, a level is drawn on its own
         std::sort(nodes.begin(), nodes.end(), [](SceneNode* lhs, SceneNode* rhs)
         {
+            if (lhs->mesh.lodIndex != rhs->mesh.lodIndex)
+            {
+                return lhs->mesh.lodIndex < rhs->mesh.lodIndex;
+            }
             return lhs->mesh.material < rhs->mesh.material;
         });
 
+        const IndexT firstNode = outMeshNodes.Size();
         IndexT triangleOffset = 0, numTriangles = 0;
         SceneNode* firstNodeInRange = nullptr;
         MeshBuilderGroup* group;
@@ -120,7 +130,8 @@ Scene::OptimizeGraphics(
 
             // Whenever we hit another material, we need a new primitive group
             if (firstNodeInRange == nullptr
-                || nodes[j]->mesh.material != firstNodeInRange->mesh.material)
+                || nodes[j]->mesh.material != firstNodeInRange->mesh.material
+                || nodes[j]->mesh.lodIndex != firstNodeInRange->mesh.lodIndex)
             {
                 // Repoint first node in range
                 firstNodeInRange = nodes[j];
@@ -152,7 +163,18 @@ Scene::OptimizeGraphics(
             builder->Merge(meshToMerge);
         }
         builder->SetPrimitiveGroups(groups);
+
+        // Reorder triangles per group and vertices per mesh for the GPU. Runs before the skin split below,
+        // which cuts fragments out of the reordered triangles. Line and point meshes are left as they are.
+        if (builder->GetPrimitiveTopology() == CoreGraphics::PrimitiveTopology::TriangleList)
+        {
+            MeshBuilderOptimizer::OptimizeForRendering(*builder);
+        }
         outMeshes.Append(builder);
+        if (!this->generatedLods.IsEmpty() && builder->GetPrimitiveTopology() == CoreGraphics::PrimitiveTopology::TriangleList)
+        {
+            this->GenerateLods(logger, firstNode, outMeshNodes, outMeshes);
+        }
     }
 
     // Split the primitive group of each skin into fragments of at most 256 joints, the joint indices are stored as ubyte4.
@@ -263,6 +285,100 @@ Scene::OptimizeGraphics(
                 vtx.attributes.skin.indices = vtx.attributes.skin.remapIndices;
             }
         }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Each level is simplified from LOD 0, the merged mesh of the nodes from firstNode on. A level gets a mesh of its own
+    and a copy of each of these nodes, drawing the same primitive group in it. Meshes that are skinned or have levels
+    of their own are left as they are.
+*/
+void
+Scene::GenerateLods(ToolkitUtil::Logger* logger, IndexT firstNode, Util::Array<SceneNode*>& outMeshNodes, Util::Array<MeshBuilder*>& outMeshes)
+{
+    const IndexT endNode = outMeshNodes.Size();
+    for (IndexT i = firstNode; i < endNode; i++)
+    {
+        if (outMeshNodes[i]->mesh.lodIndex != InvalidIndex || outMeshNodes[i]->base.isSkin)
+        {
+            return;
+        }
+    }
+
+    const MeshBuilder* source = outMeshes.Back();
+    // Unreal's reducer collapses across hard edges too, a faceted mesh couldn't be reduced otherwise
+    MeshBuilderOptimizer::LodSettings settings;
+    settings.permissive = true;
+    Util::Array<SceneNode*> previousLevel;
+    for (IndexT i = firstNode; i < endNode; i++)
+    {
+        previousLevel.Append(outMeshNodes[i]);
+    }
+    SizeT previousTriangles = source->GetNumTriangles();
+    float previousDistance = 0.0f;
+    IndexT level = 0;
+    for (const GeneratedLod& lod : this->generatedLods)
+    {
+        MeshBuilder* mesh = new MeshBuilder;
+        const MeshBuilderOptimizer::LodResult result = MeshBuilderOptimizer::GenerateLod(*source, lod.ratio, lod.error, *mesh, settings);
+
+        // a level that keeps most of the triangles of the one before costs memory and draws for little gain
+        if (result.numTriangles > previousTriangles * 0.8f)
+        {
+            delete mesh;
+            continue;
+        }
+
+        // a group without triangles would make its part vanish, the levels after this one would be smaller still
+        bool emptied = false;
+        const Util::Array<MeshBuilderGroup>& sourceGroups = source->GetPrimitiveGroups();
+        for (IndexT i = 0; i < result.groupTriangles.Size(); i++)
+        {
+            emptied |= result.groupTriangles[i] == 0 && sourceGroups[i].GetNumTriangles() > 0;
+        }
+        if (emptied)
+        {
+            delete mesh;
+            break;
+        }
+
+        // Unreal derives the distance from the error the same way: it's where the error covers the allowed pixels
+        float distance = lod.distance >= 0.0f ? lod.distance : result.absoluteError * 960.0f / lod.pixelError;
+        distance = Math::max(distance, previousDistance);
+
+        level++;
+        for (SceneNode* node : previousLevel)
+        {
+            if (level == 1)
+            {
+                node->mesh.lodIndex = 0;
+                node->mesh.minLodDistance = 0.0f;
+            }
+            node->mesh.maxLodDistance = distance;
+        }
+
+        const Util::Array<MeshBuilderGroup>& groups = mesh->GetPrimitiveGroups();
+        Util::Array<SceneNode*> nodes;
+        for (const SceneNode* original : previousLevel)
+        {
+            SceneNode* node = new SceneNode(*original);
+            node->base.name = Util::String::Sprintf("%s_lod%d", outMeshNodes[firstNode + nodes.Size()]->base.name.AsCharPtr(), level);
+            node->mesh.meshIndex = outMeshes.Size();
+            node->mesh.lodIndex = level;
+            node->mesh.minLodDistance = distance;
+            node->mesh.maxLodDistance = FLT_MAX;
+            node->base.boundingBox = mesh->ComputeGroupBoundingBox(groups[node->mesh.groupId]);
+            this->lodNodes.Append(node);
+            outMeshNodes.Append(node);
+            nodes.Append(node);
+        }
+        outMeshes.Append(mesh);
+        logger->Print("LOD %d: %d of %d triangles, error %.2f%%, from %.1f\n", level, result.numTriangles, result.sourceTriangles, result.relativeError * 100.0f, distance);
+
+        previousLevel = nodes;
+        previousTriangles = result.numTriangles;
+        previousDistance = distance;
     }
 }
 

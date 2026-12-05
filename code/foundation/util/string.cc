@@ -203,11 +203,22 @@ String::Tokenize(const String& whiteSpace, Array<String>& outTokens) const
     outTokens.Clear();
     String str(*this);
     char* ptr = const_cast<char*>(str.AsCharPtr());
-    const char* token;
-    while (0 != (token = strtok(ptr, whiteSpace.AsCharPtr())))
+    // strtok keeps its position in a global that all threads share, so the string is split here instead
+    const char* separators = whiteSpace.AsCharPtr();
+    ptr += strspn(ptr, separators);
+    while (*ptr != 0)
     {
-        outTokens.Append(token);
-        ptr = 0;
+        const size_t length = strcspn(ptr, separators);
+        char* next = ptr + length;
+        const bool last = *next == 0;
+        *next = 0;
+        outTokens.Append(ptr);
+        if (last)
+        {
+            break;
+        }
+        next++;
+        ptr = next + strspn(next, separators);
     }
     return outTokens.Size();
 }

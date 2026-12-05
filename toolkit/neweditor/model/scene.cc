@@ -1529,6 +1529,17 @@ Scene::MergeChainExtensions(const DocumentEntity& record, const Util::Array<Chai
     Util::Dictionary<Util::StringAtom, Util::String>& outTexts,
     Util::HashTable<Util::Guid, Game::Entity>& targetMap) const
 {
+    // Most records carry no extension, and the map below is as large as the scene
+    bool hasExtensions = !record.extensions.IsEmpty();
+    for (IndexT h = 0; h < hops.Size(); h++)
+    {
+        hasExtensions |= !hops[h].doc->entities[hops[h].docEntity].extensions.IsEmpty();
+    }
+    if (!hasExtensions)
+    {
+        return;
+    }
+
     // The texts are read through the map they came from and written against one map, so the way back from
     // an entity to a guid has to be built once for the whole merge. HashTable has no const iterator, which
     // is why the map is not const here

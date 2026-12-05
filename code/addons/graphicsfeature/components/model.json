@@ -29,6 +29,11 @@
         "type": "resource",
         "resourceType": "ske",
         "default": ""
+      },
+      "loop": {
+        "type": "bool",
+        "default": false,
+        "description": "Repeat the animation instead of playing it once"
       }
     }
   }

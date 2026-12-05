@@ -27,6 +27,7 @@
 #include "appgame/gameapplication.h"
 #include "game/component.h"
 #include "imgui.h"
+#include "io/fswrapper.h"
 #include "imgui_internal.h"
 #include "memdb/attributeregistry.h"
 
@@ -79,6 +80,7 @@ EditorCore::EditorCore() :
     clipboard(nullptr),
     cameraCapture(false),
     opened(false),
+    mappedFileFaults(0),
     layoutBuilt(false)
 {
     // The core a feature reaches is published here rather than at Setup, because a feature
@@ -230,6 +232,11 @@ EditorCore::Open()
 {
     // The parts that nothing injected read the shell through the registry
     EditorFeatureRegistry::SetShell(this);
+
+    // Resources stream from mapped files, and the batcher rewrites those files while the editor runs.
+    // A read of a file that shrank returns zeros instead of ending the editor with SIGBUS
+    IO::FSWrapper::CatchMappedFileFaults();
+    this->mappedFileFaults = IO::FSWrapper::GetMappedFileFaults();
 
     // The face the glyphs draw with. It needs an ImGui context, which a host has made before the
     // editor opens
@@ -1012,6 +1019,13 @@ EditorCore::Draw()
 {
     if (!this->opened)
         return;
+
+    const SizeT mappedFileFaults = IO::FSWrapper::GetMappedFileFaults();
+    if (mappedFileFaults != this->mappedFileFaults)
+    {
+        this->mappedFileFaults = mappedFileFaults;
+        this->Log(LogMessageType::N_WARNING, "A resource file shrank on disk while it was loaded, the missing part reads as zeros until it is reloaded");
+    }
 
     this->DrawShell();
 

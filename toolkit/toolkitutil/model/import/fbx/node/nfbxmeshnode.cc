@@ -270,6 +270,11 @@ NFbxMeshNode::ExtractMesh(
         ArrayFreeStack(requiredIndices, indices);
     }
 
+    // Every triangle corner was emitted as its own vertex, merge the identical ones. This has to happen before the
+    // tangents are calculated, those accumulate over the triangles sharing a vertex and would otherwise differ per corner.
+    mesh.SetComponents(componentMask);
+    mesh.Cleanup(nullptr);
+
     if (AllBits(node->mesh.meshFlags, HasNormals))
     {
         mesh.CalculateTangents();
@@ -285,9 +290,6 @@ NFbxMeshNode::ExtractMesh(
     // compute boundingbox
     node->base.boundingBox = mesh.ComputeBoundingBox();
     mesh.SetComponents(componentMask);
-
-    // remove redundant vertices
-    mesh.Cleanup(nullptr);
 
     // Calculate lods
     if (lodGroup != nullptr)

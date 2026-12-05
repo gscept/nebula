@@ -117,7 +117,7 @@
                                 "name": "ZBufferPreviewMS",
                                 "clear_depth": 1,
                                 "clear_stencil": 0,
-                                "flags": "Store|StoreStencil"
+                                "flags": "Store"
                             },
                             "ops": [
                                 {
@@ -138,7 +138,7 @@
                             "name": "Opaque Pass Preview",
                             "depth": {
                                 "name": "ZBufferPreviewMS",
-                                "flags": "Load|LoadStencil"
+                                "flags": "Load|Store"
                             },
                             "targets": [
                                 {
@@ -149,24 +149,13 @@
                                         0.5,
                                         0
                                     ],
-                                    "flags": "Store",
-                                    "resolve": "PreviewScene"
+                                    "flags": "Store"
                                 }
                             ],
                             "ops": [
                                 {
                                     "batch": {
                                         "name": "FlatGeometryLit"
-                                    }
-                                },
-                                {
-                                    "batch": {
-                                        "name": "FlatGeometryAlphaLit"
-                                    }
-                                },
-                                {
-                                    "batch": {
-                                        "name": "Background"
                                     }
                                 }
                             ]
@@ -178,8 +167,7 @@
                             "targets": [
                                 {
                                     "name": "PreviewSceneMS",
-                                    "flags": "Load|Store",
-                                    "resolve": "PreviewScene"
+                                    "flags": "Load|Store"
                                 }
                             ],
                             "depth": {

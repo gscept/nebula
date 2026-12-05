@@ -115,6 +115,10 @@ private:
     /// the view. -1 when no drag holds the cursor, and the cursor is hidden and locked for as long
     /// as one does
     int cameraButton;
+    /// the camera drag was started with alt held, which makes it a Maya style gesture: the left
+    /// button tumbles around the pivot, the middle button tracks and the right button dollies. It is
+    /// decided on the press, so letting go of alt does not change the gesture
+    bool cameraAlt;
     /// the point the cursor is re-centered at while a camera drag holds it, which is the center of
     /// the canvas
     Math::vec2 dragAnchor;

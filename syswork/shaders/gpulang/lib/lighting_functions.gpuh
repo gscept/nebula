@@ -619,6 +619,38 @@ LocalLights(
     return light;
 }
 
+sampler_state SkyLightSampler
+{
+    Filter = FilterMode.MinMagMipLinear;
+};
+
+//------------------------------------------------------------------------------
+/**
+    Diffuse light from the sky, where no GI volume knows better
+*/
+SkyLightDiffuse(viewVec : f32x3, normal : f32x3, albedo : f32x3, material : f32x4, F0 : f32x3) f32x3
+{
+    // meshes may have normals without a length, those are not a number here
+    if all(PerTickParams.SkyLight == f32x3(0)) || !(dot(normal, normal) > 0.0f) { return f32x3(0); }
+    const F = FresnelSchlickGloss(F0, saturate(dot(normal, viewVec)), material[MAT_ROUGHNESS]);
+    const kD = (f32x3(1.0f) - F) * (1.0f - material[MAT_METALLIC]);
+    const irradiance = sampleCubeLod(PerTickParams.IrradianceMap, SkyLightSampler, normal, 0).rgb * PerTickParams.SkyLight;
+    return irradiance * kD * albedo * material[MAT_CAVITY];
+}
+
+//------------------------------------------------------------------------------
+/**
+    Reflection of the sky
+*/
+SkyLightSpecular(viewVec : f32x3, normal : f32x3, material : f32x4, F0 : f32x3) f32x3
+{
+    // meshes may have normals without a length, those are not a number here
+    if all(PerTickParams.SkyLight == f32x3(0)) || !(dot(normal, normal) > 0.0f) { return f32x3(0); }
+    const F = FresnelSchlickGloss(F0, saturate(dot(normal, viewVec)), material[MAT_ROUGHNESS]);
+    const reflection = sampleCubeLod(PerTickParams.EnvironmentMap, SkyLightSampler, reflect(-viewVec, normal), material[MAT_ROUGHNESS] * PerTickParams.NumEnvMips).rgb;
+    return reflection * PerTickParams.SkyLight * F * material[MAT_CAVITY];
+}
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -628,9 +660,10 @@ GI(
     , pos : f32x3
     , normal : f32x3
     , albedo : f32x3
+    , ambient : f32x3
 ) f32x3
 {
-    var accumulatedGi = f32x3(0, 0, 0);
+    var accumulatedGi = ambient;
     const aabb = bufferLoad(ClusterAABBs, clusterIndex);
     const flag = aabb.featureFlags;
     if (CheckFlags(flag, CLUSTER_GI_VOLUME_BIT))
@@ -744,7 +777,8 @@ CalculateLight(
 //    }
 //#else
     light += LocalLights(idx, viewVec, albedo, material, F0, worldSpacePos, normal, clipXYZ.z);
-    light += GI(idx, viewVec, worldSpacePos, normal, albedo);
+    light += GI(idx, viewVec, worldSpacePos, normal, albedo, SkyLightDiffuse(viewVec, normal, albedo, material, F0));
+    light += SkyLightSpecular(viewVec, normal, material, F0);
 //#endif
 
     //light += IBL(albedo, F0, normal, viewVec, material);
@@ -830,7 +864,7 @@ CalculateLightTranslucent(
 //    }
 //#else
     light += LocalLights(idx, viewVec, albedo, material, F0, worldSpacePos, -normal, clipXYZ.z);
-    light += GI(idx, viewVec, worldSpacePos, -normal, albedo);
+    light += GI(idx, viewVec, worldSpacePos, -normal, albedo, SkyLightDiffuse(viewVec, -normal, albedo, material, F0));
 //#endif
 
     //light += IBL(albedo, F0, normal, viewVec, material);

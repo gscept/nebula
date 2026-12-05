@@ -40,6 +40,10 @@ public:
     static void SetBloomIntensity(const float intensity);
     /// current bloom intensity
     static float GetBloomIntensity();
+    /// set the scale of the ambient light and reflections from the sky, there are none by default
+    static void SetSkyLight(const Math::vec3& scale);
+    /// current scale of the ambient light
+    static Math::vec3 GetSkyLight();
     /// set the maximum allowed luminance by the eye adaptation
     static void SetMaxLuminance(const float maxLuminance);
     /// set the number of global environment mips

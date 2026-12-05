@@ -28,7 +28,7 @@ VkDescriptorSetLayout EmptySetLayout;
 const VkDescriptorSet&
 ResourceTableGetVkDescriptorSet(CoreGraphics::ResourceTableId id)
 {
-    return resourceTableAllocator.ConstGet<ResourceTable_DescriptorSet>(id.id);
+    return resourceTableAllocator.GetImmutable<ResourceTable_DescriptorSet>(id.id);
 }
 
 //------------------------------------------------------------------------------
@@ -37,7 +37,7 @@ ResourceTableGetVkDescriptorSet(CoreGraphics::ResourceTableId id)
 const IndexT
 ResourceTableGetVkPoolIndex(CoreGraphics::ResourceTableId id)
 {
-    return resourceTableAllocator.ConstGet<ResourceTable_DescriptorPoolIndex>(id.id);
+    return resourceTableAllocator.GetImmutable<ResourceTable_DescriptorPoolIndex>(id.id);
 }
 
 //------------------------------------------------------------------------------
@@ -46,7 +46,7 @@ ResourceTableGetVkPoolIndex(CoreGraphics::ResourceTableId id)
 const VkDevice&
 ResourceTableGetVkDevice(CoreGraphics::ResourceTableId id)
 {
-    return resourceTableAllocator.ConstGet<ResourceTable_Device>(id.id);
+    return resourceTableAllocator.GetImmutable<ResourceTable_Device>(id.id);
 }
 
 //------------------------------------------------------------------------------
@@ -250,7 +250,7 @@ DestroyResourceTable(const ResourceTableId id)
 const ResourceTableLayoutId&
 ResourceTableGetLayout(ResourceTableId id)
 {
-    return resourceTableAllocator.ConstGet<ResourceTable_Layout>(id.id);
+    return resourceTableAllocator.GetImmutable<ResourceTable_Layout>(id.id);
 }
 
 //------------------------------------------------------------------------------

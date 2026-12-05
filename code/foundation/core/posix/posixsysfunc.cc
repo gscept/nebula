@@ -17,6 +17,7 @@
 #include "system/systeminfo.h"
 #include "debug/stacktrace.h"
 #include <errno.h>
+#include <sys/resource.h>
 #include <mutex>
 
 namespace Posix
@@ -45,6 +46,15 @@ SysFunc::Setup()
     if (!SetupCalled)
     {
          SetupCalled = true;
+
+        // resource streams stay open while they load, a scene can have more of them than the
+        // usual soft limit of 1024 open files, so the soft limit is raised to the hard limit
+        struct rlimit fileLimit;
+        if (getrlimit(RLIMIT_NOFILE, &fileLimit) == 0 && fileLimit.rlim_cur < fileLimit.rlim_max)
+        {
+            fileLimit.rlim_cur = fileLimit.rlim_max;
+            setrlimit(RLIMIT_NOFILE, &fileLimit);
+        }
         #if !__MAYA__
         //Threading::Thread::SetMyThreadName("MainThread");
         #endif

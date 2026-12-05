@@ -32,10 +32,14 @@ public:
     static void Write(Handle h, const void* buf, IO::Stream::Size numBytes);
     /// read from a file
     static IO::Stream::Size Read(Handle h, void* buf, IO::Stream::Size numBytes);
-    /// map file to virtual memory
-    static char* Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedHandle);
+    /// map file to virtual memory, the mapping stays valid when the file is closed
+    static char* Map(Handle h, IO::Stream::AccessMode accessMode, IO::Stream::Size& mappedSize);
     /// unmap file
-    static void Unmap(Handle mapHandle, char* buf);
+    static void Unmap(char* buf, IO::Stream::Size mappedSize);
+    /// Windows refuses to shrink a mapped file, so there is nothing to catch
+    static void CatchMappedFileFaults() {}
+    /// Windows refuses to shrink a mapped file, so there are no faults
+    static SizeT GetMappedFileFaults() { return 0; }
     /// seek in a file
     static void Seek(Handle h, IO::Stream::Offset offset, IO::Stream::SeekOrigin orig);
     /// get position in file

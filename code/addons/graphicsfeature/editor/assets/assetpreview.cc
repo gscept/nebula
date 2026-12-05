@@ -11,6 +11,7 @@
 // the generated script header needs the material types declared first
 #include "materials/material.h"
 #include "frame/preview.h"
+#include "frame/default.h"
 #include "graphics/cameracontext.h"
 #include "graphics/graphicsserver.h"
 #include "lighting/lightcontext.h"
@@ -119,6 +120,12 @@ AssetPreview::Setup()
         [targetTexture](IndexT frameIndex, IndexT bufferIndex)
         {
             FrameScript_preview::Bind_Target(Frame::TextureImport(targetTexture));
+        },
+        [](IndexT frameIndex, IndexT bufferIndex)
+        {
+            // the preview reads the light and cluster buffers the game's script fills on the compute
+            // queue. The game's next frame rewrites them, so it waits until the preview is done with them
+            FrameScript_default::Bind_OtherViews(FrameScript_preview::Submission_ScenePreview);
         });
     if (this->view == Graphics::InvalidViewId)
         return false;
@@ -148,6 +155,8 @@ AssetPreview::Setup()
 
     Dynui::ImguiTextureId data;
     data.nebulaHandle = this->target;
+    // the preview is opaque, ImGui would otherwise blend it with what is behind by its alpha
+    data.useAlpha = 0;
     this->textureId = Dynui::AllocateImguiTextureId(data);
     this->hasTextureId = true;
 

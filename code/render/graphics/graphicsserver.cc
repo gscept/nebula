@@ -84,8 +84,8 @@ GraphicsServer::Open()
 
     CoreGraphics::GraphicsDeviceCreateInfo gfxInfo {
         .globalConstantBufferMemorySize = 16_MB,
-        .globalVertexBufferMemorySize = 64_MB,
-        .globalIndexBufferMemorySize = 64_MB,
+        .globalVertexBufferMemorySize = 1024_MB,
+        .globalIndexBufferMemorySize = 512_MB,
         .globalUploadMemorySize = 100_MB,
         .memoryHeaps = {
             64_MB,                  // Device local memory block size

@@ -12,6 +12,7 @@
 #include <array>
 #include <functional>
 #include "math/scalar.h"
+#include "pjson/pjson.h"
 
 using namespace Util;
 using namespace ToolkitUtil;
@@ -76,6 +77,58 @@ ReadCurveValue(byte const* const data, Gltf::Accessor::ComponentType componentTy
 }
 
 //------------------------------------------------------------------------------
+/**
+    Levels of detail to generate, from the extras of a mesh node: {"n_lods": [{"ratio": 0.5, "error": 0.1, "distance": 20,
+    "pixelError": 12}, ...]}, see Scene::GeneratedLod. Values left out keep their defaults.
+*/
+static void
+ReadGeneratedLods(const Util::String& extras, Util::Array<Scene::GeneratedLod>& lods)
+{
+    if (extras.IsEmpty())
+    {
+        return;
+    }
+    // the document is parsed in place, so it gets a copy
+    std::vector<char> text(extras.AsCharPtr(), extras.AsCharPtr() + extras.Length() + 1);
+    pjson::document json;
+    if (!json.deserialize_in_place(text.data()) || !json.is_object())
+    {
+        return;
+    }
+    const pjson::value_variant* levels = json.find_value_variant("n_lods");
+    if (levels == nullptr || !levels->is_array())
+    {
+        return;
+    }
+    for (uint i = 0; i < levels->size(); i++)
+    {
+        const pjson::value_variant& level = levels->get_array()[i];
+        if (!level.is_object())
+        {
+            continue;
+        }
+        Scene::GeneratedLod lod;
+        const pjson::value_variant* value;
+        if ((value = level.find_value_variant("ratio")) != nullptr)
+        {
+            lod.ratio = value->as_float(lod.ratio);
+        }
+        if ((value = level.find_value_variant("error")) != nullptr)
+        {
+            lod.error = value->as_float(lod.error);
+        }
+        if ((value = level.find_value_variant("distance")) != nullptr)
+        {
+            lod.distance = value->as_float(lod.distance);
+        }
+        if ((value = level.find_value_variant("pixelError")) != nullptr)
+        {
+            lod.pixelError = value->as_float(lod.pixelError);
+        }
+        lods.Append(lod);
+    }
+}
+
 /**
 */
 NglTFScene::NglTFScene()
@@ -239,6 +292,7 @@ NglTFScene::Setup(Gltf::Document* scene
             {
                 Util::Array<SceneNode*> primitiveNodes;
                 const Gltf::Mesh& mesh = scene->meshes[gltfNode->mesh];
+                ReadGeneratedLods(gltfNode->extras, this->generatedLods);
                 primitiveNodes.Reserve(mesh.primitives.Size());
 
                 // Create one mesh node per primitive node, and parent them to the transform node above

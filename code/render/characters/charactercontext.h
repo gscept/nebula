@@ -90,7 +90,7 @@ public:
     /// if the entity's model is skinned, register and setup the entity as a character using the skeleton and animation packaged
     /// with the model (folder:file:ske and folder:file:ani), and play its first clip. Call when the model is loaded and the entity
     /// is observable. Returns false if the model isn't skinned or doesn't have both
-    static bool SetupFromModel(const Graphics::GraphicsEntityId id, const IO::Path& model, const Util::StringAtom& tag);
+    static bool SetupFromModel(const Graphics::GraphicsEntityId id, const IO::Path& model, const Util::StringAtom& tag, const bool loop = false);
 
     /// perform a clip name lookup
     static IndexT GetClipIndex(const Graphics::GraphicsEntityId id, const Util::StringAtom& name);

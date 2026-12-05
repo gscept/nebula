@@ -71,15 +71,15 @@ ModelContext::Create()
 {
     __CreateContext();
 
-    setupCompleteQueue.Resize(65535);
+    setupCompleteQueue.Resize(MaxNodeRanges);
 
 #ifndef PUBLIC_BUILD
     __bundle.OnRenderDebug = ModelContext::OnRenderDebug;
 #endif
     Graphics::GraphicsServer::Instance()->RegisterGraphicsContext(&__bundle, &__state);
 
-    TransformInstanceAllocator = Memory::RangeAllocator(0x7FFF, 0x7FFF);
-    RenderInstanceAllocator = Memory::RangeAllocator(0x7FFF, 0x7FFF);
+    TransformInstanceAllocator = Memory::RangeAllocator(MaxNodeInstances, MaxNodeRanges);
+    RenderInstanceAllocator = Memory::RangeAllocator(MaxNodeInstances, MaxNodeRanges);
 
     // A reloaded material can have another template. Nodes are batched by the template cached for them and sorted by
     // its sort code, so the nodes drawing the material have to be moved to the batches of the new one
@@ -205,6 +205,7 @@ ModelContext::SetupModel(
 
     // Setup transforms
     transformRange.allocation = TransformInstanceAllocator.Alloc(transformNodes.Size());
+    n_assert2(transformNodes.IsEmpty() || transformRange.allocation.offset != Memory::RangeAllocation::OOM, "Too many model node instances, see MaxNodeInstances\n");
     transformRange.begin = (SizeT)transformRange.allocation.offset;
     transformRange.end = (SizeT)transformRange.allocation.offset + transformNodes.Size();
     if (NodeInstances.transformable.nodeParents.Size() < transformRange.end)
@@ -237,6 +238,7 @@ ModelContext::SetupModel(
 
     // Setup node states
     stateRange.allocation = RenderInstanceAllocator.Alloc(renderNodes.Size());
+    n_assert2(renderNodes.IsEmpty() || stateRange.allocation.offset != Memory::RangeAllocation::OOM, "Too many model node instances, see MaxNodeInstances\n");
     stateRange.begin = (uint)stateRange.allocation.offset;
     stateRange.end = (uint)stateRange.allocation.offset + renderNodes.Size();
 
@@ -293,7 +295,7 @@ ModelContext::SetupModel(
             sNode->useLodDistances ? Util::MakeTuple(sNode->minDistance, sNode->maxDistance) : Util::MakeTuple(FLT_MAX, FLT_MAX);
         NodeInstances.renderable.nodeLods[index] = 0.0f;
         NodeInstances.renderable.textureLods[index] = FLT_MAX;
-        NodeInstances.renderable.nodeFlags[index] = Models::NodeInstanceFlags::NodeInstance_Active;
+        NodeInstances.renderable.nodeFlags[index] = Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive;
         NodeInstances.renderable.nodeMaterials[index] = sNode->material;
         NodeInstances.renderable.nodeMaterialTemplates[index] = MaterialGetTemplate(sNode->material);
         NodeInstances.renderable.nodeTypes[index] = sNode->GetType();
@@ -389,6 +391,7 @@ ModelContext::Setup(
 
     // Setup transforms
     transformRange.allocation = TransformInstanceAllocator.Alloc(groups.Size());
+    n_assert2(groups.IsEmpty() || transformRange.allocation.offset != Memory::RangeAllocation::OOM, "Too many model node instances, see MaxNodeInstances\n");
     transformRange.begin = (uint)transformRange.allocation.offset;
     transformRange.end = (uint)transformRange.allocation.offset + groups.Size();
 
@@ -411,6 +414,7 @@ ModelContext::Setup(
 
     // Setup node states
     stateRange.allocation = RenderInstanceAllocator.Alloc(groups.Size());
+    n_assert2(groups.IsEmpty() || stateRange.allocation.offset != Memory::RangeAllocation::OOM, "Too many model node instances, see MaxNodeInstances\n");
     stateRange.begin = (uint)stateRange.allocation.offset;
     stateRange.end = (uint)stateRange.allocation.offset + groups.Size();
 
@@ -461,7 +465,7 @@ ModelContext::Setup(
         NodeInstances.renderable.nodeLodDistances[index] = Util::MakeTuple(FLT_MAX, FLT_MAX);
         NodeInstances.renderable.nodeLods[index] = 0.0f;
         NodeInstances.renderable.textureLods[index] = 1.0f;
-        NodeInstances.renderable.nodeFlags[index] = Models::NodeInstanceFlags::NodeInstance_Active;
+        NodeInstances.renderable.nodeFlags[index] = Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive;
         NodeInstances.renderable.nodeMaterials[index] = material;
         NodeInstances.renderable.nodeMaterialTemplates[index] = MaterialGetTemplate(material);
         NodeInstances.renderable.nodeTypes[index] = Models::PrimitiveNodeType;
@@ -507,6 +511,7 @@ ModelContext::Setup(
 
      // Setup transforms
     transformRange.allocation = TransformInstanceAllocator.Alloc(transforms.Size());
+    n_assert2(transforms.IsEmpty() || transformRange.allocation.offset != Memory::RangeAllocation::OOM, "Too many model node instances, see MaxNodeInstances\n");
     transformRange.begin = (uint)transformRange.allocation.offset;
     transformRange.end = (uint)transformRange.allocation.offset + transforms.Size();
 
@@ -529,6 +534,7 @@ ModelContext::Setup(
 
     // Setup node states
     stateRange.allocation = RenderInstanceAllocator.Alloc(materials.Size());
+    n_assert2(materials.IsEmpty() || stateRange.allocation.offset != Memory::RangeAllocation::OOM, "Too many model node instances, see MaxNodeInstances\n");
     stateRange.begin = (uint)stateRange.allocation.offset;
     stateRange.end = (uint)stateRange.allocation.offset + materials.Size();
 
@@ -581,7 +587,7 @@ ModelContext::Setup(
             NodeInstances.renderable.nodeLodDistances[index] = Util::MakeTuple(FLT_MAX, FLT_MAX);
             NodeInstances.renderable.nodeLods[index] = 0.0f;
             NodeInstances.renderable.textureLods[index] = 1.0f;
-            NodeInstances.renderable.nodeFlags[index] = Models::NodeInstanceFlags::NodeInstance_Active;
+            NodeInstances.renderable.nodeFlags[index] = Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive;
             NodeInstances.renderable.nodeMaterials[index] = materials[i];
             NodeInstances.renderable.nodeMaterialTemplates[index] = MaterialGetTemplate(materials[i]);
             NodeInstances.renderable.nodeTypes[index] = Models::PrimitiveNodeType;
@@ -1138,10 +1144,11 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
 
                 // Calculate if object should be culled due to LOD
                 const auto& [min, max] = NodeInstances.renderable.nodeLodDistances[j];
+                // The levels switch without fading, the factor dithers the node out, and over the whole range of a
+                // level that would leave holes in it
                 float lodFactor = 0.0f;
                 if (min < FLT_MAX || max < FLT_MAX)
                 {
-                    lodFactor = (viewDistance - (min + 1.5f)) / (max - (min + 1.5f));
                     if (viewDistance >= min && viewDistance < max)
                         nodeFlag = SetBits(nodeFlag, Models::NodeInstanceFlags::NodeInstance_LodActive);
                     else
@@ -1190,6 +1197,13 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
             SizeT j;
             for (j = stateRange.begin; j < stateRange.end; j++)
             {
+                // A level of detail that isn't shown this frame isn't drawn, visibility waits for this job and drops it.
+                // Its constants would only fill the frame's constant memory
+                if (!AllBits(NodeInstances.renderable.nodeFlags[j], Models::NodeInstanceFlags::NodeInstance_LodActive))
+                {
+                    continue;
+                }
+
                 Math::mat4 transform = NodeInstances.transformable
                                            .nodeTransforms[transformRange.begin + NodeInstances.renderable.nodeTransformIndex[j]];
 

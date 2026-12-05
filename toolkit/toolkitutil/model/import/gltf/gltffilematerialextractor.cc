@@ -118,6 +118,22 @@ GltfFileMaterialExtractor::ExtractAll()
             if (material.alphaMode == Gltf::Material::AlphaMode::Opaque)
             {
                 materialResource.template_name = names->standardOpaque;
+
+                // extras are serialized json, so strings are quoted. The second set of textures is named after the material
+                if (material.extras == "\"n_vertexblend\"")
+                {
+                    materialResource.template_name = material.doubleSided ? "GLTFVertexBlendDoubleSided" : "GLTFVertexBlend";
+                    const std::pair<const char*, const char*> painted[] = {
+                        { "paintedColorTexture", "_BaseColor" },
+                        { "paintedNormalTexture", "_Normal" },
+                        { "paintedMetallicRoughnessTexture", "_ORM" }
+                    };
+                    for (auto const& texture : painted)
+                    {
+                        materialResource.value_names.push_back(texture.first);
+                        materialResource.values.push_back(IO::Path::File(this->textureDir, material.name + texture.second, "tex").AsString());
+                    }
+                }
             }
             else if (material.alphaMode == Gltf::Material::AlphaMode::Blend)
             {
@@ -125,6 +141,7 @@ GltfFileMaterialExtractor::ExtractAll()
             }
             else
             {
+                materialResource.template_name = names->alphaMask;
                 materialResource.value_names.push_back("alphaCutoff");
                 materialResource.values.push_back(Util::String::FromFloat(material.alphaCutoff));
             }

@@ -62,16 +62,19 @@ psMain(in UV : f32x2) void
     const depth = sample2DLod(FinalizeUniforms.DepthTexture, DefaultSampler, UV * PassUniforms.RenderTargets[0].Scale, 0).r;
     var c = f32x4(sample2DLod(FinalizeUniforms.ColorTexture, DefaultSampler, UV * PassUniforms.RenderTargets[0].Scale, 0).rgb, 1.0f);
 
-	// Convert color to luminance
-	const lumAvg = ViewConstants.Time_Random_Luminance_X.z;
+	// The preview has no histogram of its own, the luminance in the view constants is the game view's,
+	// which would expose the preview for the level. The preview is lit by its own light of intensity 50,
+	// a gray surface facing it is about 8, which this exposure puts at about 0.7
+	const PreviewExposureKey = 4.0f;
 	var xyY = RGBToXYY(c.rgb);
-	const lp = (xyY.z / (9.6 * lumAvg + 0.0001f)) / max(0.01f, PerTickParams.MaxLuminance);
+	const lp = xyY.z / PreviewExposureKey;
 
 	// Tonemap in luma space
-	xyY = ToneMap(xyY, lp, PerTickParams.MaxLuminance);
+	xyY = ToneMap(xyY, lp, 1.0f);
 
 	// Convert back to RGB
-	pixelExportColor(XYYToRGB(xyY), 0);
+	// the target is shown by ImGui, which blends with the alpha, so the preview is written opaque
+	pixelExportColor(f32x4(XYYToRGB(xyY), 1.0f), 0);
 }
 
 //------------------------------------------------------------------------------

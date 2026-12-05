@@ -36,6 +36,7 @@ struct
     float fadeValue;
 
     float skyTurbidity;
+    Math::vec3 skyLight;
 
     CoreGraphics::TextureId defaultEnvironmentMap;
     CoreGraphics::TextureId defaultIrradianceMap;
@@ -76,6 +77,7 @@ EnvironmentContext::Create(const Graphics::GraphicsEntityId sun)
     envState.saturation = 1.0f;
     envState.fadeValue = 1.0f;
     envState.skyTurbidity = 2.0f;
+    envState.skyLight = Math::vec3(0.0f);
 
     // Get rid of these, we have a procedural sky so irradiance can be precomputed as a SH, and the reflection can be reduced each frame
     envState.defaultEnvironmentMap = Resources::CreateResource("systex:sky_refl.dds"_atm, "system"_atm,
@@ -164,6 +166,7 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
     tickParams.SunDiscSize = 0.00758f;
     tickParams.TonemapWeight = 9.0f;
     tickParams.Lum = 1.0f;
+    envState.skyLight.store(tickParams.SkyLight);
 
     Math::mat4 cameraTransform = Graphics::CameraContext::GetView(Graphics::CameraContext::GetLODCameras()[0]);
     Math::mat4 temp;
@@ -304,6 +307,24 @@ float
 EnvironmentContext::GetBloomIntensity()
 {
     return envState.bloomIntensity;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetSkyLight(const Math::vec3& scale)
+{
+    envState.skyLight = scale;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+Math::vec3
+EnvironmentContext::GetSkyLight()
+{
+    return envState.skyLight;
 }
 
 //------------------------------------------------------------------------------

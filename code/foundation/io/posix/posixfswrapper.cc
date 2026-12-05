@@ -16,6 +16,9 @@
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <signal.h>
+#include <atomic>
+#include <mutex>
 
 #ifdef __APPLE__
 namespace CoreFoundation {
@@ -116,8 +119,135 @@ PosixFSWrapper::Read(Handle handle, void* buf, Stream::Size numBytes)
 //------------------------------------------------------------------------------
 /**
 */
+namespace
+{
+
+/// a mapped file the fault handler knows about, a size of 0 marks a free slot
+struct MappedRange
+{
+    std::atomic<uintptr_t> start;
+    std::atomic<size_t> size;
+};
+
+const int MaxMappedRanges = 65536;
+MappedRange mappedRanges[MaxMappedRanges];
+// one past the last slot that was ever used, the handler searches up to here
+std::atomic<int> mappedRangesEnd{ 0 };
+int freeMappedRanges[MaxMappedRanges];
+int numFreeMappedRanges = 0;
+std::mutex mappedRangesLock;
+
+std::atomic<bool> mappedFileFaultsCaught{ false };
+std::atomic<SizeT> mappedFileFaults{ 0 };
+struct sigaction previousBusAction;
+uintptr_t pageSize = 4096;
+
+//------------------------------------------------------------------------------
+/**
+    Remembers a mapping, so the fault handler can tell its faults from other ones.
+    A mapping that doesn't fit into the table is left out, its faults raise SIGBUS as before.
+*/
+void
+AddMappedRange(char* buf, size_t size)
+{
+    std::lock_guard<std::mutex> lock(mappedRangesLock);
+    int slot;
+    if (numFreeMappedRanges > 0)
+    {
+        slot = freeMappedRanges[--numFreeMappedRanges];
+    }
+    else if (mappedRangesEnd.load(std::memory_order_relaxed) < MaxMappedRanges)
+    {
+        slot = mappedRangesEnd.load(std::memory_order_relaxed);
+    }
+    else
+    {
+        return;
+    }
+    mappedRanges[slot].start.store((uintptr_t)buf, std::memory_order_relaxed);
+    mappedRanges[slot].size.store(size, std::memory_order_release);
+    if (slot == mappedRangesEnd.load(std::memory_order_relaxed))
+    {
+        mappedRangesEnd.store(slot + 1, std::memory_order_release);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+RemoveMappedRange(char* buf)
+{
+    std::lock_guard<std::mutex> lock(mappedRangesLock);
+    int end = mappedRangesEnd.load(std::memory_order_relaxed);
+    for (int i = 0; i < end; i++)
+    {
+        if (mappedRanges[i].size.load(std::memory_order_relaxed) != 0 && mappedRanges[i].start.load(std::memory_order_relaxed) == (uintptr_t)buf)
+        {
+            mappedRanges[i].size.store(0, std::memory_order_release);
+            freeMappedRanges[numFreeMappedRanges++] = i;
+            return;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    A read past the end of a mapped file that was shrunk on disk raises SIGBUS. The pages from the
+    fault to the end of the mapping are replaced with zeroed ones and the read is repeated.
+    Any other SIGBUS goes to the handler that was installed before.
+*/
+void
+MappedFileFault(int signal, siginfo_t* info, void* context)
+{
+    uintptr_t address = (uintptr_t)info->si_addr;
+    int end = mappedRangesEnd.load(std::memory_order_acquire);
+    for (int i = 0; i < end; i++)
+    {
+        size_t size = mappedRanges[i].size.load(std::memory_order_acquire);
+        uintptr_t start = mappedRanges[i].start.load(std::memory_order_relaxed);
+        if (size != 0 && address >= start && address < start + size)
+        {
+            uintptr_t from = address & ~(pageSize - 1);
+            uintptr_t to = (start + size + pageSize - 1) & ~(pageSize - 1);
+            void* zeros = mmap((void*)from, to - from, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+            if (zeros != MAP_FAILED)
+            {
+                mappedFileFaults.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            break;
+        }
+    }
+
+    if ((previousBusAction.sa_flags & SA_SIGINFO) != 0)
+    {
+        previousBusAction.sa_sigaction(signal, info, context);
+    }
+    else if (previousBusAction.sa_handler != SIG_DFL && previousBusAction.sa_handler != SIG_IGN)
+    {
+        previousBusAction.sa_handler(signal);
+    }
+    else
+    {
+        sigaction(SIGBUS, &previousBusAction, nullptr);
+        if (info->si_code <= 0)
+        {
+            // sent by a process, it doesn't repeat by itself
+            raise(signal);
+        }
+        // a fault repeats when the handler returns, and then gets the previous treatment
+    }
+}
+
+} // namespace
+
+//------------------------------------------------------------------------------
+/**
+    The file can be closed after this, the mapping keeps its own reference to it.
+*/
 char*
-PosixFSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedHandle)
+PosixFSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, IO::Stream::Size& mappedSize)
 {
     int fd = fileno(h);
     n_assert(fd >= 0);
@@ -126,9 +256,10 @@ PosixFSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedH
     n_assert(fileSize > 0);
 
     void* buffer = mmap(0, fileSize, PROT_READ, MAP_PRIVATE, fd, 0);
-    
-    // FIXME 
-    mappedHandle = (Handle)fileSize;
+    n_assert(buffer != MAP_FAILED);
+    AddMappedRange((char*)buffer, fileSize);
+
+    mappedSize = fileSize;
     return (char*)buffer;
 }
 
@@ -136,11 +267,42 @@ PosixFSWrapper::Map(Handle h, IO::Stream::AccessMode accessMode, Handle& mappedH
 /**
 */
 void 
-PosixFSWrapper::Unmap(Handle mapHandle, char* buf)
+PosixFSWrapper::Unmap(char* buf, IO::Stream::Size mappedSize)
 {
-    IO::Stream::Size mapSize = (int64_t)mapHandle;
-    int ret = munmap(buf, mapSize);
+    RemoveMappedRange(buf);
+    int ret = munmap(buf, mappedSize);
     n_assert(ret==0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Meant for tools that keep files mapped while other programs rewrite them, like the editor while
+    assets are batched. A read of a shrunk file returns zeros, the resource has to be reloaded anyway.
+*/
+void
+PosixFSWrapper::CatchMappedFileFaults()
+{
+    if (mappedFileFaultsCaught.exchange(true))
+    {
+        return;
+    }
+    pageSize = (uintptr_t)sysconf(_SC_PAGESIZE);
+
+    struct sigaction action = {};
+    action.sa_sigaction = MappedFileFault;
+    action.sa_flags = SA_SIGINFO | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    int ret = sigaction(SIGBUS, &action, &previousBusAction);
+    n_assert(ret == 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+SizeT
+PosixFSWrapper::GetMappedFileFaults()
+{
+    return mappedFileFaults.load(std::memory_order_relaxed);
 }
 //------------------------------------------------------------------------------
 /**

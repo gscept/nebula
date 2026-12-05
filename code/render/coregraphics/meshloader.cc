@@ -450,18 +450,24 @@ MeshLoader::StreamResource(const ResourceLoadJob& job)
             {
                 CoreGraphics::FlushUploads(rangesToFlush);
                 CoreGraphics::SubmissionWaitEvent waitEvent = CoreGraphics::SubmitCommandBuffers({ transferCommands }, CoreGraphics::GraphicsQueueType, nullptr, "Upload meshes");
-                CoreGraphics::DeferredDestroyCmdBuffer(transferCommands);
-
+                // the command buffer is destroyed when the upload has finished
+                this->meshLock.Enter();
                 IndexT index = this->meshesToFinish.FindIndex(job.id);
                 if (index == InvalidIndex)
                     this->meshesToFinish.Add(job.id, { FinishedMesh{ .submissionId = waitEvent.timelineIndex, .bits = pendingBits, .rangesToFree = rangesToFlush, .cmdBuf = transferCommands } });
                 else
-                    this->meshesToFinish.ValueAtIndex(job.id, index).Append(FinishedMesh{ .submissionId = waitEvent.timelineIndex, .bits = ret.pendingBits, .rangesToFree = rangesToFlush, .cmdBuf = transferCommands });
+                    this->meshesToFinish.ValueAtIndex(job.id, index).Append(FinishedMesh{ .submissionId = waitEvent.timelineIndex, .bits = pendingBits, .rangesToFree = rangesToFlush, .cmdBuf = transferCommands });
+                this->meshLock.Leave();
             }
             else
             {
                 this->meshesToSubmit.Enqueue(MeshesToSubmit{ .id = job.id, .bits = pendingBits, .rangesToFlush = rangesToFlush, .cmdBuf = transferCommands });
             }
+        }
+        else
+        {
+            // there was no upload memory left, the bits are tried again later
+            CoreGraphics::DestroyCmdBuffer(transferCommands);
         }
     }
 

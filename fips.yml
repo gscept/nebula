@@ -38,6 +38,8 @@ imports:
         git: https://github.com/gscept/fips-turbobadger.git
     fips-rmlui:
         git: https://github.com/gscept/fips-rmlui.git
+    fips-meshoptimizer:
+        git: https://github.com/gscept/fips-meshoptimizer.git
     gpulang:
         git: https://github.com/gscept/GPULang.git
         group: gpulang

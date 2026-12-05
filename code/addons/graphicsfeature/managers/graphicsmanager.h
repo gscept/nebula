@@ -17,6 +17,7 @@
 #include "graphics/graphicsentity.h"
 #include "components/camera.h"
 #include "components/decal.h"
+#include "components/environment.h"
 #include "components/lighting.h"
 #include "components/model.h"
 #include "components/gi.h"
@@ -52,12 +53,15 @@ public:
     static void InitDDGIVolume(Game::World* world, Game::Entity entity, DDGIVolume* volume);
     /// Called automatically when a terrain needs to be initialized
     static void InitTerrain(Game::World* world, Game::Entity entity, Terrain* terrain);
+    /// Called automatically when an environment needs to be initialized
+    static void InitEnvironment(Game::World* world, Game::Entity entity, Environment* environment);
 
 private:
     void InitUpdateModelTransformProcessor();
     void InitUpdateLightTransformProcessor();
     void InitUpdateDecalTransformProcessor();
     void InitUpdateDDGIVolumeTransformProcessor();
+    void InitUpdateEnvironmentProcessor();
 };
 
 } // namespace GraphicsFeature

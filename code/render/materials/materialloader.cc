@@ -101,6 +101,7 @@ struct MaterialBuffer
 X(BRDFMaterial) \
 X(BSDFMaterial) \
 X(GLTFMaterial) \
+X(GLTFVertexBlendMaterial) \
 X(UnlitMaterial) \
 X(BlendAddMaterial) \
 X(SkyboxMaterial) \
@@ -110,6 +111,7 @@ X(TerrainMaterial) \
 X(BRDF) \
 X(BSDF) \
 X(GLTF) \
+X(GLTFVertexBlend) \
 X(Unlit) \
 X(BlendAdd) \
 X(Skybox) \
@@ -355,6 +357,26 @@ MaterialLoader::Setup()
         Materials::MaterialSetData(mat, &material, sizeof(material));
     };
     LoaderMap.Add(MaterialTemplatesGPULang::MaterialProperties::GLTF, gltfLoader);
+
+    auto gltfVertexBlendLoader = [](Ptr<IO::BXmlReader> reader, Materials::MaterialId mat, Util::StringAtom tag) {
+        ALLOC_AND_BIND_MATERIAL(GLTFVertexBlendMaterial);
+        LoadTexture(reader, CoreGraphics::White2D, "baseColorTexture", tag.Value(), material.baseColorTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::FlatNormal2D, "normalTexture", tag.Value(), material.normalTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::DefaultMaterial2D, "metallicRoughnessTexture", tag.Value(), material.metallicRoughnessTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::White2D, "emissiveTexture", tag.Value(), material.emissiveTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::Black2D, "occlusionTexture", tag.Value(), material.occlusionTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::White2D, "paintedColorTexture", tag.Value(), material.paintedColorTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::FlatNormal2D, "paintedNormalTexture", tag.Value(), material.paintedNormalTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadTexture(reader, CoreGraphics::DefaultMaterial2D, "paintedMetallicRoughnessTexture", tag.Value(), material.paintedMetallicRoughnessTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        LoadVec4(reader, "baseColorFactor", material.baseColorFactor, Math::vec4(1));
+        LoadVec4(reader, "emissiveFactor", material.emissiveFactor, Math::vec4(1));
+        LoadFloat(reader, "metallicFactor", material.metallicFactor, 1);
+        LoadFloat(reader, "roughnessFactor", material.roughnessFactor, 1);
+        LoadFloat(reader, "normalScale", material.normalScale, 1);
+        LoadFloat(reader, "alphaCutoff", material.alphaCutoff, 0.5f);
+        Materials::MaterialSetData(mat, &material, sizeof(material));
+    };
+    LoaderMap.Add(MaterialTemplatesGPULang::MaterialProperties::GLTFVertexBlend, gltfVertexBlendLoader);
 
     auto brdfLoader = [](Ptr<IO::BXmlReader> reader, Materials::MaterialId mat, Util::StringAtom tag) {
         ALLOC_AND_BIND_MATERIAL(BRDFMaterial);

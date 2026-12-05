@@ -43,6 +43,9 @@ struct EditorCameraInput
 
     /// the wheel, in units. Positive is in.
     float zoom = 0;
+    /// a dolly drag, in units. Positive is in. Unlike the wheel it moves the camera on the frame it
+    /// is made on, and it stops at the pivot instead of going past it
+    float dolly = 0;
 };
 
 //------------------------------------------------------------------------------
