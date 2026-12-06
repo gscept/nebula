@@ -13,7 +13,6 @@
 
 using namespace IO;
 using namespace Util;
-using namespace Particles;
 namespace ToolkitUtil
 {
 __ImplementClass(ToolkitUtil::ModelAttributes, 'MOAT', Core::RefCounted);

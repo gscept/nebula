@@ -12,7 +12,6 @@
 #include "model/n3util/n3modeldata.h"
 #include "math/bbox.h"
 #include "io/stream.h"
-#include "particles/emitterattrs.h"
 namespace ToolkitUtil
 {
 class ModelConstants : public Core::RefCounted

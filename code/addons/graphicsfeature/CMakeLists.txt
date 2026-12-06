@@ -32,6 +32,7 @@ fips_dir(components)
 		gi.json
 		lighting.json
 		model.json
+		particle.json
         terrain.json
         environment.json
 	)
@@ -65,6 +66,10 @@ fips_dir(editor/assets)
 		materialdocument.cc
 		modeldocument.h
 		modeldocument.cc
+		particledocument.h
+		particledocument.cc
+		particlewidgets.h
+		particlewidgets.cc
 		skeletonview.h
 		skeletonview.cc
 		texturedocument.h

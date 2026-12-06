@@ -16,7 +16,6 @@
 
 using namespace Util;
 using namespace IO;
-using namespace Particles;
 namespace ToolkitUtil
 {
 __ImplementClass(ToolkitUtil::ModelBuilder, 'MDBU', Core::RefCounted);

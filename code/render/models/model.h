@@ -29,7 +29,6 @@ enum NodeType
     TransformNodeType,
     ShaderStateNodeType,
     PrimitiveNodeType,
-    ParticleSystemNodeType,
     CharacterSkinNodeType,
 
     NumNodeTypes

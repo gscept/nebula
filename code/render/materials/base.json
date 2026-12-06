@@ -855,11 +855,6 @@
                         "batch": "ParticleLit",
                         "shader": "system_shaders/particle",
                         "variation": "Static"
-                    },
-                    {
-                        "batch": "DirectionalLightShadow",
-                        "shader": "system_shaders/particle",
-                        "variation": "Global"
                     }
                 ]
             },

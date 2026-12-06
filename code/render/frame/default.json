@@ -587,8 +587,13 @@
                                 {
                                     "name": "LightBuffer",
                                     "stage": "PixelShaderRead"
+                                },
+                                {
+                                    "name": "Depth",
+                                    "stage": "PixelShaderRead"
                                 }
                             ],
+                            "_comment": "particles are drawn here, before tonemapping, so their light can be brighter than 1",
                             "ops": [
                                 {
                                     "batch": {
@@ -598,6 +603,11 @@
                                 {
                                     "batch": {
                                         "name": "ParticleLit"
+                                    }
+                                },
+                                {
+                                    "batch": {
+                                        "name": "ParticleUnlit"
                                     }
                                 }
                             ]
@@ -791,11 +801,6 @@
                                 {
                                     "batch": {
                                         "name": "DirectToColor"
-                                    }
-                                },
-                                {
-                                    "batch": {
-                                        "name": "ParticleUnlit"
                                     }
                                 },
                                 {

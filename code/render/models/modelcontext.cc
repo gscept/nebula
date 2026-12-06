@@ -38,6 +38,7 @@ __ImplementContext(ModelContext, ModelContext::modelContextAllocator);
 
 Threading::Interlocked::AtomicCounter ModelContext::ConstantsUpdateCounter = 0;
 Threading::Interlocked::AtomicCounter ModelContext::TransformsUpdateCounter = 0;
+int volatile ModelContext::NodeLayoutVersion = 0;
 
 Memory::RangeAllocator ModelContext::TransformInstanceAllocator, ModelContext::RenderInstanceAllocator;
 
@@ -213,6 +214,7 @@ ModelContext::SetupModel(
         NodeInstances.transformable.nodeParents.Extend(transformRange.end);
         NodeInstances.transformable.origTransforms.Extend(transformRange.end);
         NodeInstances.transformable.nodeTransforms.Extend(transformRange.end);
+        NodeInstances.transformable.nodeInverseTransforms.Extend(transformRange.end);
     }
 
     for (SizeT i = 0; i < transformNodes.Size(); i++)
@@ -227,6 +229,7 @@ ModelContext::SetupModel(
         trans.setscalepivot(tNode->scalePivot);
         NodeInstances.transformable.origTransforms[index] = trans.getmatrix();
         NodeInstances.transformable.nodeTransforms[index] = trans.getmatrix();
+        NodeInstances.transformable.nodeInverseTransforms[index] = Math::inverse(trans.getmatrix());
         if (tNode->parent != nullptr)
             NodeInstances.transformable.nodeParents[index] = nodeLookup[tNode->parent];
         else
@@ -321,6 +324,7 @@ ModelContext::SetupModel(
 
     modelContextAllocator.Set<Model_Id>(cid.id, mid);
     modelContextAllocator.Set<Model_FinishedCallback>(cid.id, finishedCallback);
+    NodeLayoutChanged();
 
     // add the callbacks to a lockfree queue, and dequeue and call them when it's safe
     if (finishedCallback != nullptr)
@@ -400,6 +404,7 @@ ModelContext::Setup(
         NodeInstances.transformable.nodeParents.Extend(transformRange.end);
         NodeInstances.transformable.origTransforms.Extend(transformRange.end);
         NodeInstances.transformable.nodeTransforms.Extend(transformRange.end);
+        NodeInstances.transformable.nodeInverseTransforms.Extend(transformRange.end);
     }
 
     for (SizeT i = 0; i < groups.Size(); i++)
@@ -408,6 +413,7 @@ ModelContext::Setup(
 
         NodeInstances.transformable.origTransforms[index] = Math::mat4();
         NodeInstances.transformable.nodeTransforms[index] = transform;
+        NodeInstances.transformable.nodeInverseTransforms[index] = Math::inverse(transform);
         NodeInstances.transformable.nodeParents[index] = UINT32_MAX;
         roots.Append(i);
     }
@@ -488,6 +494,7 @@ ModelContext::Setup(
     }
 
     modelContextAllocator.Set<Model_StageMask>(cid.id, stageMask);
+    NodeLayoutChanged();
 }
 
 //------------------------------------------------------------------------------
@@ -520,6 +527,7 @@ ModelContext::Setup(
         NodeInstances.transformable.nodeParents.Extend(transformRange.end);
         NodeInstances.transformable.origTransforms.Extend(transformRange.end);
         NodeInstances.transformable.nodeTransforms.Extend(transformRange.end);
+        NodeInstances.transformable.nodeInverseTransforms.Extend(transformRange.end);
     }
 
     for (SizeT i = 0; i < transforms.Size(); i++)
@@ -528,6 +536,7 @@ ModelContext::Setup(
 
         NodeInstances.transformable.origTransforms[index] = Math::mat4();
         NodeInstances.transformable.nodeTransforms[index] = transforms[i];
+        NodeInstances.transformable.nodeInverseTransforms[index] = Math::inverse(transforms[i]);
         NodeInstances.transformable.nodeParents[index] = UINT32_MAX;
         roots.Append(i);
     }
@@ -611,6 +620,7 @@ ModelContext::Setup(
     }
 
     modelContextAllocator.Set<Model_StageMask>(cid.id, stageMask);
+    NodeLayoutChanged();
 }
 
 //------------------------------------------------------------------------------
@@ -632,6 +642,7 @@ ModelContext::ChangeModel(const Graphics::GraphicsEntityId gfxId, const Resource
     modelContextAllocator.Get<Model_NodeLookup>(cid.id).Clear();
     TransformInstanceAllocator.Dealloc(modelContextAllocator.Get<Model_NodeInstanceTransform>(cid.id).allocation);
     RenderInstanceAllocator.Dealloc(modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id).allocation);
+    NodeLayoutChanged();
 
     // Currently super broken, needs to be identical to the Setup functions
     auto successCallback = [gfxId, tag, mask, finishedCallback](Resources::ResourceId mid)
@@ -803,6 +814,42 @@ ModelContext::SetStageMask(const Graphics::GraphicsEntityId id, const Graphics::
 {
     const ContextEntityId cid = GetContextId(id);
     modelContextAllocator.Set<Model_StageMask>(cid.id, stageMask);
+    NodeLayoutChanged();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ModelContext::GetModelRenderableRangeAndStageMask(const Graphics::GraphicsEntityId id, NodeInstanceRange& range, Graphics::StageMask& stageMask)
+{
+    const ContextEntityId cid = GetContextId(id);
+    if (cid == InvalidContextEntityId)
+    {
+        return false;
+    }
+    range = modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id);
+    stageMask = modelContextAllocator.Get<Model_StageMask>(cid.id);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+int
+ModelContext::GetNodeLayoutVersion()
+{
+    return NodeLayoutVersion;
+}
+
+//------------------------------------------------------------------------------
+/**
+    A model's setup can finish in a resource callback, so the counter is bumped atomically
+*/
+void
+ModelContext::NodeLayoutChanged()
+{
+    Threading::Interlocked::Increment(&NodeLayoutVersion);
 }
 
 //------------------------------------------------------------------------------
@@ -890,26 +937,6 @@ ModelContext::SetAlwaysVisible(const Graphics::GraphicsEntityId id)
     {
         NodeInstances.renderable.nodeFlags[i] = SetBits(NodeInstances.renderable.nodeFlags[i], NodeInstanceFlags::NodeInstance_AlwaysVisible);
     }
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-const Models::NodeInstanceRange&
-ModelContext::GetModelRenderableRange(const Graphics::GraphicsEntityId id)
-{
-    const ContextEntityId cid = GetContextId(id);
-    return modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id);
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-const Graphics::StageMask
-ModelContext::GetModelStageMask(const Graphics::GraphicsEntityId id)
-{
-    const ContextEntityId cid = GetContextId(id);
-    return modelContextAllocator.Get<Model_StageMask>(cid.id);
 }
 
 //------------------------------------------------------------------------------
@@ -1052,11 +1079,21 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
                 // Update transforms
                 for (j = transformRange.begin + 1; j < transformRange.end; j++)
                 {
+                    // a model made from loose meshes, like a particle effect, has a root per mesh
                     uint32_t parent = NodeInstances.transformable.nodeParents[j];
-                    n_assert(parent != UINT32_MAX);
+                    if (parent == UINT32_MAX)
+                    {
+                        continue;
+                    }
                     Math::mat4 parentTransform = NodeInstances.transformable.nodeTransforms[transformRange.begin + parent];
                     Math::mat4 orig = NodeInstances.transformable.origTransforms[j];
                     NodeInstances.transformable.nodeTransforms[j] = parentTransform * orig;
+                }
+
+                // Only a moved model needs its inverses again, the constant update reads them every frame
+                for (j = transformRange.begin; j < transformRange.end; j++)
+                {
+                    NodeInstances.transformable.nodeInverseTransforms[j] = Math::inverse(NodeInstances.transformable.nodeTransforms[j]);
                 }
             }
         }
@@ -1204,13 +1241,12 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
                     continue;
                 }
 
-                Math::mat4 transform = NodeInstances.transformable
-                                           .nodeTransforms[transformRange.begin + NodeInstances.renderable.nodeTransformIndex[j]];
+                const uint32_t transformIndex = transformRange.begin + NodeInstances.renderable.nodeTransformIndex[j];
 
                 // Allocate object constants
                 ObjectsShared::ObjectUniforms::STRUCT block;
-                transform.store(&block.Model[0][0]);
-                inverse(transform).store(&block.InvModel[0][0]);
+                NodeInstances.transformable.nodeTransforms[transformIndex].store(&block.Model[0][0]);
+                NodeInstances.transformable.nodeInverseTransforms[transformIndex].store(&block.InvModel[0][0]);
                 block.DitherFactor = NodeInstances.renderable.nodeLods[j];
                 block.ObjectId = j;
 

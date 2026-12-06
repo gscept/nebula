@@ -19,7 +19,7 @@
 // samplers
 sampler_state ParticleSampler
 {
-    Filter = Filter.MinMagMipLinear;
+    Filter = FilterMode.MinMagMipLinear;
     AddressU = AddressMode.Repeat;
     AddressV = AddressMode.Repeat;
 };
@@ -30,11 +30,15 @@ sampler_state LayerSampler
     AddressV = AddressMode.Mirror;
 };
 
+// Particles draw into the alpha light buffer, which holds premultiplied color and in alpha how much of the
+// scene behind is covered
 render_state LitParticleState
 {
     BlendEnabled[0] = true;
     SourceBlend[0] = BlendFactor.SourceAlpha;
     DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
     Cull = CullFace.None;
     DepthTestEnabled = true;
     DepthWriteEnabled = false;
@@ -46,6 +50,8 @@ render_state UnlitParticleState
     BlendEnabled[0] = true;
     SourceBlend[0] = BlendFactor.SourceAlpha;
     DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
 
     Cull = CullFace.None;
     DepthTestEnabled = true;
@@ -58,6 +64,9 @@ render_state UnlitAdditiveParticleState
     BlendEnabled[0] = true;
     SourceBlend[0] = BlendFactor.SourceAlpha;
     DestinationBlend[0] = BlendFactor.One;
+    // light is added, nothing behind is covered
+    SourceAlphaBlend[0] = BlendFactor.Zero;
+    DestinationAlphaBlend[0] = BlendFactor.One;
 
     Cull = CullFace.None;
     DepthTestEnabled = true;
@@ -70,6 +79,8 @@ render_state UnlitParticleStateBlendAdd
     BlendEnabled[0] = true;
     SourceBlend[0] = BlendFactor.One;
     DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
 
     Cull = CullFace.None;
     DepthTestEnabled = true;
@@ -101,18 +112,25 @@ vsUnlit(
     binding(5) in rotSize : f32x4,
     out ViewSpacePos : f32x4,
     out Color : f32x4,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out UV2 : f32x2,
+    out Blend : f32,
+    out AlphaPower : f32) void
 {
     const cornerVert = ComputeCornerVertex(
                                         corner,
                                         position,
                                         stretchPos,
                                         uvMinMax,
-                                        f32x2(rotSize.x, rotSize.y),
-                                        rotSize.z,
-                                        ParticleEmitter.CameraAligned == 1);
+                                        rotSize.xy,
+                                        rotSize.zw,
+                                        ParticleEmitter.Facing);
                                         
     UV = cornerVert.UV;
+    UV2 = cornerVert.UV2;
+    Blend = cornerVert.Blend;
+    // the stretch position's w carries the particle's id
+    AlphaPower = ParticleAlphaPower(stretchPos.w);
     ViewSpacePos = ViewConstants.View * cornerVert.worldPos;
     vertexExportCoordinates(ViewConstants.ViewProjection * cornerVert.worldPos);
     Color = color;
@@ -135,20 +153,27 @@ vsLit(
     out Sign : f32,
     out WorldEyeVec : f32x3,
     out Color : f32x4,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out UV2 : f32x2,
+    out Blend : f32,
+    out AlphaPower : f32) void
 {
     const cornerVert = ComputeCornerVertex(
                                         corner,
                                         position,
                                         stretchPos,
                                         uvMinMax,
-                                        f32x2(rotSize.x, rotSize.y),
-                                        rotSize.z,
-                                        ParticleEmitter.CameraAligned);
+                                        rotSize.xy,
+                                        rotSize.zw,
+                                        ParticleEmitter.Facing);
                                         
     Normal = cornerVert.worldNormal;
     Tangent = cornerVert.worldTangent;
     UV = cornerVert.UV;
+    UV2 = cornerVert.UV2;
+    Blend = cornerVert.Blend;
+    // the stretch position's w carries the particle's id
+    AlphaPower = ParticleAlphaPower(stretchPos.w);
     WorldEyeVec = normalize(ViewConstants.EyePos - cornerVert.worldPos).xyz;
     WorldSpacePos = cornerVert.worldPos;
     
@@ -163,17 +188,22 @@ vsLit(
 entry_point
 psUnlit(in WorldSpacePos : f32x4,
     in Color : f32x4,
-    in UV : f32x2) void
+    in UV : f32x2,
+    in UV2 : f32x2,
+    in no_interpolate Blend : f32,
+    in no_interpolate AlphaPower : f32) void
 {
     const pixelCoord = pixelGetCoordinates();
     const pixelSize = PassUniforms.RenderTargets[0].Dimensions.zw;
     const screenUV = PixelToNormalized(pixelCoord.xy, pixelSize.xy);
-    const diffColor = sample2D(UnlitConstants.AlbedoMap, ParticleSampler, UV);
-    
-    var color = diffColor * f32x4(Color.rgb, 0);
+    var diffColor = SampleFlipbook(UnlitConstants.AlbedoMap, ParticleSampler, UV, UV2, Blend);
+    diffColor.a = pow(diffColor.a, AlphaPower);
+    // the brightness takes a texture past 1, for emission baked into it
+    var color = diffColor * f32x4(Color.rgb * UnlitConstants.Brightness, 0);
     const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
-    const depthFade = saturate(abs(depth - pixelCoord.z) * (ViewConstants.FocalLengthNearFar.w - ViewConstants.FocalLengthNearFar.z));
-    color.a = diffColor.a * Color.a * depthFade;
+    const depthFade = SoftParticleFade(depth, pixelCoord.z);
+    // a particle alpha past 1 makes more of the texture opaque, so it is clamped after the texture's alpha
+    color.a = saturate(diffColor.a * Color.a) * depthFade;
 
     pixelExportColor(color, 0);
 }
@@ -194,10 +224,10 @@ psUnlit2Layers(in WorldSpacePos : f32x4,
     
     var color = layer1 * layer2 * 2;
     const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
-    const depthFade = saturate(abs(depth - pixelCoord.z) * (ViewConstants.FocalLengthNearFar.w - ViewConstants.FocalLengthNearFar.z));
+    const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(color.a);
     color.rgb += Color.rgb * color.a;
-    color *= Color.a * depthFade;
+    color *= saturate(Color.a) * depthFade;
     pixelExportColor(color, 0);
 }
 
@@ -218,10 +248,10 @@ psUnlit3Layers(in WorldSpacePos : f32x4,
 
     var color = ((layer1 * layer2 * 2) * layer3 * 2);
     const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
-    const depthFade = saturate(abs(depth - pixelCoord.z) * (ViewConstants.FocalLengthNearFar.w - ViewConstants.FocalLengthNearFar.z));
+    const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(color.a);
     color.rgb += Color.rgb * color.a;
-    color *= Color.a * depthFade;
+    color *= saturate(Color.a) * depthFade;
     pixelExportColor(color, 0);
 }
 
@@ -243,10 +273,10 @@ psUnlit4Layers(in WorldSpacePos : f32x4,
 
     var color = ((layer1 * layer2 * 2) * layer3 * 2) * layer4;
     const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
-    const depthFade = saturate(abs(depth - pixelCoord.z) * (ViewConstants.FocalLengthNearFar.w - ViewConstants.FocalLengthNearFar.z));
+    const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(color.a);
     color.rgb += Color.rgb * color.a;
-    color *= Color.a * depthFade;
+    color *= saturate(Color.a) * depthFade;
     pixelExportColor(color, 0);
 }
 
@@ -260,27 +290,37 @@ psLit(in WorldSpacePos : f32x4,
     in no_interpolate Sign : f32,
     in WorldEyeVec : f32x3,
     in Color : f32x4,
-    in UV : f32x2) void
+    in UV : f32x2,
+    in UV2 : f32x2,
+    in no_interpolate Blend : f32,
+    in no_interpolate AlphaPower : f32) void
 {   
     const pixelCoord = pixelGetCoordinates();
-    const albedo =       sample2D(BSDFConstants.AlbedoMap, ParticleSampler, UV) * Color;
-    const material =     sample2D(BSDFConstants.ParameterMap, ParticleSampler, UV);
+    var albedo =         SampleFlipbook(BSDFConstants.AlbedoMap, ParticleSampler, UV, UV2, Blend);
+    albedo.a = pow(albedo.a, AlphaPower);
+    albedo *= Color;
+    var material =       SampleFlipbook(BSDFConstants.ParameterMap, ParticleSampler, UV, UV2, Blend);
+    if (ParticleEmitter.LitAlbedo != 0)
+    {
+        albedo = f32x4(saturate(albedo.rgb), albedo.a);
+        material[MAT_EMISSIVE] = 0.0f;
+    }
 
     const depth = fetch2D(PerTickParams.DepthBufferCopy, i32x2(pixelCoord.xy), 0).r;
     const particleDepth = pixelCoord.z;
-    const depthFade = saturate(abs(depth - particleDepth) * (ViewConstants.FocalLengthNearFar.w - ViewConstants.FocalLengthNearFar.z));
-    const angleFade = saturate(dot(abs(normalize(ViewConstants.EyePos.xyz - WorldSpacePos.xyz)), Normal) + (1.0f - ParticleEmitter.CameraFade));
-    const finalAlpha = albedo.a * depthFade * angleFade;
+    const depthFade = SoftParticleFade(depth, particleDepth);
+    const angleFade = ViewAngleFade(WorldSpacePos.xyz, Normal);
+    const finalAlpha = saturate(albedo.a) * depthFade * angleFade;
     if (finalAlpha < 0.001f) { discard; }
 
     var N = f32x3(0);
     if (!pixelGetFrontFacing())
     {
-        N = UnpackNormalMap(Tangent, -Normal, Sign, sample2D(BRDFConstants.NormalMap, ParticleSampler, UV));
+        N = UnpackNormalMap(Tangent, -Normal, Sign, SampleFlipbook(BRDFConstants.NormalMap, ParticleSampler, UV, UV2, Blend));
     }
     else
     {
-        N = UnpackNormalMap(Tangent, Normal, Sign, sample2D(BRDFConstants.NormalMap, ParticleSampler, UV));
+        N = UnpackNormalMap(Tangent, Normal, Sign, SampleFlipbook(BRDFConstants.NormalMap, ParticleSampler, UV, UV2, Blend));
     }
 
     // calculate cluster index
