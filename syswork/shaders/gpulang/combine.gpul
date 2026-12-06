@@ -35,7 +35,8 @@ csCombine() void
     const ao = textureFetch(AO, fullscaleCoord, 0).r;
     const light = textureLoad(Lighting, fullscaleCoord);
 
-    const res = light.rgb * (1 - (ao)) * fog.a * (1.0f - alpha.a) + alpha.rgb * alpha.a
+    // the alpha light holds premultiplied color, its alpha is how much of the scene behind it covers
+    const res = light.rgb * (1 - (ao)) * fog.a * (1.0f - alpha.a) + alpha.rgb
         //+ reflections.rgb * fog.a 
         + fog.rgb * (1.0f - alpha.a);
     textureStore(Lighting, fullscaleCoord, f32x4(res, 1));

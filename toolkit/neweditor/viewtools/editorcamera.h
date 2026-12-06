@@ -81,6 +81,8 @@ struct EditorCamera
     /// put the camera on one side of the pivot, at the distance it has, looking at the pivot. The
     /// direction is from the pivot to the camera: +y looks down from the top
     void LookFrom(const Math::vec3& direction);
+    /// put the camera at a position looking at a point, which becomes the pivot
+    void LookAt(const Math::vec3& from, const Math::vec3& at);
 };
 
 //------------------------------------------------------------------------------

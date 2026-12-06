@@ -1,6 +1,15 @@
 import IDLC.idltypes as IDLTypes
 import genutil as util
 import IDLC.idldocument as IDLDocument
+import sys
+
+# The types a field can give a min, max and step for, the inspector clamps each component of a vector
+RangedTypes = ("byte", "short", "ushort", "int", "uint", "int32", "uint32", "uint16", "int16", "int64", "uint64",
+               "float", "scalar", "double", "int2", "vec2", "vec3", "vec4", "vector", "point")
+
+# A bound a field does not give, the inspector reads it as no bound and holds the value to its type
+NoMin = -sys.float_info.max
+NoMax = sys.float_info.max
 
 # Global component list
 components = list()
@@ -10,7 +19,7 @@ structs = list()
 ##
 #
 class VariableDefinition:
-    def __init__(self, T, name: str, defVal, hideInInspector: bool, description: str, resourceType: str = ""):
+    def __init__(self, T, name: str, defVal, hideInInspector: bool, description: str, resourceType: str = "", rangeMin = None, rangeMax = None, rangeStep = None):
         if not isinstance(T, str) and T is not None:
             util.fmtError('"type" value is not a string value!')
         self.type = T
@@ -26,6 +35,22 @@ class VariableDefinition:
         # string can name a resource
         if resourceType and IDLTypes.GetCppTypeString(T) not in ("Resources::ResourceName", "Util::StringAtom"):
             util.fmtError('"resourceType" is set on {}, which is a {} and not a resource or a string'.format(name, T))
+
+        # How far the inspector lets the field go, and by how much a drag changes it
+        for key, value in (("min", rangeMin), ("max", rangeMax), ("step", rangeStep)):
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                util.fmtError('"{}" of {} is not a number!'.format(key, name))
+            if not isinstance(T, str) or T.lower() not in RangedTypes:
+                util.fmtError('"{}" is set on {}, which is a {} and not a number or a vector'.format(key, name, T))
+        if rangeMin is not None and rangeMax is not None and rangeMin > rangeMax:
+            util.fmtError('"min" of {} is greater than its "max"'.format(name))
+        if rangeStep is not None and rangeStep <= 0:
+            util.fmtError('"step" of {} is not greater than zero'.format(name))
+        self.rangeMin = NoMin if rangeMin is None else float(rangeMin)
+        self.rangeMax = NoMax if rangeMax is None else float(rangeMax)
+        self.rangeStep = 0.0 if rangeStep is None else float(rangeStep)
 
         self.description = description
         self.hideInInspector = hideInInspector
@@ -232,8 +257,9 @@ def GetVariableFromEntry(name, var):
         resourceType = ""
         if "resourceType" in var:
             resourceType = var["resourceType"]
-        
-        return VariableDefinition(var["type"], name, default, hideInInspector, description, resourceType)
+
+        return VariableDefinition(var["type"], name, default, hideInInspector, description, resourceType,
+                                  var.get("min"), var.get("max"), var.get("step"))
     else:
         if hasattr(var, "__len__"):
             return VariableDefinition(var, name, None, False, "")
@@ -416,6 +442,17 @@ def WriteComponentHeaderDeclarations(f, document):
                 else:
                     f.WriteLine("")
             f.WriteLine('};')
+            # The range the inspector holds a number or vector field to. A bound the field does not
+            # give is the largest double, a step of zero drags at the inspector's own speed
+            for arrayName, attr in (("field_range_min", "rangeMin"), ("field_range_max", "rangeMax"), ("field_range_step", "rangeStep")):
+                f.WriteLine('static constexpr double {}[num_fields] = {{'.format(arrayName))
+                for i, v in enumerate(c.variables):
+                    f.Write('    {}'.format(repr(getattr(v, attr))))
+                    if i < (len(c.variables) - 1):
+                        f.WriteLine(",")
+                    else:
+                        f.WriteLine("")
+                f.WriteLine('};')
         else:
             f.WriteLine('static constexpr const char** field_names = nullptr;')
             f.WriteLine('static constexpr const char** field_typenames = nullptr;')
@@ -426,6 +463,9 @@ def WriteComponentHeaderDeclarations(f, document):
             f.WriteLine('static constexpr const int* field_enum_values = nullptr;')
             f.WriteLine('static constexpr bool* field_hide_in_inspector = nullptr;')
             f.WriteLine('static constexpr const char** field_resource_types = nullptr;')
+            f.WriteLine('static constexpr double* field_range_min = nullptr;')
+            f.WriteLine('static constexpr double* field_range_max = nullptr;')
+            f.WriteLine('static constexpr double* field_range_step = nullptr;')
 
         if c.category:  
             f.WriteLine(f'static constexpr const char* category = "{c.category}";')

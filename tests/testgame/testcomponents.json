@@ -30,19 +30,25 @@
 		"TestStruct": {
 			"pos": {
 				"type": "vec3",
-				"default": [ 1, 2, 3 ]
+				"default": [ 1, 2, 3 ],
+				"min": -10,
+				"max": 10
 			},
 			"cell": {
 				"type": "vec2",
-				"default": [ 1, 2 ]
+				"default": [ 1, 2 ],
+				"step": 0.5
 			},
 			"foo": {
 				"type": "int",
-				"default": 1
+				"default": 1,
+				"min": 0
 			},
 			"bar": {
 				"type": "float",
-				"default": 2.0
+				"default": 2.0,
+				"min": 0.0,
+				"max": 5.0
 			},
 			"gnyrf": "bool",
 			"enumerable": {

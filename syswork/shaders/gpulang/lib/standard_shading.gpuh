@@ -25,7 +25,8 @@ link_defined PackColorMethod  = PackColorMethods.Solid;
 PackColor(color : f32x3, alpha : f32) f32x4
 {
     if PackColorMethod == PackColorMethods.Solid { return f32x4(color, alpha); }
-    else if PackColorMethod == PackColorMethods.Transparent { return f32x4(color, alpha); }
+    // the alpha light buffer holds premultiplied color
+    else if PackColorMethod == PackColorMethods.Transparent { return f32x4(color * alpha, alpha); }
     return f32x4(color, 1.0f);
 }
 

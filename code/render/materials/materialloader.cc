@@ -412,6 +412,9 @@ MaterialLoader::Setup()
     auto unlitLoader = [](Ptr<IO::BXmlReader> reader, Materials::MaterialId mat, Util::StringAtom tag) {
         ALLOC_AND_BIND_MATERIAL(UnlitMaterial);
         LoadTexture(reader, CoreGraphics::White2D, "AlbedoMap", tag.Value(), material.AlbedoMap, materialLoaderState.UnlitMaterials.dirty, &material, sizeof(material), mat);
+        LoadFloat(reader, "AlphaSensitivity", material.AlphaSensitivity, 0.5f);
+        LoadFloat(reader, "AlphaBlendFactor", material.AlphaBlendFactor, 0);
+        LoadFloat(reader, "Brightness", material.Brightness, 1);
         Materials::MaterialSetData(mat, &material, sizeof(material));
     };
     LoaderMap.Add(MaterialTemplatesGPULang::MaterialProperties::Unlit, unlitLoader);

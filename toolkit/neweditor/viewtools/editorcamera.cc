@@ -6,6 +6,7 @@
 #include "core/cvar.h"
 #include "neweditor/viewtools/editorcamera.h"
 #include "math/mat4.h"
+#include <cmath>
 
 namespace Editor
 {
@@ -149,6 +150,44 @@ Editor::EditorCamera::LookFrom(const Math::vec3& direction)
     this->roty = bestY;
     this->forward = ForwardOf(bestX, bestY);
     this->position = this->targetPosition = pivot + this->forward * this->distance;
+
+    const Math::mat4 rotate = Math::rotationy(this->roty) * Math::rotationx(this->rotx);
+    this->view = Math::inverse(Math::translation(this->position) * rotate);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The pitch and the yaw are found among the sign choices of the two angles the forward axis
+    gives, for the same reason as in LookFrom. The pitch is clamped the way the drags clamp it
+*/
+void
+Editor::EditorCamera::LookAt(const Math::vec3& from, const Math::vec3& at)
+{
+    const Math::vec3 offset = from - at;
+    const float d = Math::length(offset);
+    n_assert(d > 0.0f);
+    const Math::vec3 want = offset * (1.0f / d);
+
+    const float pitch = Math::clamp(Math::asin(Math::clamp(want.y, -1.0f, 1.0f)), Math::deg2rad(-89.0f), Math::deg2rad(89.0f));
+    float bestX = this->rotx, bestY = this->roty, bestDot = -2.0f;
+    for (int i = 0; i < 8; i++)
+    {
+        const float x = (i & 1) ? -pitch : pitch;
+        const float y = std::atan2((i & 2) ? -want.x : want.x, (i & 4) ? -want.z : want.z);
+        const float dot = Math::dot(ForwardOf(x, y), want);
+        if (dot > bestDot)
+        {
+            bestDot = dot;
+            bestX = x;
+            bestY = y;
+        }
+    }
+
+    this->rotx = bestX;
+    this->roty = bestY;
+    this->forward = ForwardOf(bestX, bestY);
+    this->distance = d;
+    this->position = this->targetPosition = from;
 
     const Math::mat4 rotate = Math::rotationy(this->roty) * Math::rotationx(this->rotx);
     this->view = Math::inverse(Math::translation(this->position) * rotate);

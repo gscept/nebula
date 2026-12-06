@@ -95,6 +95,7 @@ program SkinnedAlpha
     VertexShader = vsSkinned;
     PixelShader = psStandard;
     RenderState = AlphaState;
+    PackColorMethod = PackColorMethods.Transparent;
 };
 
 @Mask("Skinned|Alpha|Environment")
@@ -103,6 +104,7 @@ program SkinnedAlphaEnvironment
     VertexShader = vsSkinned;
     PixelShader = psStandard;
     RenderState = AlphaState;
+    PackColorMethod = PackColorMethods.Transparent;
 };
 /*
 SimpleTechnique(

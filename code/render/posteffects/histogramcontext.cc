@@ -13,6 +13,7 @@
 #include "graphics/view.h"
 #include "gpulang/render/system_shaders/histogram_cs.h"
 #include "core/cvar.h"
+#include "graphics/environmentcontext.h"
 
 #include "frame/default.h"
 
@@ -305,6 +306,15 @@ HistogramContext::UpdateViewResources(const Graphics::ViewId view, const Graphic
     Timing::Time time = FrameSync::FrameSyncTimer::Instance()->GetFrameTime();
     float lum = histogramState.previousLum + (averageLum - histogramState.previousLum) * time;
     histogramState.previousLum = lum;
+
+    // The adaptation keeps running under a fixed exposure, so it starts from the scene when the exposure is let go.
+    // The tone mapping divides by 9.6 times the average and the maximum luminance, a fixed exposure is the average
+    // that makes that division a multiplication by it
+    const float exposure = Graphics::EnvironmentContext::GetExposure();
+    if (exposure > 0.0f)
+    {
+        lum = 1.0f / (9.6f * exposure * Math::max(0.01f, Graphics::EnvironmentContext::GetMaxLuminance()));
+    }
 
     Shared::ViewConstants::STRUCT& constants = ViewGetViewConstants(view);
     constants.Time_Random_Luminance_X[2] = lum;

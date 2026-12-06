@@ -216,6 +216,8 @@ struct
     float sunIntensity;
     float viewportLightIntensity = 0.0f;
     Math::vec3 skyLight;
+    float exposure;
+    bool filmicToneMapping;
     Math::vec3 fogColor;
     float fogTurbidity;
     Fog::VolumetricFogContext::HeightFog heightFog;
@@ -291,6 +293,8 @@ DeregisterEnvironment(const Environment* environment)
     Lighting::LightContext::SetIntensity(sun, environmentState.sunIntensity);
     SetViewportLightIntensity(environmentState.viewportLightIntensity);
     Graphics::EnvironmentContext::SetSkyLight(environmentState.skyLight);
+    Graphics::EnvironmentContext::SetExposure(environmentState.exposure);
+    Graphics::EnvironmentContext::SetFilmicToneMapping(environmentState.filmicToneMapping);
     Fog::VolumetricFogContext::SetGlobalFogAbsorption(environmentState.fogColor);
     Fog::VolumetricFogContext::SetGlobalFogTurbidity(environmentState.fogTurbidity);
     Fog::VolumetricFogContext::SetGlobalHeightFog(environmentState.heightFog);
@@ -712,6 +716,8 @@ GraphicsManager::InitEnvironment(Game::World* world, Game::Entity entity, Enviro
         environmentState.sunIntensity = Lighting::LightContext::GetIntensity(sun);
         environmentState.viewportLightIntensity = SetViewportLightIntensity(0.0f);
         environmentState.skyLight = Graphics::EnvironmentContext::GetSkyLight();
+        environmentState.exposure = Graphics::EnvironmentContext::GetExposure();
+        environmentState.filmicToneMapping = Graphics::EnvironmentContext::GetFilmicToneMapping();
         environmentState.fogColor = Fog::VolumetricFogContext::GetGlobalFogAbsorption();
         environmentState.fogTurbidity = Fog::VolumetricFogContext::GetGlobalFogTurbidity();
         environmentState.heightFog = Fog::VolumetricFogContext::GetGlobalHeightFog();
@@ -724,6 +730,8 @@ GraphicsManager::InitEnvironment(Game::World* world, Game::Entity entity, Enviro
     Lighting::LightContext::SetIntensity(sun, environment->sunIntensity);
     const Math::vec3 skyColor = environment->skyColor.vec;
     Graphics::EnvironmentContext::SetSkyLight(skyColor * environment->skyIntensity);
+    Graphics::EnvironmentContext::SetExposure(Math::max(environment->exposure, 0.0f));
+    Graphics::EnvironmentContext::SetFilmicToneMapping(environment->filmicToneMapping);
     Fog::VolumetricFogContext::SetGlobalFogAbsorption(environment->fogColor.vec);
     Fog::VolumetricFogContext::SetGlobalFogTurbidity(0.0f);
     Fog::VolumetricFogContext::SetGlobalHeightFog({

@@ -803,7 +803,7 @@ String
 PosixFSWrapper::GetHomeDirectory()
 {
     char buf[MAXPATHLEN];
-#if NEBULA_DEBUG
+#if !PUBLIC_BUILD
     String projectRoot = ProjectLocator::GetProjectRoot();
     if (!projectRoot.IsEmpty())
     {

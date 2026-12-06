@@ -310,9 +310,24 @@ Scene::AllocateEntityId()
     Game::Entity const entity = this->authoringWorld->AllocateEntityId();
 
     if (entity.index >= this->editables.Size())
-        this->editables.Resize(entity.index + 1);
+        this->GrowEditables(entity.index + 1);
 
     return entity;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The records are indexed by entity, so they grow with every new id. The capacity grows by at
+    least what it has, because an exact fit moves every record for every entity a level load makes.
+*/
+void
+Scene::GrowEditables(SizeT size)
+{
+    if (size > this->editables.Capacity())
+    {
+        this->editables.Reserve(Math::max(size - this->editables.Size(), this->editables.Capacity()));
+    }
+    this->editables.Resize(size);
 }
 
 //------------------------------------------------------------------------------
@@ -355,7 +370,7 @@ Scene::AllocateInstance(const Editable& record)
     n_assert(record.entity != Game::Entity::Invalid());
 
     if (record.entity.index >= this->editables.Size())
-        this->editables.Resize(record.entity.index + 1);
+        this->GrowEditables(record.entity.index + 1);
 
     Editable& editable = this->editables[record.entity.index];
     editable.guid = record.guid;
@@ -1431,10 +1446,18 @@ Scene::ValidatePrefabLinks(const Ptr<SceneDocument>& doc) const
 void
 Scene::NormalizeDocumentGuids(const Ptr<SceneDocument>& doc) const
 {
+    // The guids seen so far, so the check is a lookup rather than a search of the file for every
+    // record, which was quadratic in the record count. A record whose guid is taken or invalid
+    // gets a new one, the same as the first record with a guid keeps it.
+    Util::HashTable<Util::Guid, IndexT> seen;
     for (IndexT i = 0; i < doc->entities.Size(); i++)
     {
-        if (doc->FindEntity(doc->entities[i].guid) == i)
+        const Util::Guid& guid = doc->entities[i].guid;
+        if (guid.IsValid() && !seen.Contains(guid))
+        {
+            seen.Add(guid, i);
             continue;
+        }
 
         const Util::String msg = Util::String("Scene file '") + doc->source + "' has entity with guid '" +
             doc->entities[i].guid.AsString() + "' already! Generating new guid for entity";
@@ -1444,6 +1467,7 @@ Scene::NormalizeDocumentGuids(const Ptr<SceneDocument>& doc) const
             n_warning("%s\n", msg.AsCharPtr());
 
         doc->entities[i].guid.Generate();
+        seen.Add(doc->entities[i].guid, i);
     }
 
     for (IndexT i = 0; i < doc->collections.Size(); i++)
@@ -1833,8 +1857,17 @@ void
 Scene::ApplyExtensions(const Util::String& entityName, const Util::Array<DocumentExtension>& extensions, Game::Entity entity,
     Util::HashTable<Util::Guid, Game::Entity>& map)
 {
+    // The context is the whole map as text, so it is only worth building for a record that has
+    // something to apply against it. Built for every record, a large level's load is quadratic
+    if (extensions.IsEmpty())
+    {
+        return;
+    }
+
     if (!map.IsEmpty())
+    {
         this->SetRefContext(map);
+    }
 
     for (IndexT i = 0; i < extensions.Size(); i++)
     {
@@ -2627,9 +2660,21 @@ Scene::MaterializeRecord(const DocumentEntity& record, IndexT recordIndex, const
     // A merged text names guids from every file it was composed from, so the map has to cover all of
     // them, plus this file's own records for whatever the entity wrote itself. Built before the
     // merge, because the merge puts each text against it.
-    Util::HashTable<Util::Guid, Game::Entity> map = fileMap;
-    for (IndexT h = 0; h < hops.Size(); h++)
-        map.Merge(hops[h].fileMap);
+    //
+    // A record with no chain needs only the file's own map, and copying that for every record made
+    // a large level's load quadratic in its entity count.
+    Util::HashTable<Util::Guid, Game::Entity> chainMap;
+    Util::HashTable<Util::Guid, Game::Entity>* mapPtr = &fileMap;
+    if (!hops.IsEmpty())
+    {
+        chainMap = fileMap;
+        for (IndexT h = 0; h < hops.Size(); h++)
+        {
+            chainMap.Merge(hops[h].fileMap);
+        }
+        mapPtr = &chainMap;
+    }
+    Util::HashTable<Util::Guid, Game::Entity>& map = *mapPtr;
 
     Util::Dictionary<Util::StringAtom, Util::String> texts;
     this->MergeChainExtensions(record, hops, texts, map);
@@ -3668,9 +3713,15 @@ Scene::Load(const Util::String& path)
     if (this->authoringWorld == nullptr)
         return false;
 
+    // The phases of a load are timed, because a large level spends minutes here and the log is
+    // where it shows which part
+    Timing::Timer phaseTimer;
+    phaseTimer.Start();
+
     Ptr<SceneDocument> doc = SceneDocument::FromFile(path);
     if (!doc.isvalid())
         return false;
+    const Timing::Time readTime = phaseTimer.GetTime();
 
     // A file that names a prefab it cannot read is broken, and opening it would fill the scene with
     // entities that have no chain. Nothing is taken before every chain answers, so a failed open
@@ -3711,6 +3762,7 @@ Scene::Load(const Util::String& path)
     }
 
     const Game::ComponentId ownerId = Game::GetComponentId<Game::Entity>();
+    const Timing::Time prepareTime = phaseTimer.GetTime();
 
     // Every record gets its entity before any is filled, because a value may point at an entity
     // that
@@ -3807,6 +3859,7 @@ Scene::Load(const Util::String& path)
 
         fileMap.Add(record.guid, editable.entity);
     }
+    const Timing::Time allocateTime = phaseTimer.GetTime();
 
     for (IndexT i = 0; i < doc->entities.Size(); i++)
     {
@@ -3831,6 +3884,10 @@ Scene::Load(const Util::String& path)
 
         this->MaterializeRecord(record, i, doc, entity, hops, fileMap);
     }
+    const Timing::Time endTime = phaseTimer.GetTime();
+    n_printf("[editor] Loaded %d records from %s: read %.2fs, prepare %.2fs, allocate %.2fs, components %.2fs\n",
+        doc->entities.Size(), path.AsCharPtr(), readTime, prepareTime - readTime, allocateTime - prepareTime,
+        endTime - allocateTime);
 
     this->filePath = path;
     this->savedVersion = this->version;
@@ -4454,7 +4511,7 @@ Scene::MirrorEntity(Game::Entity entity)
         return;
 
     if (entity.index >= this->editables.Size())
-        this->editables.Resize(entity.index + 1);
+        this->GrowEditables(entity.index + 1);
 
     Editable& editable = this->editables[entity.index];
     Game::Entity gameEntity = editable.gameEntity;

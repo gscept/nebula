@@ -50,6 +50,7 @@ void LogSource(const char* logGroup, const char* file, const int line, const cha
 #define n_warn(exp) if (!(exp)) {}
 #define n_warn2(exp, msg) if (!(exp)) {}
 #define n_warn_fmt(exp,  msg, ...) if (!(exp)) {}
+#define n_crash(msg) { }
 #if __WIN32__
 #define n_dxtrace(hr, msg)
 #endif

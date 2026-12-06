@@ -149,6 +149,7 @@ struct TickParams
     NumEnvMips : i32;
 
     EnvironmentMap : u32;
+    ToneMapping : u32;  // 0 compresses the luminance and keeps the hue, 1 is a filmic curve per channel
 
     TerrainShadowMapSize : u32x2;
     InvTerrainSize : f32x2;

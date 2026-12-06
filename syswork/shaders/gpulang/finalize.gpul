@@ -81,13 +81,18 @@ psMain(in UV : f32x2) void
     c = PerTickParams.Balance * lerp(grey, c, PerTickParams.Saturation);
     c.rgb *= PerTickParams.FadeValue;
 
-    // Convert color to luminance
+    // what the light is multiplied with, from the eye adaptation or a fixed exposure
     const lumAvg = ViewConstants.Time_Random_Luminance_X.z;
-    var xyY = RGBToXYY(c.rgb);
-    const lp = (xyY.z / (9.6 * lumAvg + 0.0001f)) / max(0.01f, PerTickParams.MaxLuminance);
+    const exposure = 1.0f / ((9.6 * lumAvg + 0.0001f) * max(0.01f, PerTickParams.MaxLuminance));
+    if (PerTickParams.ToneMapping == 1)
+    {
+        pixelExportColor(f32x4(ToneMapFilmic(c.rgb * exposure), 1), 0);
+        return;
+    }
 
     // Tonemap in luma space
-    xyY = ToneMap(xyY, lp, PerTickParams.MaxLuminance);
+    var xyY = RGBToXYY(c.rgb);
+    xyY = ToneMap(xyY, xyY.z * exposure, PerTickParams.MaxLuminance);
 
     // Convert back to RGB
     pixelExportColor(f32x4(XYYToRGB(xyY), 1), 0);

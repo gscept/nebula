@@ -223,6 +223,18 @@ ToneMap(xyY : f32x3, lp : f32, maxLum : f32) f32x3
 
 //------------------------------------------------------------------------------
 /**
+    Krzysztof Narkowicz's fit of the ACES filmic curve, per channel. Bright colours run into white
+    the way film and Unreal's tone mapper burn them. The 0.6 brings the fit to the ACES curve's
+    brightness
+*/
+ToneMapFilmic(color : f32x3) f32x3
+{
+    const x = color * 0.6f;
+    return saturate((x * (2.51f * x + 0.03f)) / (x * (2.43f * x + 0.59f) + 0.14f));
+}
+
+//------------------------------------------------------------------------------
+/**
     From GPUGems3: "Don't know why this isn't in the standard library..."
 */
 linstep(min : f32, max : f32, v : f32) f32

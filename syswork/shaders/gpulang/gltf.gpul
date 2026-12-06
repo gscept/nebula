@@ -391,7 +391,7 @@ program GLTFStaticAlphaBlend
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = StandardState;
+    RenderState = StandardAlphaBlendState;
 };
 
 @Mask("Skinned|AlphaBlend")
@@ -402,7 +402,7 @@ program GLTFSkinnedAlphaBlend
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = StandardState;
+    RenderState = StandardAlphaBlendState;
 };
 
 @Mask("Static|AlphaBlend|DoubleSided")
@@ -413,7 +413,7 @@ program GLTFStaticAlphaBlendDoubleSided
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = DoubleSidedState;
+    RenderState = DoubleSidedAlphaBlendState;
 };
 
 @Mask("Skinned|AlphaBlend|DoubleSided")
@@ -424,7 +424,7 @@ program GLTFSkinnedAlphaBlendDoubleSided
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = DoubleSidedState;
+    RenderState = DoubleSidedAlphaBlendState;
 };
 
 
