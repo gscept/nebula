@@ -778,6 +778,12 @@
                                         ],
                                         "size_from_texture": "ColorBuffer"
                                     }
+                                },
+                                {
+                                    "_comment": "a game's own fullscreen effects over the tonemapped scene, before the debug drawing and UI",
+                                    "subgraph": {
+                                        "name": "Game Post Effects"
+                                    }
                                 }
                             ]
                         }
