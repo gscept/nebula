@@ -107,8 +107,6 @@ void ResourceTableLayoutAllocTable(const CoreGraphics::ResourceTableLayoutId& id
 void ResourceTableLayoutDeallocTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorSet& set, const IndexT index);
 /// Get descriptor pool
 const VkDescriptorPool& ResourceTableLayoutGetVkDescriptorPool(const CoreGraphics::ResourceTableLayoutId& id, const IndexT index);
-/// Get descriptor pool free items counter
-uint* ResourceTableLayoutGetFreeItemsCounter(const CoreGraphics::ResourceTableLayoutId& id, const IndexT index);
 
 //------------------------------------------------------------------------------
 /**

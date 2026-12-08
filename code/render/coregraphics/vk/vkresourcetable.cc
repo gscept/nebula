@@ -178,16 +178,6 @@ ResourceTableLayoutGetVkDescriptorPool(const CoreGraphics::ResourceTableLayoutId
 //------------------------------------------------------------------------------
 /**
 */
-uint*
-ResourceTableLayoutGetFreeItemsCounter(const CoreGraphics::ResourceTableLayoutId& id, const IndexT index)
-{
-    Util::Array<uint>& freeItems = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id);
-    return &freeItems[index];
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
 const VkPipelineLayout&
 ResourcePipelineGetVk(const CoreGraphics::ResourcePipelineId& id)
 {

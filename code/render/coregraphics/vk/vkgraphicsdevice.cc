@@ -102,7 +102,7 @@ struct GraphicsDeviceState : CoreGraphics::GraphicsDeviceState
             #endif
             >>> commandBuffers;
         Util::Array<Util::Tuple<VkDevice, VkCommandPool>> commandPools;
-        Util::Array<Util::Tuple<VkDevice, VkDescriptorPool, VkDescriptorSet, uint*>> resourceTables;
+        Util::Array<Util::Tuple<VkDevice, CoreGraphics::ResourceTableLayoutId, VkDescriptorSet, IndexT>> resourceTables;
         Util::Array<Util::Tuple<VkDevice, VkFramebuffer, VkRenderPass>> passes;
         Util::Array<Util::Tuple<VkDevice, VkAccelerationStructureKHR>> ases;
         Util::Array<Util::Tuple<VkDevice, VkSemaphore>> semaphores;
@@ -640,10 +640,11 @@ ClearPending()
     }
     pendingDeletes.textureViews.Clear();
 
-    for (const auto& [dev, pool, set, size] : pendingDeletes.resourceTables)
+    // the layout's pool list and free counts are looked up now, not when the delete was queued: a layout that runs
+    // out of space appends a pool, which can move its free count array
+    for (const auto& [dev, layout, set, index] : pendingDeletes.resourceTables)
     {
-        vkFreeDescriptorSets(dev, pool, 1, &set);
-        (*size)++;
+        ResourceTableLayoutDeallocTable(layout, dev, set, index);
     }
     pendingDeletes.resourceTables.Clear();
 
@@ -2166,10 +2167,8 @@ DelayedDeleteDescriptorSet(const ResourceTableId id)
     VkDescriptorSet set = ResourceTableGetVkDescriptorSet(id);
     ResourceTableLayoutId layout = ResourceTableGetLayout(id);
     IndexT index = ResourceTableGetVkPoolIndex(id);
-    VkDescriptorPool pool = ResourceTableLayoutGetVkDescriptorPool(layout, index);
     VkDevice dev = ResourceTableGetVkDevice(id);
-    uint* counter = ResourceTableLayoutGetFreeItemsCounter(layout, index);
-    state.pendingDeletes[state.currentBufferedFrameIndex].resourceTables.Append(Util::MakeTuple(dev, pool, set, counter));
+    state.pendingDeletes[state.currentBufferedFrameIndex].resourceTables.Append(Util::MakeTuple(dev, layout, set, index));
 }
 
 //------------------------------------------------------------------------------
