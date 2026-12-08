@@ -5,6 +5,7 @@
 #include "foundation/stdneb.h"
 #include "navbuild/navmeshasset.h"
 #include "navbuild/geometrysources.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "nflatbuffer/flatbufferinterface.h"
 #include "io/ioserver.h"
 #include "io/path.h"
@@ -89,6 +90,8 @@ SetupBuildInput(const NavMeshT& description, const AreaTable& areas, BuildInput&
         out.settings = *description.navmesh_settings;
     }
     out.useSourceBounds = description.use_source_bounds;
+    out.tileCache = description.tile_cache;
+    out.maxObstacles = description.max_obstacles;
     out.bounds = Math::bbox(Math::point(description.bounds_center), Math::vector(description.bounds_extents));
 
     for (IndexT i = 0; i < (IndexT)description.sources.size(); i++)
@@ -281,6 +284,23 @@ WriteBakedNavMesh(const IO::URI& exportFile, const NavMeshT& description, const 
     baked.max_tiles = output.params.maxTiles;
     baked.max_polys = output.params.maxPolys;
     baked.input_hash = hash;
+    if (output.tileCache)
+    {
+        const dtTileCacheParams& params = output.tileCacheParams;
+        auto cache = std::make_unique<BakedTileCacheParamsT>();
+        cache->cell_size = params.cs;
+        cache->cell_height = params.ch;
+        cache->width = params.width;
+        cache->height = params.height;
+        cache->walkable_height = params.walkableHeight;
+        cache->walkable_radius = params.walkableRadius;
+        cache->walkable_climb = params.walkableClimb;
+        cache->max_simplification_error = params.maxSimplificationError;
+        cache->max_tiles = params.maxTiles;
+        cache->max_obstacles = params.maxObstacles;
+        baked.tile_cache = std::move(cache);
+        baked.area_flags.assign(output.areaFlags, output.areaFlags + 64);
+    }
     for (const Tile& tile : output.tiles)
     {
         auto bakedTile = std::make_unique<BakedNavTileT>();
@@ -360,9 +380,44 @@ BakeNavMesh(const IO::URI& workFile, const IO::URI& exportFile, bool force)
     {
         return BakeResult::Failed;
     }
-    n_printf("Baked navmesh '%s': %d of %d x %d tiles, %d polygons\n",
-        exportFile.LocalPath().AsCharPtr(), stats.builtTiles, stats.tilesX, stats.tilesZ, stats.polygons);
+    if (output.tileCache)
+    {
+        n_printf("Baked navmesh '%s' with a tile cache: %d of %d x %d tiles, %d layers\n",
+            exportFile.LocalPath().AsCharPtr(), stats.builtTiles, stats.tilesX, stats.tilesZ, stats.layers);
+    }
+    else
+    {
+        n_printf("Baked navmesh '%s': %d of %d x %d tiles, %d polygons\n",
+            exportFile.LocalPath().AsCharPtr(), stats.builtTiles, stats.tilesX, stats.tilesZ, stats.polygons);
+    }
     return BakeResult::Baked;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+IsTileCacheNavMesh(const BakedNavMesh* baked)
+{
+    return baked != nullptr && baked->tile_cache() != nullptr;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static dtNavMeshParams
+BakedParams(const BakedNavMesh* baked)
+{
+    dtNavMeshParams params;
+    memset(&params, 0, sizeof(params));
+    params.orig[0] = baked->origin()->x();
+    params.orig[1] = baked->origin()->y();
+    params.orig[2] = baked->origin()->z();
+    params.tileWidth = baked->tile_width();
+    params.tileHeight = baked->tile_height();
+    params.maxTiles = baked->max_tiles();
+    params.maxPolys = baked->max_polys();
+    return params;
 }
 
 //------------------------------------------------------------------------------
@@ -375,22 +430,19 @@ CreateDetourNavMesh(const BakedNavMesh* baked)
     {
         return nullptr;
     }
-    BuildOutput output;
-    memset(&output.params, 0, sizeof(output.params));
-    output.params.orig[0] = baked->origin()->x();
-    output.params.orig[1] = baked->origin()->y();
-    output.params.orig[2] = baked->origin()->z();
-    output.params.tileWidth = baked->tile_width();
-    output.params.tileHeight = baked->tile_height();
-    output.params.maxTiles = baked->max_tiles();
-    output.params.maxPolys = baked->max_polys();
+    if (IsTileCacheNavMesh(baked))
+    {
+        n_warning("CreateDetourNavMesh: '%s' holds tile cache layers, use CreateTileCacheNavMesh\n", baked->name() ? baked->name()->c_str() : "");
+        return nullptr;
+    }
+    const dtNavMeshParams params = BakedParams(baked);
 
     dtNavMesh* navMesh = dtAllocNavMesh();
     if (navMesh == nullptr)
     {
         return nullptr;
     }
-    if (dtStatusFailed(navMesh->init(&output.params)))
+    if (dtStatusFailed(navMesh->init(&params)))
     {
         dtFreeNavMesh(navMesh);
         return nullptr;
@@ -412,6 +464,65 @@ CreateDetourNavMesh(const BakedNavMesh* baked)
             dtFreeNavMesh(navMesh);
             return nullptr;
         }
+    }
+    return navMesh;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+TileCacheNavMesh*
+CreateTileCacheNavMesh(const BakedNavMesh* baked)
+{
+    if (baked == nullptr || baked->origin() == nullptr || baked->tiles() == nullptr || !IsTileCacheNavMesh(baked))
+    {
+        return nullptr;
+    }
+    const BakedTileCacheParams* cache = baked->tile_cache();
+    dtTileCacheParams cacheParams;
+    memset(&cacheParams, 0, sizeof(cacheParams));
+    cacheParams.orig[0] = baked->origin()->x();
+    cacheParams.orig[1] = baked->origin()->y();
+    cacheParams.orig[2] = baked->origin()->z();
+    cacheParams.cs = cache->cell_size();
+    cacheParams.ch = cache->cell_height();
+    cacheParams.width = cache->width();
+    cacheParams.height = cache->height();
+    cacheParams.walkableHeight = cache->walkable_height();
+    cacheParams.walkableRadius = cache->walkable_radius();
+    cacheParams.walkableClimb = cache->walkable_climb();
+    cacheParams.maxSimplificationError = cache->max_simplification_error();
+    cacheParams.maxTiles = cache->max_tiles();
+    cacheParams.maxObstacles = cache->max_obstacles();
+
+    // areas without flags in the file stay walkable, like a static bake treats them
+    unsigned short areaFlags[64];
+    for (int i = 0; i < 64; i++)
+    {
+        areaFlags[i] = i == 0 ? 0 : PolyFlag_Walk;
+    }
+    if (baked->area_flags() != nullptr)
+    {
+        for (uint32_t i = 0; i < Math::min(baked->area_flags()->size(), 64u); i++)
+        {
+            areaFlags[i] = baked->area_flags()->Get(i);
+        }
+    }
+
+    Util::Array<TileCacheLayer> layers;
+    for (const BakedNavTile* tile : *baked->tiles())
+    {
+        if (tile->data() != nullptr && tile->data()->size() > 0)
+        {
+            layers.Append({ tile->data()->data(), (int)tile->data()->size() });
+        }
+    }
+    TileCacheNavMesh* navMesh = new TileCacheNavMesh();
+    if (!navMesh->Setup(BakedParams(baked), cacheParams, areaFlags, layers))
+    {
+        n_warning("CreateTileCacheNavMesh: '%s' could not be set up\n", baked->name() ? baked->name()->c_str() : "");
+        delete navMesh;
+        return nullptr;
     }
     return navMesh;
 }

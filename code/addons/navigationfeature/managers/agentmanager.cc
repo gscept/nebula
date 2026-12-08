@@ -57,6 +57,8 @@ struct AgentManager::CrowdRecord
     int capacity = 0;
     /// an agent didn't fit, the crowd is made again bigger with the next update
     bool grow = false;
+    /// the areas cost differently, the agents don't take the visibility shortcut, which ignores the costs
+    bool mixedCosts = false;
 };
 
 struct AgentManager::AgentRecord
@@ -254,6 +256,12 @@ GetCrowd(Game::World* world, Navigation::NavMeshId navMesh)
     }
     filter->setIncludeFlags(source.includeFlags);
     filter->setExcludeFlags(source.excludeFlags);
+    // area 0 isn't walkable, its cost doesn't count
+    bool mixedCosts = false;
+    for (int i = 1; i < 64; i++)
+    {
+        mixedCosts |= source.areaCost[i] != source.areaCost[1];
+    }
 
     AgentManager::CrowdRecord* crowd = new AgentManager::CrowdRecord();
     crowd->world = world;
@@ -261,6 +269,7 @@ GetCrowd(Game::World* world, Navigation::NavMeshId navMesh)
     crowd->mesh = mesh;
     crowd->crowd = detourCrowd;
     crowd->capacity = capacity;
+    crowd->mixedCosts = mixedCosts;
     AgentAccess::Crowds().Append(crowd);
     if (capacity > MinCrowdAgents)
     {
@@ -296,8 +305,13 @@ JoinCrowd(AgentManager::AgentRecord* agent, const NavAgent& component)
     params.collisionQueryRange = kind.agent_radius * 12.0f;
     params.pathOptimizationRange = kind.agent_radius * 30.0f;
     params.separationWeight = 2.0f;
-    params.updateFlags = DT_CROWD_ANTICIPATE_TURNS | DT_CROWD_OPTIMIZE_VIS | DT_CROWD_OPTIMIZE_TOPO |
-        DT_CROWD_OBSTACLE_AVOIDANCE | DT_CROWD_SEPARATION;
+    params.updateFlags = DT_CROWD_ANTICIPATE_TURNS | DT_CROWD_OPTIMIZE_TOPO | DT_CROWD_OBSTACLE_AVOIDANCE | DT_CROWD_SEPARATION;
+    // the visibility shortcut raycasts over any walkable polygon, whatever its area costs. With areas of different
+    // costs it cuts across the expensive ones the path went around, the searched corridor is kept then
+    if (!crowd->mixedCosts)
+    {
+        params.updateFlags |= DT_CROWD_OPTIMIZE_VIS;
+    }
     params.obstacleAvoidanceType = 0;
     params.queryFilterType = 0;
 
@@ -982,6 +996,31 @@ GetAgentVelocity(Game::World* world, Game::Entity entity)
     }
     // the one of the last step, the crowd may be stepping in its job
     return agent->velocity;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The crowd only reads the NavAgent when the agent joins it, so the speed is put in both
+*/
+void
+SetAgentMaxSpeed(Game::World* world, Game::Entity entity, float maxSpeed)
+{
+    if (!world->HasComponent<NavAgent>(entity))
+    {
+        return;
+    }
+    NavAgent component = world->GetComponent<NavAgent>(entity);
+    component.maxSpeed = Math::max(maxSpeed, 0.0f);
+    world->SetComponent<NavAgent>(entity, component);
+
+    AgentManager::WaitForCrowds();
+    AgentManager::AgentRecord* agent = FindAgent(world, entity);
+    if (agent != nullptr && agent->crowd != nullptr)
+    {
+        dtCrowdAgentParams params = agent->crowd->crowd->getAgent(agent->index)->params;
+        params.maxSpeed = component.maxSpeed;
+        agent->crowd->crowd->updateAgentParameters(agent->index, &params);
+    }
 }
 
 //------------------------------------------------------------------------------

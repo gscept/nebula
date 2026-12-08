@@ -8,6 +8,7 @@
 
 #include "navbuild/navmeshbuilder.h"
 #include "navbuild/geometrysources.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 
@@ -56,10 +57,22 @@ struct NavQuery
     dtNavMesh* mesh = nullptr;
     dtNavMeshQuery* query = nullptr;
     dtQueryFilter filter;
+    bool ownsMesh = true;
 
     explicit NavQuery(const BuildOutput& output)
     {
         this->mesh = CreateDetourNavMesh(output);
+        this->Setup();
+    }
+    /// a query on a navmesh someone else owns, like a tile cache's
+    explicit NavQuery(dtNavMesh* navMesh) :
+        mesh(navMesh),
+        ownsMesh(false)
+    {
+        this->Setup();
+    }
+    void Setup()
+    {
         if (this->mesh != nullptr)
         {
             this->query = dtAllocNavMeshQuery();
@@ -69,7 +82,10 @@ struct NavQuery
     ~NavQuery()
     {
         dtFreeNavMeshQuery(this->query);
-        dtFreeNavMesh(this->mesh);
+        if (this->ownsMesh)
+        {
+            dtFreeNavMesh(this->mesh);
+        }
     }
     bool IsValid() const
     {
@@ -521,6 +537,111 @@ NavBuildTest::Run()
         VERIFY(Math::abs(t - 10.0f) < 0.3f);
         VERIFY(RaycastNavMesh(*nav.mesh, Math::point(0.0f, 30.0f, -20.0f), Math::vector(1.0f, -1.0f, 1.0f), t));
         VERIFY(!RaycastNavMesh(*nav.mesh, Math::point(60.0f, 10.0f, 60.0f), Math::vector(0.0f, -1.0f, 0.0f), t));
+    }
+
+    // with a tile cache the same square is baked as layers, which a TileCacheNavMesh builds tiles from
+    {
+        BuildInput input = MakeInput();
+        input.meshes.Append(MakeQuad(40.0f));
+        input.tileCache = true;
+        input.maxObstacles = 8;
+        input.areaFlags[9] = 1 << 1;
+        AreaVolume volume;
+        volume.points.Append(Math::vec3(30, 0, 30));
+        volume.points.Append(Math::vec3(38, 0, 30));
+        volume.points.Append(Math::vec3(38, 0, 38));
+        volume.points.Append(Math::vec3(30, 0, 38));
+        volume.minY = -1.0f;
+        volume.maxY = 1.0f;
+        volume.area = 9;
+        input.areas.Append(volume);
+        BuildOutput output;
+        BuildStats stats;
+        VERIFY(BuildNavMesh(input, output, &stats));
+        VERIFY(output.tileCache);
+        VERIFY(stats.builtTiles == 9);
+        VERIFY(stats.layers == 9);
+        VERIFY(output.tiles.Size() == 9);
+        VERIFY(output.tileCacheParams.maxObstacles == 8);
+        VERIFY(output.tileCacheParams.width == input.settings.tile_size);
+        VERIFY(CreateDetourNavMesh(output) == nullptr);
+
+        TileCacheNavMesh* tileCache = CreateTileCacheNavMesh(output);
+        VERIFY(tileCache != nullptr);
+        if (tileCache != nullptr)
+        {
+            NavQuery nav(tileCache->GetNavMesh());
+            VERIFY(nav.IsValid());
+            const float start[3] = { 4.0f, 0.0f, 4.0f };
+            const float end[3] = { 4.0f, 0.0f, 36.0f };
+            VERIFY(nav.CompletePath(start, end));
+            // the areas and their flags are kept in the layers
+            VERIFY(nav.Area(34.0f, 0.0f, 34.0f) == 9);
+            VERIFY(nav.Flags(34.0f, 0.0f, 34.0f) == (1 << 1));
+            VERIFY(nav.Area(10.0f, 0.0f, 10.0f) == DefaultWalkableArea);
+
+            // a wall across the square cuts it in two once the tiles are rebuilt
+            const TileCacheNavMesh::ObstacleId wall = tileCache->AddBox(Math::vec3(20.0f, 0.0f, 20.0f), Math::vec3(25.0f, 2.0f, 0.5f), 0.0f);
+            VERIFY(wall != 0);
+            VERIFY(!tileCache->IsUpToDate());
+            VERIFY(nav.CompletePath(start, end));
+            bool done = false;
+            for (int i = 0; i < 100 && !done; i++)
+            {
+                done = tileCache->Update(0.016f, 4);
+            }
+            VERIFY(done);
+            VERIFY(!nav.CompletePath(start, end));
+            // the surface is kept the agent radius away from the box
+            float nearest[3];
+            VERIFY(nav.Nearest(4.0f, 0.0f, 21.2f, nearest) != 0);
+            VERIFY(nearest[2] >= 20.0f + 0.5f + input.agent.agent_radius - input.settings.cell_size * 2.0f);
+
+            // removing it joins the halves again
+            VERIFY(tileCache->Remove(wall));
+            VERIFY(!tileCache->Remove(wall + 1));
+            done = false;
+            for (int i = 0; i < 100 && !done; i++)
+            {
+                done = tileCache->Update(0.016f, 4);
+            }
+            VERIFY(done);
+            VERIFY(nav.CompletePath(start, end));
+
+            // turned by 90 degrees the same wall cuts the other way, with bounds of its own size
+            const float right[3] = { 36.0f, 0.0f, 4.0f };
+            const TileCacheNavMesh::ObstacleId turned = tileCache->AddBox(Math::vec3(20.0f, 0.0f, 20.0f), Math::vec3(25.0f, 2.0f, 0.5f), N_PI * 0.5f);
+            VERIFY(turned != 0);
+            for (int i = 0; i < 100 && !tileCache->Update(0.016f, 4); i++) {}
+            VERIFY(tileCache->IsUpToDate());
+            VERIFY(!nav.CompletePath(start, right));
+            VERIFY(nav.CompletePath(start, end));
+            VERIFY(tileCache->Remove(turned));
+            for (int i = 0; i < 100 && !tileCache->Update(0.016f, 4); i++) {}
+
+            // Detour bounds a slanted box by a square around its longer side, and an obstacle remembers
+            // only DT_MAX_TOUCHED_TILES tile layers: one that covers more is refused instead of cutting part of it
+            VERIFY(tileCache->AddBox(Math::vec3(20.0f, 0.0f, 20.0f), Math::vec3(25.0f, 2.0f, 0.5f), 0.3f) == 0);
+            VERIFY(tileCache->AddCylinder(Math::vec3(20.0f, 0.0f, 20.0f), 30.0f, 3.0f) == 0);
+            VERIFY(tileCache->IsUpToDate());
+
+            // a cylinder blocks a narrow spot too
+            const TileCacheNavMesh::ObstacleId post = tileCache->AddCylinder(Math::vec3(10.0f, -1.0f, 10.0f), 2.0f, 3.0f);
+            VERIFY(post != 0);
+            for (int i = 0; i < 100 && !tileCache->Update(0.016f, 4); i++) {}
+            float onPost[3];
+            const dtPolyRef ref = nav.Nearest(10.0f, 0.0f, 10.0f, onPost);
+            VERIFY(ref == 0 || Math::abs(onPost[0] - 10.0f) + Math::abs(onPost[2] - 10.0f) > 2.0f);
+            delete tileCache;
+        }
+
+        // a tile cache tile has to fit a layer, 255 cells with its border
+        BuildInput wide = MakeInput();
+        wide.meshes.Append(MakeQuad(40.0f));
+        wide.tileCache = true;
+        wide.settings.tile_size = 300;
+        BuildOutput wideOutput;
+        VERIFY(!BuildNavMesh(wide, wideOutput));
     }
 
     // invalid input fails without tiles
