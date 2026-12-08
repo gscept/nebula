@@ -50,6 +50,11 @@ table VegetationMesh
 	slope_threshold : float = 0.5;
 	height_threshold : float = 1.0;
 	density : float = 1.0;
+	// each plant is scaled by a random factor between these
+	min_scale : float = 1.0;
+	max_scale : float = 1.0;
+	// 0 stands the plants up straight, 1 tilts them to the ground's normal
+	normal_alignment : float = 1.0;
 }
 
 root_type TerrainResource;

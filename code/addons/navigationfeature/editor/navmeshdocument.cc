@@ -686,6 +686,17 @@ NavMeshDocument::DrawSettings()
         ImGui::DragFloat("Height", &agent.agent_height, 0.01f, 0.1f, 20.0f, "%.2f m");
         ImGui::DragFloat("Max climb", &agent.agent_max_climb, 0.01f, 0.0f, 10.0f, "%.2f m");
     }
+    if (ImGui::CollapsingHeader("Obstacles"))
+    {
+        ImGui::Checkbox("Tile cache", &this->description.tile_cache);
+        ImGui::SetItemTooltip("Bake tile cache layers, so obstacles can be cut out of the navmesh at runtime. Its surface\n"
+            "is then the polygons, without the detail mesh, and it takes more memory and load time");
+        if (this->description.tile_cache)
+        {
+            ImGui::DragInt("Max obstacles", &this->description.max_obstacles, 1.0f, 1, 65535);
+            ImGui::SetItemTooltip("Obstacles the navmesh holds at once");
+        }
+    }
     if (ImGui::CollapsingHeader("Build settings"))
     {
         ImGui::DragFloat("Cell size", &settings.cell_size, 0.01f, 0.05f, 5.0f, "%.2f m");

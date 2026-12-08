@@ -1,36 +1,35 @@
 //------------------------------------------------------------------------------
 //
-//    Skeleton resource type
+//    Particle effect work file
+//
+//    The emitters as the runtime has them, with what only the editor uses.
+//    Packaging leaves that out and writes the runtime's ParticleResource.
 //
 //    (C) 2026 Individual contributors, see AUTHORS file
-include "foundation/math.fbs";
+//------------------------------------------------------------------------------
+include "render/particleresource.fbs";
 
 namespace ToolkitUtil;
 
-table ParticleResource
+table ParticleEmitterWork
 {
-	emitters: [EmitterInstance];
+	emitter : Render.ParticleEmitter;
+	/// a disabled emitter is kept in the work file but not packaged
+	enabled : bool = true;
+	/// while an emitter is solo the preview plays only the solo ones
+	solo : bool = false;
+	notes : string;
 }
 
-table EmitterInstance
+table ParticleWork
 {
-	name : string;
-	translation : Flat.Vec3 (native_inline);
-	rotation : Flat.Quat (native_inline);
-	material : string;
-	float_attrs : [float];
-	bool_attrs : [bool];
-	int_attrs : [int];
-	curve_attrs : [EmitterCurveData];
+	emitters : [ParticleEmitterWork];
+	/// playback speed of the preview
+	preview_speed : float = 1.0;
+	/// where the effect was converted from, for importing it again
+	source : string;
 }
 
-table EmitterCurveData
-{
-	values : [float];
-	limits : [float];
-	key_positions : [float];
-}
-
-root_type ParticleResource;
-file_identifier "PART";
+root_type ParticleWork;
+file_identifier "PARW";
 file_extension "napar";

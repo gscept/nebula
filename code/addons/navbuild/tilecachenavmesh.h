@@ -1,0 +1,152 @@
+#pragma once
+//------------------------------------------------------------------------------
+/**
+    Navigation::Build::TileCacheNavMesh
+
+    A Detour navmesh whose tiles are built from compressed tile cache layers, so that
+    obstacles can be added and removed at runtime. Adding or removing one only queues
+    a request, the tiles it touches are rebuilt by Update, so the navmesh changes a
+    frame or more later. Polygons of rebuilt tiles get new refs, paths through them
+    have to be searched again, which a Detour crowd does by itself.
+
+    Obstacles are cut out of the walkable surface widened by the agent radius, like the
+    baked surface keeps the radius away from walls, at the resolution of the cells. A box
+    only turns around the vertical axis.
+
+    Detour takes the queued requests in one batch and drops, without a word, the tiles past its
+    64th that the batch touches, and the obstacles still count as done. So a change that would
+    overflow the batch first rebuilds every tile that is waiting, which can take a while for a
+    burst of big obstacles but never leaves an obstacle out of the navmesh.
+
+    The layers are compressed with zlib.
+
+    @copyright
+    (C) 2026 Individual contributors, see AUTHORS file
+*/
+//------------------------------------------------------------------------------
+#include "util/array.h"
+#include "math/vec3.h"
+#include "DetourNavMesh.h"
+#include "DetourTileCache.h"
+#include "DetourTileCacheBuilder.h"
+
+namespace Navigation
+{
+namespace Build
+{
+
+/// one compressed tile cache layer, as dtBuildTileCacheLayer produced it
+struct TileCacheLayer
+{
+    const unsigned char* data = nullptr;
+    int size = 0;
+};
+
+/// compresses tile cache layers with zlib
+class ZlibTileCacheCompressor : public dtTileCacheCompressor
+{
+public:
+    int maxCompressedSize(const int bufferSize) override;
+    dtStatus compress(const unsigned char* buffer, const int bufferSize, unsigned char* compressed, const int maxCompressedSize, int* compressedSize) override;
+    dtStatus decompress(const unsigned char* compressed, const int compressedSize, unsigned char* buffer, const int maxBufferSize, int* bufferSize) override;
+};
+
+class TileCacheNavMesh
+{
+public:
+    /// an obstacle, 0 is none
+    typedef dtObstacleRef ObstacleId;
+    /// obstacle requests a tile cache takes between two updates
+    static constexpr int MaxRequests = 64;
+
+    /// constructor
+    TileCacheNavMesh();
+    /// destructor, frees the navmesh
+    ~TileCacheNavMesh();
+
+    /// set up from layers, which are copied, and build every tile
+    bool Setup(const dtNavMeshParams& meshParams, const dtTileCacheParams& cacheParams, const unsigned short* areaFlags, const Util::Array<TileCacheLayer>& layers);
+
+    /// the navmesh, its tiles change when obstacles do
+    dtNavMesh* GetNavMesh() const;
+    /// the tile cache
+    dtTileCache* GetTileCache() const;
+
+    /// add a vertical cylinder standing on base, returns 0 if the request queue or the obstacle pool is full or it covers more than DT_MAX_TOUCHED_TILES tile layers
+    ObstacleId AddCylinder(const Math::vec3& base, float radius, float height);
+    /// add a box, turned by yRadians around the vertical axis, returns 0 if the request queue or the obstacle pool is full or it covers more than DT_MAX_TOUCHED_TILES tile layers
+    ObstacleId AddBox(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians);
+    /// remove an obstacle, false if it doesn't exist or the request queue is full
+    bool Remove(ObstacleId obstacle);
+    /// rebuild tiles where obstacles changed, at most maxTiles of them. Returns true when the navmesh is up to date
+    bool Update(float dt, int maxTiles);
+    /// true when every obstacle request is in the tiles
+    bool IsUpToDate() const;
+
+private:
+    /// false, with a warning, if an obstacle with these bounds covers more tile layers than it can remember
+    bool FitsTouchedTiles(const float* bmin, const float* bmax) const;
+    /// the tile layers within bounds, at most DT_MAX_TOUCHED_TILES like Detour remembers
+    int TouchedTiles(const float* bmin, const float* bmax, dtCompressedTileRef* tiles) const;
+    /// rebuild every waiting tile first if a request touching these tiles wouldn't fit in the batch
+    void MakeRoom(const dtCompressedTileRef* tiles, int count);
+    /// note a queued request touching these tiles
+    void Queue(const dtCompressedTileRef* tiles, int count);
+    /// one Detour update, keeping track of the batch
+    bool Step(float dt);
+    /// rebuild until every request is in the tiles
+    void Flush();
+
+    /// gives the polygons of built tiles the flags of their area
+    struct MeshProcess : public dtTileCacheMeshProcess
+    {
+        unsigned short areaFlags[64];
+        void process(struct dtNavMeshCreateParams* params, unsigned char* polyAreas, unsigned short* polyFlags) override;
+    };
+
+    dtNavMesh* navMesh;
+    dtTileCache* tileCache;
+    dtTileCacheAlloc alloc;
+    ZlibTileCacheCompressor compressor;
+    MeshProcess meshProcess;
+    float agentRadius;
+    bool upToDate;
+
+    /// the tiles the requests queued since Detour took the last batch touch, and how many requests
+    Util::Array<dtCompressedTileRef> batch;
+    int batchRequests;
+    /// tiles of the batches Detour took and hasn't rebuilt yet, it only takes a new batch when this is 0
+    int waitingTiles;
+    /// tiles Detour takes in one batch, DT_TILECACHE's MAX_UPDATE
+    static constexpr int MaxBatchTiles = 64;
+};
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline dtNavMesh*
+TileCacheNavMesh::GetNavMesh() const
+{
+    return this->navMesh;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline dtTileCache*
+TileCacheNavMesh::GetTileCache() const
+{
+    return this->tileCache;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline bool
+TileCacheNavMesh::IsUpToDate() const
+{
+    return this->upToDate;
+}
+
+} // namespace Build
+} // namespace Navigation

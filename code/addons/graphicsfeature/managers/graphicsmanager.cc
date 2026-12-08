@@ -20,6 +20,7 @@
 #include "io/ioserver.h"
 #include "lighting/lightcontext.h"
 #include "decals/decalcontext.h"
+#include "particles/particlecontext.h"
 #include "gi/ddgicontext.h"
 #include "terrain/terraincontext.h"
 #include "fog/volumetricfogcontext.h"
@@ -124,6 +125,33 @@ RegisterModelEntity(
         },
         stage
     );
+}
+
+//------------------------------------------------------------------------------
+/**
+    The particle context registers the entity with the model and visibility contexts once the
+    effect is loaded, so they are only let go of when that happened
+*/
+void
+DeregisterParticleEntity(Particle const* particle)
+{
+    if ((Graphics::GraphicsEntityId)particle->graphicsEntityId == Graphics::InvalidGraphicsEntityId)
+    {
+        return;
+    }
+    if (Visibility::ObservableContext::IsEntityRegistered(particle->graphicsEntityId))
+    {
+        Visibility::ObservableContext::DeregisterEntity(particle->graphicsEntityId);
+    }
+    if (Models::ModelContext::IsEntityRegistered(particle->graphicsEntityId))
+    {
+        Models::ModelContext::DeregisterEntity(particle->graphicsEntityId);
+    }
+    if (Particles::ParticleContext::IsEntityRegistered(particle->graphicsEntityId))
+    {
+        Particles::ParticleContext::DeregisterEntity(particle->graphicsEntityId);
+    }
+    Graphics::DestroyEntity(particle->graphicsEntityId);
 }
 
 //------------------------------------------------------------------------------
@@ -333,6 +361,13 @@ GraphicsManager::OnDecay()
         DeregisterModelEntity(data + i);
     }
 
+    Game::ComponentDecayBuffer const particleDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<Particle>());
+    Particle* particleData = (Particle*)particleDecayBuffer.buffer;
+    for (int i = 0; i < particleDecayBuffer.size; i++)
+    {
+        DeregisterParticleEntity(particleData + i);
+    }
+
     Game::ComponentDecayBuffer const pointLightDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<PointLight>());
     PointLight* pointLightData = (PointLight*)pointLightDecayBuffer.buffer;
     for (int i = 0; i < pointLightDecayBuffer.size; i++)
@@ -406,6 +441,31 @@ GraphicsManager::InitUpdateModelTransformProcessor()
             {
                 Math::mat4 worldTransform = Math::trs(pos, orient, scale);
                 Models::ModelContext::SetTransform(model.graphicsEntityId, worldTransform);
+            }
+        )
+        .Build();
+}
+
+//------------------------------------------------------------------------------
+/**
+    A particle effect follows its entity like a model, the particle context reads the world
+    transform from the model context
+*/
+void
+GraphicsManager::InitUpdateParticleTransformProcessor()
+{
+    Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+    Game::ProcessorBuilder(world, "GraphicsManager.UpdateParticleTransforms"_atm)
+        .Excluding<Game::Static>()
+        .Func(
+            [](Game::World* world,
+               Game::Position const& pos,
+               Game::Orientation const& orient,
+               Game::Scale const& scale,
+               GraphicsFeature::Particle const& particle)
+            {
+                Math::mat4 worldTransform = Math::trs(pos, orient, scale);
+                Models::ModelContext::SetTransform(particle.graphicsEntityId, worldTransform);
             }
         )
         .Build();
@@ -546,6 +606,7 @@ GraphicsManager::OnActivate()
 {
     Manager::OnActivate();
     this->InitUpdateModelTransformProcessor();
+    this->InitUpdateParticleTransformProcessor();
     this->InitUpdateLightTransformProcessor();
     this->InitUpdateDecalTransformProcessor();
     this->InitUpdateDDGIVolumeTransformProcessor();
@@ -653,19 +714,50 @@ GraphicsManager::InitAreaLight(Game::World* world, Game::Entity entity, AreaLigh
 void
 GraphicsManager::InitDecal(Game::World* world, Game::Entity entity, Decal* decal)
 {
-    //decal->graphicsEntityId = Graphics::CreateEntity().id;
-    //Game::Position pos = world->GetComponent<Game::Position>(entity);
-    //Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
-    //Game::Scale scale = world->GetComponent<Game::Scale>(entity);
-    //Decals::DecalContext::RegisterEntity(decal->graphicsEntityId);
-    //Decals::DecalContext::SetupDecalPBR(
-    //    decal->graphicsEntityId,
-    //    transform,
-    //    decal->resource, // TODO: load resource
-    //
-    //);
-    //Math::mat4 transform = Math::trs(pos, rot, scale);
-    //Decals::DecalContext::SetTransform(decal->graphicsEntityId, transform);
+    decal->graphicsEntityId = Graphics::InvalidGraphicsEntityId.id;
+    if (!decal->albedo.IsValid())
+    {
+        return;
+    }
+    const Graphics::GraphicsEntityId gfxId = Graphics::CreateEntity();
+    decal->graphicsEntityId = gfxId.id;
+    Game::Position pos = world->GetComponent<Game::Position>(entity);
+    Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
+    Game::Scale scale = world->GetComponent<Game::Scale>(entity);
+    Decals::DecalContext::RegisterEntity(gfxId);
+    Decals::DecalContext::SetupDecalPBR(
+        gfxId,
+        Math::trs(pos, rot, scale),
+        Resources::InvalidResourceId,
+        Resources::InvalidResourceId,
+        Resources::InvalidResourceId,
+        decal->albedoColor
+    );
+
+    // a texture is handed to the decal once it has loaded, an optional one that is not set leaves the surface's
+    using Setter = void (*)(const Graphics::GraphicsEntityId, const Resources::ResourceId);
+    auto load = [gfxId](const Resources::ResourceName& name, Setter set)
+    {
+        if (!name.IsValid())
+        {
+            return;
+        }
+        Resources::CreateResource(IO::Path::Parse(name.Value()), "decal",
+            [gfxId, set](Resources::ResourceId rid)
+            {
+                if (!Graphics::GraphicsServer::Instance()->IsValidGraphicsEntity(gfxId) || !Decals::DecalContext::IsEntityRegistered(gfxId))
+                {
+                    Resources::DiscardResource(rid);
+                    return;
+                }
+                CoreGraphics::TextureIdLock _0(rid);
+                set(gfxId, rid);
+            },
+            nullptr);
+    };
+    load(decal->albedo, &Decals::DecalContext::SetAlbedoTexture);
+    load(decal->normal, &Decals::DecalContext::SetNormalTexture);
+    load(decal->material, &Decals::DecalContext::SetMaterialTexture);
 }
 
 //------------------------------------------------------------------------------
@@ -802,6 +894,9 @@ GraphicsManager::InitTerrain(Game::World* world, Game::Entity entity, Terrain* t
         mesh.heightThreshold = vegetation->height_threshold;
         mesh.slopeThreshold = vegetation->slope_threshold;
         mesh.density = vegetation->density;
+        mesh.minScale = vegetation->min_scale;
+        mesh.maxScale = vegetation->max_scale;
+        mesh.normalAlignment = vegetation->normal_alignment;
         Vegetation::VegetationContext::SetupMesh(terrain->graphicsEntityId, mesh);
     }
 }
@@ -821,6 +916,33 @@ GraphicsManager::InitModel(Game::World* world, Game::Entity entity, Model* model
     RegisterModelEntity(
         model->graphicsEntityId, model->resource, model->anim, model->skeleton, model->stages.GetBits(0), model->raytracing, model->loop, worldTransform
     );
+}
+
+//------------------------------------------------------------------------------
+/**
+    An entity without an effect named stays without a graphics entity, so a particle component
+    can be added before its effect is picked
+*/
+void
+GraphicsManager::InitParticle(Game::World* world, Game::Entity entity, Particle* particle)
+{
+    particle->graphicsEntityId = Graphics::InvalidGraphicsEntityId.id;
+    if (!particle->resource.IsValid())
+    {
+        return;
+    }
+    particle->graphicsEntityId = Graphics::CreateEntity().id;
+    Game::Position pos = world->GetComponent<Game::Position>(entity);
+    Game::Orientation orient = world->GetComponent<Game::Orientation>(entity);
+    Game::Scale scale = world->GetComponent<Game::Scale>(entity);
+    Math::mat4 worldTransform = Math::trs(pos, orient, scale);
+
+    Particles::ParticleContext::RegisterEntity(particle->graphicsEntityId);
+    Particles::ParticleContext::Setup(particle->graphicsEntityId, IO::Path::Parse(particle->resource.Value()), particle->stages.GetBits(0), worldTransform);
+    if (particle->autoplay)
+    {
+        Particles::ParticleContext::Play(particle->graphicsEntityId, Particles::ParticleContext::RestartIfPlaying);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -893,6 +1015,23 @@ GraphicsManager::OnCleanup(Game::World* world)
             for (IndexT i = 0; i < view.numInstances; ++i)
             {
                 DeregisterLight((componentData + i)->graphicsEntityId);
+            }
+        }
+
+        Game::DestroyFilter(filter);
+    }
+    { // Particle cleanup
+        Game::Filter filter = Game::FilterBuilder().Including<Particle>().Build();
+        Game::Dataset data = world->Query(filter);
+
+        for (int v = 0; v < data.numViews; v++)
+        {
+            Game::Dataset::View const& view = data.views[v];
+            Particle const* const componentData = (Particle*)view.buffers[0];
+
+            for (IndexT i = 0; i < view.numInstances; ++i)
+            {
+                DeregisterParticleEntity(componentData + i);
             }
         }
 

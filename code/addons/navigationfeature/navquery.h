@@ -13,6 +13,13 @@
 
     Every navmesh has one Detour query, the functions run on the game thread only.
 
+    Obstacles change a navmesh baked with a tile cache: a cylinder or a box, turned around
+    the vertical axis only, is cut out of its surface, kept the agent radius away like the
+    walls of the bake. The tiles it touches are rebuilt at the start of a frame, so queries
+    and agents see it from then on. Agents whose path ran through it search a new one. A
+    navmesh takes up to 64 obstacle changes between two frames, and as many obstacles as
+    its work file allows. The obstacles of a navmesh are gone when it is reloaded.
+
     @copyright
     (C) 2026 Individual contributors, see AUTHORS file
 */
@@ -24,6 +31,9 @@
 
 namespace NavigationFeature
 {
+
+/// an obstacle on a tile cache navmesh, 0 is none
+typedef uint32_t ObstacleId;
 
 struct QueryFilter
 {
@@ -77,6 +87,17 @@ NavPath FindPath(Navigation::NavMeshId navMesh, const Math::point& start, const 
 bool Raycast(Navigation::NavMeshId navMesh, const Math::point& start, const Math::point& end, Math::point& outHit, const QueryFilter* filter = nullptr);
 /// a random point on the surface, every area of surface is as likely. Returns false if the navmesh has none the filter lets through
 bool RandomPoint(Navigation::NavMeshId navMesh, Math::point& outPoint, const QueryFilter* filter = nullptr);
+/// true if the navmesh was baked with a tile cache, only those take obstacles
+bool HasTileCache(Navigation::NavMeshId navMesh);
+/// cut a vertical cylinder standing on base out of the surface. Returns 0 if the navmesh has no tile cache or no room for it
+ObstacleId AddCylinderObstacle(Navigation::NavMeshId navMesh, const Math::point& base, float radius, float height);
+/// cut a box out of the surface, turned by yRotation radians around the vertical axis. Returns 0 if the navmesh has no tile cache or no room for it
+ObstacleId AddBoxObstacle(Navigation::NavMeshId navMesh, const Math::point& center, const Math::vec3& halfExtents, float yRotation);
+/// give the surface under an obstacle back. Returns false if there is no such obstacle or no room for the change this frame
+bool RemoveObstacle(Navigation::NavMeshId navMesh, ObstacleId obstacle);
+/// true when the surface has every obstacle change, false while tiles wait to be rebuilt
+bool ObstaclesUpToDate(Navigation::NavMeshId navMesh);
+
 /// a random point on the surface which is connected to the center, on a polygon the circle touches, so it may be up to a polygon outside the radius. Returns false if there is none
 bool RandomPointAround(Navigation::NavMeshId navMesh, const Math::point& center, float radius, Math::point& outPoint, const QueryFilter* filter = nullptr);
 

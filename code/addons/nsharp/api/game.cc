@@ -11,6 +11,7 @@
 #include "basegamefeature/components/position.h"
 #include "basegamefeature/components/orientation.h"
 #include "basegamefeature/components/scale.h"
+#include "basegamefeature/prefab.h"
 
 namespace Scripting
 {
@@ -398,6 +399,22 @@ float
 TimeGetGlobalTimeFactor()
 {
     return Game::Time::GetGlobalTimeFactor();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+uint64_t
+PrefabInstantiate(uint32_t worldId, const char* path, Math::vec3 position, Math::quat orientation)
+{
+    Game::World* world = Game::GetWorld(worldId);
+    if (world == nullptr || path == nullptr)
+        return uint64_t(Game::Entity::Invalid());
+
+    Util::Array<Game::Entity> entities = BaseGameFeature::InstantiatePrefab(world, IO::URI(path), position, orientation);
+    if (entities.IsEmpty())
+        return uint64_t(Game::Entity::Invalid());
+    return uint64_t(entities[0]);
 }
 
 } // namespace Api

@@ -123,6 +123,11 @@ public:
 
     static void ReleaseShapeForEntity(Game::World*, Game::Entity);
 
+    /// builds what is queued now instead of at the next physics frame. The queue is otherwise drained inside
+    /// the physics frame, which runs after OnFrame and only when a fixed step is due, so a query made from
+    /// OnFrame would not see the colliders of a level that was just loaded or of entities created since
+    static void FlushQueued();
+
     /// decay callback of the collider components, see MarkShapeChanged
     template <typename COMPONENT_TYPE>
     static void OnColliderComponentDecay(Game::World*, Game::Entity, COMPONENT_TYPE*);

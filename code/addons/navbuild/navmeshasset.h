@@ -31,7 +31,7 @@ namespace Build
 {
 
 /// part of every input hash, bump it when the builder output changes for the same input
-static constexpr uint32_t BuilderVersion = 1;
+static constexpr uint32_t BuilderVersion = 2;
 
 enum class BakeResult
 {
@@ -56,8 +56,12 @@ BakeResult BakeNavMesh(const IO::URI& workFile, const IO::URI& exportFile, bool 
 
 /// check that a buffer holds a baked navmesh
 bool IsBakedNavMesh(const void* data, SizeT size);
-/// create a Detour navmesh from baked data, the tile data is copied. Free with dtFreeNavMesh
+/// true if the baked navmesh holds tile cache layers, which CreateTileCacheNavMesh loads
+bool IsTileCacheNavMesh(const BakedNavMesh* baked);
+/// create a Detour navmesh from baked data, the tile data is copied. Free with dtFreeNavMesh. Null for a tile cache navmesh
 dtNavMesh* CreateDetourNavMesh(const BakedNavMesh* baked);
+/// create a tile cache navmesh from baked data, the layers are copied and every tile is built. Null for a static navmesh
+TileCacheNavMesh* CreateTileCacheNavMesh(const BakedNavMesh* baked);
 
 } // namespace Build
 } // namespace Navigation

@@ -215,7 +215,6 @@ private:
     // size dependent targets
     SizeT width, height;
     CoreGraphics::TextureId stencil;
-    CoreGraphics::TextureViewId stencilView;
     CoreGraphics::PipelineStage stencilStage;
     Util::Array<RenderTarget*> layers;
     SizeT numLayers;

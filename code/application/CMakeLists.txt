@@ -66,6 +66,8 @@ nebula_begin_module(application)
             level.cc
             levelparser.h
             levelparser.cc
+            prefab.h
+            prefab.cc
         )
         fips_dir(basegamefeature/managers)
             fips_files(

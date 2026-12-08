@@ -7,10 +7,28 @@
         "default": -1,
         "hideInInspector": true
       },
-      "texture": {
+      "albedo": {
         "type": "resource",
         "resourceType": "tex",
-        "description": "The texture that should be projected"
+        "default": "",
+        "description": "Projected on the surfaces in the entity's box, along its z axis. The alpha is the decal's opacity"
+      },
+      "albedoColor": {
+        "type": "bool",
+        "default": true,
+        "description": "Lay the albedo's color on the surface, off takes only its alpha as the opacity of the normal and material maps"
+      },
+      "normal": {
+        "type": "resource",
+        "resourceType": "tex",
+        "default": "",
+        "description": "Optional, the normal in the decal's x, y and -z axes, x and y in red and green. Empty keeps the surface's normal"
+      },
+      "material": {
+        "type": "resource",
+        "resourceType": "tex",
+        "default": "",
+        "description": "Optional, metallic in red and roughness in green. Empty keeps the surface's"
       }
     }
   }

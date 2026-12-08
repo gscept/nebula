@@ -208,6 +208,11 @@
                                     "batch": {
                                         "name": "ParticleLit"
                                     }
+                                },
+                                {
+                                    "batch": {
+                                        "name": "ParticleUnlit"
+                                    }
                                 }
                             ]
                         }

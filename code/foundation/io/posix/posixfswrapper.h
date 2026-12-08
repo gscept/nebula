@@ -93,6 +93,8 @@ public:
     static Util::String GetTempDirectory();
     /// get path to the current application directory (for home: standard assign)
     static Util::String GetHomeDirectory();
+    /// get path to the current user's appdata directory (for appdata: standard assign)
+    static Util::String GetAppDataDirectory();
     /// get path to the current bin directory (for bin: standard assign)
     static Util::String GetBinDirectory();
     /// get the absolute path of the current working directory

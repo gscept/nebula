@@ -29,6 +29,8 @@ bool ImportGLTF(const IO::URI& file, const IO::URI& destinationFolder, ToolkitUt
 /// Check if a model file (fbx, gltf or glb) has skinned meshes. Skinned meshes can't have vertex colors or secondary UVs,
 /// there's no vertex layout combining them, so they shouldn't be imported with them
 bool ModelSourceIsSkinned(const IO::URI& file);
+/// The import flags a model asset's stored optimization flags stand for
+ToolkitUtil::ImportFlags ImportFlagsFromOptimizationFlags(uint optimizationFlags);
 /// Import a model asset (folder:file:mdl) again from the file it was imported from, with the flags and scale it was imported with.
 /// The scene is generated again, keeping the materials assigned to its nodes. Assets from before the source was recorded are
 /// looked for as src:source/folder/file.fbx, .gltf or .glb

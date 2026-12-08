@@ -18,6 +18,12 @@
     The result is always tiled. A tile covers settings.tile_size cells along x and z,
     tiles without any walkable surface are left out.
 
+    With BuildInput::tileCache the result is not finished tiles but compressed tile cache
+    layers, a tile can have several where walkable surfaces lie above each other. A
+    TileCacheNavMesh builds the Detour tiles from them, at load and again wherever an
+    obstacle is added or removed. Tile cache tiles have no detail mesh, their surface is
+    the polygons, within the cell height of the geometry.
+
     Areas are Recast areas: 0 is not walkable, 63 (RC_WALKABLE_AREA) is the default
     walkable area and anything in between can be assigned with area volumes. Detour
     polygons keep the Recast area id and get the flags BuildInput::areaFlags lists for it.
@@ -38,6 +44,7 @@
 #include "flat/navigation/navmeshsettings.h"
 #include "flat/navigation/agentkinds.h"
 #include "DetourNavMesh.h"
+#include "DetourTileCache.h"
 
 namespace Navigation
 {
@@ -105,6 +112,10 @@ struct BuildInput
     Util::Array<AreaVolume> areas;
     /// Detour polygon flags of every area id
     unsigned short areaFlags[64];
+    /// build tile cache layers instead of tiles, see TileCacheNavMesh
+    bool tileCache = false;
+    /// obstacles a tile cache can hold at once
+    int maxObstacles = 256;
 
     BuildInput()
     {
@@ -116,7 +127,7 @@ struct BuildInput
     }
 };
 
-/// one tile of Detour data, as dtCreateNavMeshData produced it
+/// one tile of Detour data, as dtCreateNavMeshData produced it, or one compressed tile cache layer
 struct Tile
 {
     int x = 0;
@@ -129,7 +140,12 @@ struct Tile
 struct BuildOutput
 {
     dtNavMeshParams params;
+    /// Detour tiles, or with tileCache the compressed layers
     Util::Array<Tile> tiles;
+    bool tileCache = false;
+    dtTileCacheParams tileCacheParams;
+    /// Detour polygon flags of every area id, the tile cache flags the polygons it builds with them
+    unsigned short areaFlags[64];
 };
 
 /// statistics of a build
@@ -139,6 +155,7 @@ struct BuildStats
     int tilesZ = 0;
     int builtTiles = 0;         // tiles with walkable surface
     int failedTiles = 0;        // tiles which hit a Recast or Detour limit
+    int layers = 0;             // tile cache layers, with tileCache
     int inputTriangles = 0;     // mesh and height field triangles which were rasterized, counted once per tile
     int polygons = 0;
 };
@@ -147,8 +164,12 @@ struct BuildStats
 Math::bbox SourceBounds(const BuildInput& input);
 /// build the navmesh, returns false if nothing walkable was found or a tile failed
 bool BuildNavMesh(const BuildInput& input, BuildOutput& output, BuildStats* stats = nullptr);
-/// create a Detour navmesh from built data, the tile data is copied. Free with dtFreeNavMesh
+/// create a Detour navmesh from built data, the tile data is copied. Free with dtFreeNavMesh. Null for tile cache data
 dtNavMesh* CreateDetourNavMesh(const BuildOutput& output);
+
+class TileCacheNavMesh;
+/// create a tile cache navmesh from built tile cache data, the layers are copied. Null for static data
+TileCacheNavMesh* CreateTileCacheNavMesh(const BuildOutput& output);
 
 } // namespace Build
 } // namespace Navigation

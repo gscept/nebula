@@ -49,7 +49,6 @@ ModelLoader::Setup()
     IMPLEMENT_NODE_ALLOCATOR('SHSN', ShaderStateNode);
     IMPLEMENT_NODE_ALLOCATOR('CHSN', CharacterSkinNode);
     IMPLEMENT_NODE_ALLOCATOR('CHRN', CharacterNode);
-    IMPLEMENT_NODE_ALLOCATOR('PSND', ParticleSystemNode);
 
     // never forget to run this
     ResourceLoader::Setup();

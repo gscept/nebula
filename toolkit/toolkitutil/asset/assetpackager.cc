@@ -1046,14 +1046,61 @@ PackageMaterial(
 */
 bool
 PackageParticle(
-    const ToolkitUtil::ParticleResourceT* par,
+    const ToolkitUtil::ParticleWorkT* par,
     const Util::String& fileName,
     const IO::URI& destinationFolder,
     ToolkitUtil::Platform::Code platform,
     ToolkitUtil::Logger* logger
 )
 {
-    return false;
+    const Util::Blob data = ParticleExportBuffer(*par, false);
+
+    Util::String fileNameNoExt = fileName;
+    fileNameNoExt.StripFileExtension();
+    IO::URI output = Util::String::Sprintf("%s/%s.par", destinationFolder.LocalPath().AsCharPtr(), fileNameNoExt.AsCharPtr());
+    Ptr<IO::Stream> stream = IO::CreateStream(output);
+    stream->SetAccessMode(IO::Stream::WriteAccess);
+    if (!stream->Open())
+    {
+        logger->Print("%s\n", Util::Format("%s %s", Text("Failed to package particle:").Color(TextColor::Red).AsCharPtr(), Text(output.LocalPath()).Color(TextColor::Blue).Style(FontMode::Underline).AsCharPtr()).AsCharPtr());
+        return false;
+    }
+    stream->Write(data.GetPtr(), data.Size());
+    stream->Close();
+    logger->Print("%s\n", Util::Format("Packaged particle: %s", Text(output.LocalPath()).Color(TextColor::Blue).Style(FontMode::Underline).AsCharPtr()).AsCharPtr());
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The emitters are packed from the work file's into a new buffer, so the work file's editor data
+    is left behind without copying the emitters
+*/
+Util::Blob
+ParticleExportBuffer(const ToolkitUtil::ParticleWorkT& work, bool soloOnly)
+{
+    bool anySolo = false;
+    if (soloOnly)
+    {
+        for (const auto& emitter : work.emitters)
+        {
+            anySolo = anySolo || (emitter != nullptr && emitter->enabled && emitter->solo);
+        }
+    }
+
+    flatbuffers::FlatBufferBuilder builder(4096);
+    std::vector<flatbuffers::Offset<Render::ParticleEmitter>> emitters;
+    for (const auto& emitter : work.emitters)
+    {
+        if (emitter == nullptr || emitter->emitter == nullptr || !emitter->enabled || (anySolo && !emitter->solo))
+        {
+            continue;
+        }
+        emitters.push_back(Render::ParticleEmitter::Pack(builder, emitter->emitter.get()));
+    }
+    const auto root = Render::CreateParticleResource(builder, builder.CreateVector(emitters));
+    Render::FinishParticleResourceBuffer(builder, root);
+    return Util::Blob(builder.GetBufferPointer(), builder.GetSize());
 }
 
 //------------------------------------------------------------------------------
@@ -1164,13 +1211,13 @@ PackageParticleFile(const IO::URI& file, const IO::URI& destinationFolder, Toolk
         IO::Stream::Size size = stream->GetSize();
         const void* data = stream->MemoryMap();
 
-        ToolkitUtil::ParticleResourceT par;
-        Flat::FlatbufferInterface::DeserializeFlatbuffer<ToolkitUtil::ParticleResource>(par, (const uint8_t*)data);
+        ToolkitUtil::ParticleWorkT par;
+        Flat::FlatbufferInterface::DeserializeFlatbuffer<ToolkitUtil::ParticleWork>(par, (const uint8_t*)data);
 
         stream->MemoryUnmap();
         stream->Close();
 
-        return true;
+        return PackageParticle(&par, file.LocalPath().ExtractFileName(), destinationFolder, platform, logger);
     }
     return false;
 }

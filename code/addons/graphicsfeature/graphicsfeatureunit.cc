@@ -49,6 +49,7 @@
 #include "components/decal.h"
 #include "components/lighting.h"
 #include "components/model.h"
+#include "components/particle.h"
 #include "components/terrain.h"
 
 #include "terrain/terraincontext.h"
@@ -98,6 +99,7 @@ GraphicsFeatureUnit::OnAttach()
     this->RegisterComponentType<AreaLight>({.decay = true, .OnInit = &GraphicsManager::InitAreaLight });
     this->RegisterComponentType<DDGIVolume>({.decay = true, .OnInit = &GraphicsManager::InitDDGIVolume});
     this->RegisterComponentType<Model>({.decay = true, .OnInit = &GraphicsManager::InitModel });
+    this->RegisterComponentType<Particle>({.decay = true, .OnInit = &GraphicsManager::InitParticle });
     this->RegisterComponentType<Decal>({.decay = true, .OnInit = &GraphicsManager::InitDecal});
     this->RegisterComponentType<Terrain>({ .decay = true, .OnInit = &GraphicsManager::InitTerrain });
     this->RegisterComponentType<Environment>({ .decay = true, .OnInit = &GraphicsManager::InitEnvironment });
@@ -241,6 +243,8 @@ GraphicsFeatureUnit::OnActivate()
         RmlUi::RmlUiContext::FrameUpdate,
 #endif
         CameraContext::UpdateCameras,
+        // swaps in effects the editor changed, which makes their models again, so it goes before the model jobs
+        Particles::ParticleContext::ApplyChanges,
         ModelContext::UpdateTransforms,
         Characters::CharacterContext::UpdateAnimations,
         Fog::VolumetricFogContext::RenderUI,

@@ -35,6 +35,7 @@ namespace Visibility
 
 ObserverContext::ObserverAllocator ObserverContext::observerAllocator;
 ObservableContext::ObservableAllocator ObservableContext::observableAllocator;
+int ObservableContext::layoutVersion = 0;
 
 Util::Array<VisibilitySystem*> ObserverContext::systems;
 
@@ -47,6 +48,23 @@ struct ObservableGlobalState
     /// This array keeps track of all observables registered 
     ObserverContext::VisibilityResultArray visibilityResults;
 } ObservableState;
+
+//------------------------------------------------------------------------------
+/**
+    Set the size of a visibility result array. The entries are refilled with Outside at the start of
+    every visibility pass, so only the size has to follow the observables, not the values. The
+    capacity grows by at least the current capacity, because a level registers its models one at a
+    time and an exact fit would reallocate the whole array on every one of them.
+*/
+static void
+ResizeVisibilityResults(Util::Array<Math::ClipStatus::Type>& results, SizeT size)
+{
+    if (size > results.Capacity())
+    {
+        results.Reserve(Math::max(size - results.Size(), results.Capacity()));
+    }
+    results.Resize(size, Math::ClipStatus::Outside);
+}
 
 //------------------------------------------------------------------------------
 /**
@@ -127,18 +145,32 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
 
     // setup observerable entities
     const Util::Array<Graphics::GraphicsEntityId>& ids = ObservableContext::observableAllocator.GetArray<ObservableContext::Observable_EntityId>();
+    // The node list only changes when observables come or go, or a model gets a new node range or
+    // stage. A level of tens of thousands of models would otherwise look up every entity, every frame
     static Util::Array<uint32_t> nodes;
-    nodes.Reset();
-    nodes.Resize(observerResults[0].Size());
-
     static Util::Array<Graphics::StageMask> stageMasks;
-    stageMasks.Reset();
-    stageMasks.Resize(observerResults[0].Size());
+    static int nodesModelVersion = -1;
+    static int nodesObservableVersion = -1;
+    const int modelVersion = Models::ModelContext::GetNodeLayoutVersion();
+    const bool rebuildNodes = nodesModelVersion != modelVersion
+        || nodesObservableVersion != ObservableContext::layoutVersion
+        || nodes.Size() != observerResults[0].Size();
 
     static Threading::Interlocked::AtomicCounter idCounter = 0;
-    idCounter = 1;
-    if (nodes.Size() > 0)
+    idCounter = 0;
+    if (rebuildNodes)
     {
+        nodesModelVersion = modelVersion;
+        nodesObservableVersion = ObservableContext::layoutVersion;
+        nodes.Reset();
+        nodes.Resize(observerResults[0].Size());
+        stageMasks.Reset();
+        stageMasks.Resize(observerResults[0].Size());
+    }
+
+    if (rebuildNodes && nodes.Size() > 0)
+    {
+        idCounter = 1;
         Threading::Interlocked::AtomicCounter counter = 0;
 
         // Run job to collect model node ids
@@ -147,6 +179,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 idData = ids.Begin()
                 , nodeData = nodes.Begin()
                 , stageMaskData = stageMasks.Begin()
+                , numSlots = (uint)nodes.Size()
                 , counter
             ]
         (SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset) mutable
@@ -160,15 +193,23 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                     return;
 
                 // Get node range and update ids buffer
-                Graphics::GraphicsEntityId gid = idData[index];
+                const Graphics::GraphicsEntityId gid = idData[index];
                 if (gid == Graphics::InvalidGraphicsEntityId)
                     continue;
 
-                const Graphics::StageMask stage = Models::ModelContext::GetModelStageMask(idData[index]);
-                const Models::NodeInstanceRange& NodeInstances = Models::ModelContext::GetModelRenderableRange(idData[index]);
-                const uint numNodes = NodeInstances.end - NodeInstances.begin;
+                Models::NodeInstanceRange range;
+                Graphics::StageMask stage;
+                if (!Models::ModelContext::GetModelRenderableRangeAndStageMask(gid, range, stage))
+                    continue;
+
+                const uint numNodes = range.end - range.begin;
                 uint offset = counter.Add(numNodes);
-                for (IndexT j = NodeInstances.begin; j < NodeInstances.end; j++)
+
+                // A model whose range changed after it was registered as an observable has more nodes
+                // than the list was sized for
+                if (offset + numNodes > numSlots)
+                    continue;
+                for (IndexT j = range.begin; j < range.end; j++)
                 {
                     stageMaskData[offset] = stage;
                     nodeData[offset] = j;
@@ -176,7 +217,10 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 }
             }
         }, ids.Size(), 1024, {}, &idCounter, nullptr);
+    }
 
+    if (nodes.Size() > 0)
+    {
         for (i = 0; i < ObserverContext::systems.Size(); i++)
         {
             VisibilitySystem* sys = ObserverContext::systems[i];
@@ -217,10 +261,8 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
         VisibilityDrawList& visibilities = observerAllocator.Get<Observer_DrawList>(i);
         Memory::ArenaAllocator<1024>& allocator = observerAllocator.Get<Observer_DrawListAllocator>(i);
         Util::FixedArray<uint64_t>& indexBuffer = observerAllocator.Get<Observer_IndexBuffer>(i);
-        Util::FixedArray<Math::ClipStatus::Type>& indexedClipStatuses = observerAllocator.Get<Observer_IndexedClipStatuses>(i);
 
         indexBuffer.Resize(nodes.Size());
-        indexedClipStatuses.Resize(nodes.Size());
         // Before we create our draws, we have to wait for the constants to be allocated first
         // For particles, that's done before visibility so we can omit it here
         Util::FixedArray<const Threading::Interlocked::AtomicCounter*, true> waitCounters =
@@ -238,7 +280,6 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 , allocator = &allocator
                 , renderables = &NodeInstances
                 , &indexBuffer
-                , &indexedClipStatuses
             ]
         (SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset)
         {
@@ -251,43 +292,24 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
             if (numNodeInstances == 0)
                 return;
 
-            uint64_t visibleCounter = 0;
+            // Keep the nodes that are inside the view, active and at the level of detail for the distance, in one pass.
+            // The node indices are below MaxNodeInstances, so they fit the 32 bits the sort id leaves for them
+            uint32_t visibleCounter = 0;
             for (uint32_t i = 0; i < numNodeInstances; i++)
             {
-                // Make sure we're not exceeding the number of bits in the index buffer reserved for the actual node instance
-                n_assert(ids[i] < 0xFFFFFFFF);
-                indexedClipStatuses[visibleCounter] = statuses[i];
-                indexBuffer[visibleCounter] = ids[i];
-                visibleCounter++;
-            }
-
-            // loop over each node and give them the appropriate weight
-            uint32_t i = 0;
-            while (i < visibleCounter)
-            {
-                n_assert(indexBuffer[i] < 0x00000000FFFFFFFF);
-                uint64_t index = indexBuffer[i] & 0x00000000FFFFFFFF;
-                Math::ClipStatus::Type clipStatus = indexedClipStatuses[i];
-
-                // If not visible, not active or not the level of detail for the distance, erase item from index list
-                if (!AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive)
-                    || clipStatus == Math::ClipStatus::Outside)
-                {
-                    indexBuffer[i] = indexBuffer[visibleCounter - 1];
-                    indexedClipStatuses[i] = indexedClipStatuses[visibleCounter - 1];
-                    visibleCounter--;
+                if (statuses[i] == Math::ClipStatus::Outside)
                     continue;
-                }
-                else
-                {
-                    // Set the node visible flag (use this to figure out if a node is seen by __any__ observer)
-                    renderables->nodeFlags[index] = SetBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Visible);
-                }
+
+                const uint32_t index = ids[i];
+                const Models::NodeInstanceFlags flags = renderables->nodeFlags[index];
+                if (!AllBits(flags, Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive))
+                    continue;
+
+                // Set the node visible flag (use this to figure out if a node is seen by __any__ observer)
+                renderables->nodeFlags[index] = SetBits(flags, Models::NodeInstanceFlags::NodeInstance_Visible);
 
                 // Get sort id and combine with index to get full sort id
-                uint64_t sortId = renderables->nodeSortId[index];
-                indexBuffer[i] = sortId | index;
-                i++;
+                indexBuffer[visibleCounter++] = renderables->nodeSortId[index] | index;
             }
 
             if (visibleCounter == 0)
@@ -305,6 +327,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
             uint32_t numDraws = 0;
             const uint32_t numPackets = visibleCounter;
             drawList->drawPackets.Reserve(numPackets);
+            const IndexT bufferedFrameIndex = CoreGraphics::GetBufferedFrameIndex();
 
             // Allocate single command which we can
             ObserverContext::VisibilityBatchCommand* cmd = nullptr;
@@ -363,7 +386,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 // update packet and add to list
                 Models::ShaderStateNode::DrawPacket* packet = reinterpret_cast<Models::ShaderStateNode::DrawPacket*>(mem);
                 packet->numOffsets = renderables->nodeStates[index].resourceTableOffsets.Size();
-                packet->table = renderables->nodeStates[index].resourceTables[CoreGraphics::GetBufferedFrameIndex()];
+                packet->table = renderables->nodeStates[index].resourceTables[bufferedFrameIndex];
                 packet->materialInstance = renderables->nodeStates[index].materialInstance;
 #ifndef PUBLIC_BUILD
                 packet->boundingBox = renderables->nodeBoundingBoxes[index];
@@ -634,6 +657,7 @@ ObservableContext::Setup(const Graphics::GraphicsEntityId id, VisibilityEntityTy
 {
     const Graphics::ContextEntityId cid = ObservableContext::GetContextId(id);
     observableAllocator.Set<Observable_EntityId>(cid.id, id);
+    layoutVersion++;
 
     if (entityType == Model || entityType == Particle)
     {
@@ -645,16 +669,15 @@ ObservableContext::Setup(const Graphics::GraphicsEntityId id, VisibilityEntityTy
         observableAllocator.Set<Observable_NumNodes>(cid.id, numNodes);
 
         // Update global registry of observables
-        ObservableState.visibilityResults.Reserve(numNodes);
-        for (IndexT i = 0; i < numNodes; i++)
-            ObservableState.visibilityResults.Append(Math::ClipStatus::Outside);
+        const SizeT size = ObservableState.visibilityResults.Size() + numNodes;
+        ResizeVisibilityResults(ObservableState.visibilityResults, size);
 
-        // Then update observers
+        // Then grow every observer's results by the same nodes. A copy of the whole registry here
+        // made registering a level quadratic in its node count
         const Util::Array<ObserverContext::VisibilityResultArray>& visAllocators = ObserverContext::observerAllocator.GetArray<ObserverContext::Observer_ResultArray>();
         for (IndexT i = 0; i < visAllocators.Size(); i++)
         {
-            ObserverContext::VisibilityResultArray& alloc = visAllocators[i];
-            alloc = ObservableState.visibilityResults;
+            ResizeVisibilityResults(visAllocators[i], size);
         }
     }
 }
@@ -677,6 +700,10 @@ ObservableContext::Alloc()
 {
     Ids::Id32 id = observableAllocator.Alloc();
     observableAllocator.Set<Observable_EntityId>(id, Graphics::GraphicsEntityId::Invalid());
+    // A reused slot keeps the node count of the entity it held before, and an observable that is
+    // never set up as a model has none
+    observableAllocator.Set<Observable_NumNodes>(id, 0);
+    layoutVersion++;
     return id;
 }
 
@@ -688,15 +715,17 @@ ObservableContext::Dealloc(Graphics::ContextEntityId id)
 {
     uint32_t numNodes = observableAllocator.Get<Observable_NumNodes>(id.id);
 
-    ObservableState.visibilityResults.EraseRange(0, numNodes);
-    // add as many atoms to each visibility result allocator
+    // Shrink the registry and every observer's results by the nodes this observable had. Which
+    // entries go does not matter, the values are refilled on every visibility pass
+    const SizeT size = ObservableState.visibilityResults.Size() - numNodes;
+    ResizeVisibilityResults(ObservableState.visibilityResults, size);
     const Util::Array<ObserverContext::VisibilityResultArray>& visAllocators = ObserverContext::observerAllocator.GetArray<ObserverContext::Observer_ResultArray>();
     for (IndexT i = 0; i < visAllocators.Size(); i++)
     {
-        ObserverContext::VisibilityResultArray& alloc = visAllocators[i];
-        alloc = ObservableState.visibilityResults;
+        ResizeVisibilityResults(visAllocators[i], size);
     }
     observableAllocator.Dealloc(id.id);
+    layoutVersion++;
 }
 
 } // namespace Visibility

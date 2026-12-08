@@ -538,6 +538,9 @@ TerrainSession::Rebuild()
         setup.slopeThreshold = plant.slope_threshold;
         setup.heightThreshold = plant.height_threshold;
         setup.density = plant.density;
+        setup.minScale = plant.min_scale;
+        setup.maxScale = plant.max_scale;
+        setup.normalAlignment = plant.normal_alignment;
         Vegetation::VegetationContext::SetupMesh(gfx, setup);
     }
 
@@ -595,6 +598,8 @@ TerrainSession::ApplyPlant(IndexT plant)
         return;
     const Render::VegetationMeshT& res = *this->resource.vegetation[plant];
     Vegetation::VegetationContext::SetDensity(this->graphicsEntity, plant, res.density);
+    Vegetation::VegetationContext::SetScale(this->graphicsEntity, plant, res.min_scale, res.max_scale);
+    Vegetation::VegetationContext::SetNormalAlignment(this->graphicsEntity, plant, res.normal_alignment);
     // the model and the thresholds are read when a mesh is set up
     this->terrainChanged = true;
 }

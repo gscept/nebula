@@ -670,8 +670,15 @@ TerrainPanel::DrawPlants(TerrainSession* session)
         held->ApplyPlant(p);
     }, 320.0f);
     ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::SliderFloat("Density", &plant.density, 0.001f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic))
+    if (ImGui::SliderFloat("Density", &plant.density, 0.001f, 9.0f, "%.3f", ImGuiSliderFlags_Logarithmic))
         session->ApplyPlant(p);
+    ImGui::SetNextItemWidth(220.0f);
+    if (ImGui::DragFloatRange2("Size", &plant.min_scale, &plant.max_scale, 0.01f, 0.1f, 4.0f, "min %.2f", "max %.2f", ImGuiSliderFlags_AlwaysClamp))
+        session->ApplyPlant(p);
+    ImGui::SetNextItemWidth(220.0f);
+    if (ImGui::SliderFloat("Follow ground", &plant.normal_alignment, 0.0f, 1.0f))
+        session->ApplyPlant(p);
+    ImGui::SetItemTooltip("0 stands the plants up straight, 1 tilts them to the ground's normal");
     ImGui::SetNextItemWidth(220.0f);
     if (ImGui::SliderFloat("Slope threshold", &plant.slope_threshold, 0.0f, 1.0f))
         session->MarkDirty();

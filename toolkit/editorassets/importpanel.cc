@@ -115,6 +115,7 @@ struct ModelImportSettings
     bool calculateTangents = 0;
     bool calculateRigidSkin = 0;
     bool replaceExistingMesh = 0;
+    bool keepSourceMaterials = 0;
     int scale = 1; // 0 means cm, 1 means m, 2 means km
 };
 
@@ -221,6 +222,7 @@ LoadModelSettings(const IO::Path& folder, const Util::String& file, ModelImportS
     settings.calculateRigidSkin = AllBits(modelAsset->flags(), ToolkitUtil::OptimizationFlags::OptimizationFlags_CalculateRigidSkinning);
     settings.importColors = AllBits(modelAsset->flags(), ToolkitUtil::OptimizationFlags::OptimizationFlags_ImportVertexColors);
     settings.importSecondaryUVs = AllBits(modelAsset->flags(), ToolkitUtil::OptimizationFlags::OptimizationFlags_ImportSecondaryUVs);
+    settings.keepSourceMaterials = AllBits(modelAsset->flags(), ToolkitUtil::OptimizationFlags::OptimizationFlags_KeepSourceMaterials);
     // the combo only offers these, assets from before the scale was stored are in meters
     const float scale = modelAsset->scale();
     settings.scale = scale < 0.1f ? 0 : (scale > 10.0f ? 2 : 1);
@@ -1024,6 +1026,10 @@ ImportPanel::Draw()
             ImGui::Checkbox("Import secondary UVs", &settings.importSecondaryUVs);
             ImGui::Checkbox("Calculate tangents", &settings.calculateTangents);
             ImGui::Checkbox("Calculate rigid skinning", &settings.calculateRigidSkin);
+            ImGui::Checkbox("Keep parts with different materials apart", &settings.keepSourceMaterials);
+            ImGui::SetItemTooltip("Meshes keep their FBX material's name when this folder has a material (.namat) of that name,\n"
+                                  "so parts with different materials aren't merged. Otherwise every part gets the placeholder\n"
+                                  "material and parts with the same vertex layout are merged into one.");
             ImGui::Combo("Scale", &settings.scale, "centimeters\000meters\000kilometers\000");
             IO::Path assetPath = destination;
             assetPath.SetFile(fileNameNoExt, "mdl");
@@ -1046,6 +1052,7 @@ ImportPanel::Draw()
                 flags |= settings.importSecondaryUVs ? ToolkitUtil::ImportFlags::ImportSecondaryUVs : ToolkitUtil::ImportFlags::None;
                 flags |= settings.calculateTangents ? ToolkitUtil::ImportFlags::CalcTangents : ToolkitUtil::ImportFlags::None;
                 flags |= settings.calculateRigidSkin ? ToolkitUtil::ImportFlags::CalcRigidSkin : ToolkitUtil::ImportFlags::None;
+                flags |= settings.keepSourceMaterials ? ToolkitUtil::ImportFlags::KeepSourceMaterials : ToolkitUtil::ImportFlags::None;
                 float scale = 1.0f;
                 switch (settings.scale)
                 {

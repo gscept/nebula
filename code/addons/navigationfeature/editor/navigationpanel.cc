@@ -10,6 +10,7 @@
 #include "navigationfeature/editor/navmeshdocument.h"
 #include "navigationfeature/navigationfeatureunit.h"
 #include "navigationfeature/streamnavmeshcache.h"
+#include "navigationfeature/navquery.h"
 #include "navbuild/navareas.h"
 #include "navbuild/navmeshbuilder.h"
 #include "editorassets/asseteditorpanel.h"
@@ -96,7 +97,7 @@ NavigationPanel::~NavigationPanel()
 bool
 NavigationPanel::OnSetup()
 {
-    this->core->GetCommands().Register("nav", "nav [areas|areavolume <area>|gather <urn>|bake <urn>|path <x,y,z> <x,y,z>|stop] - navigation: the area table, a new area volume, gathering the selection into an open navmesh and baking it, and a path test on the loaded navmesh",
+    this->core->GetCommands().Register("nav", "nav [areas|areavolume <area>|gather <urn>|bake <urn>|path <x,y,z> <x,y,z>|obstacle [box <x,y,z> <hx,hy,hz> [yaw]|cylinder <x,y,z> <radius> <height>|remove <id>|clear]|stop] - navigation: the area table, a new area volume, gathering the selection into an open navmesh and baking it, a path test on the loaded navmesh, and test obstacles on a loaded tile cache navmesh. Without arguments obstacle lists them, a box takes its center and half extents, turned by yaw degrees, a cylinder stands on its point",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<NavigationPanel, &NavigationPanel::CommandNav>(this));
     return true;
 }
@@ -541,6 +542,10 @@ NavigationPanel::CommandNav(const Util::Array<Util::String>& args)
         this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Path on %s: %s, %d corners, length %.2f, cost %.2f",
             NavMeshLabel(PathTestNavMesh()).AsCharPtr(), statusText[(int)path.status], path.points.Size(), path.length, path.cost));
     }
+    else if (verb == "obstacle")
+    {
+        this->CommandObstacle(args);
+    }
     else if (verb == "stop")
     {
         EndPathTest();
@@ -548,8 +553,118 @@ NavigationPanel::CommandNav(const Util::Array<Util::String>& args)
     }
     else
     {
-        this->core->Log(Editor::LogMessageType::N_WARNING, "nav [areas|areavolume <area>|gather <urn>|bake <urn>|path <x,y,z> <x,y,z>|stop]");
+        this->core->Log(Editor::LogMessageType::N_WARNING, "nav [areas|areavolume <area>|gather <urn>|bake <urn>|path <x,y,z> <x,y,z>|obstacle [box <x,y,z> <hx,hy,hz> [yaw]|cylinder <x,y,z> <radius> <height>|remove <id>|clear]|stop]");
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Obstacles go on the first loaded navmesh which has a tile cache. They are cut out once its
+    tiles are rebuilt at the start of the next frame, so a path test after them sees them
+*/
+void
+NavigationPanel::CommandObstacle(const Util::Array<Util::String>& args)
+{
+    const Util::String what = args.Size() > 1 ? args[1] : Util::String();
+
+    // obstacles of a navmesh which was reloaded or unloaded are gone
+    for (IndexT i = this->testObstacles.Size() - 1; i >= 0; i--)
+    {
+        if (!HasTileCache(this->testObstacles[i].navMesh) || LoadedNavMeshes().FindIndex(this->testObstacles[i].navMesh) == InvalidIndex)
+            this->testObstacles.EraseIndex(i);
+    }
+
+    if (what.IsEmpty())
+    {
+        if (this->testObstacles.IsEmpty())
+            this->core->Log(Editor::LogMessageType::N_SYSTEM, "No test obstacles");
+        for (const TestObstacle& obstacle : this->testObstacles)
+            this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Obstacle %u on %s: %s", obstacle.number, NavMeshLabel(obstacle.navMesh).AsCharPtr(), obstacle.description.AsCharPtr()));
+        return;
+    }
+    if (what == "clear" || what == "remove")
+    {
+        const bool all = what == "clear";
+        if (!all && args.Size() != 3)
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "nav obstacle remove <id>");
+            return;
+        }
+        const uint32_t id = all ? 0 : (uint32_t)args[2].AsInt();
+        int removed = 0;
+        for (IndexT i = this->testObstacles.Size() - 1; i >= 0; i--)
+        {
+            if (!all && this->testObstacles[i].number != id)
+                continue;
+            if (RemoveObstacle(this->testObstacles[i].navMesh, this->testObstacles[i].obstacle))
+            {
+                this->testObstacles.EraseIndex(i);
+                removed++;
+            }
+        }
+        if (removed == 0 && !all)
+            this->core->Log(Editor::LogMessageType::N_WARNING, Util::Format("There is no test obstacle %u", id));
+        else
+            this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Removed %d test obstacles", removed));
+        if (this->testObstacles.IsEmpty())
+            this->nextTestObstacle = 1;
+        return;
+    }
+
+    Navigation::NavMeshId navMesh = Navigation::InvalidNavMeshId;
+    for (Navigation::NavMeshId loaded : LoadedNavMeshes())
+    {
+        if (HasTileCache(loaded))
+        {
+            navMesh = loaded;
+            break;
+        }
+    }
+    if (navMesh == Navigation::InvalidNavMeshId)
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "No loaded navmesh has a tile cache, bake one with Tile cache checked");
+        return;
+    }
+
+    Math::point point;
+    ObstacleId id = 0;
+    Util::String description;
+    if (what == "box" && (args.Size() == 4 || args.Size() == 5) && ParsePoint(args[2], point))
+    {
+        Math::point half;
+        if (!ParsePoint(args[3], half))
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "nav obstacle box <x,y,z> <hx,hy,hz> [yaw]");
+            return;
+        }
+        const float yaw = args.Size() == 5 ? args[4].AsFloat() : 0.0f;
+        id = AddBoxObstacle(navMesh, point, Math::vec3(half.x, half.y, half.z), Math::deg2rad(yaw));
+        description = Util::Format("box at %.1f,%.1f,%.1f, half extents %.1f,%.1f,%.1f, yaw %.0f", point.x, point.y, point.z, half.x, half.y, half.z, yaw);
+    }
+    else if (what == "cylinder" && args.Size() == 5 && ParsePoint(args[2], point))
+    {
+        const float radius = args[3].AsFloat();
+        const float height = args[4].AsFloat();
+        id = AddCylinderObstacle(navMesh, point, radius, height);
+        description = Util::Format("cylinder on %.1f,%.1f,%.1f, radius %.1f, height %.1f", point.x, point.y, point.z, radius, height);
+    }
+    else
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "nav obstacle [box <x,y,z> <hx,hy,hz> [yaw]|cylinder <x,y,z> <radius> <height>|remove <id>|clear]");
+        return;
+    }
+    if (id == 0)
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "The obstacle wasn't added: the navmesh is full, got too many changes this frame, or the obstacle covers more than 8 tiles (split it, or turn a box by a multiple of 90 degrees)");
+        return;
+    }
+    TestObstacle placed;
+    placed.navMesh = navMesh;
+    placed.obstacle = id;
+    placed.number = this->nextTestObstacle++;
+    placed.description = description;
+    this->testObstacles.Append(placed);
+    this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Obstacle %u on %s: %s", placed.number, NavMeshLabel(navMesh).AsCharPtr(), description.AsCharPtr()));
 }
 
 } // namespace NavigationFeature

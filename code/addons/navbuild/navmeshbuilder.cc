@@ -4,10 +4,12 @@
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "navbuild/navmeshbuilder.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "Recast.h"
 #include "DetourNavMeshBuilder.h"
 #include "DetourAlloc.h"
 #include "DetourCommon.h"
+#include "DetourTileCacheBuilder.h"
 #include <cfloat>
 #include <algorithm>
 
@@ -20,6 +22,8 @@ static_assert(DefaultWalkableArea == RC_WALKABLE_AREA);
 static constexpr int MaxVertsPerPoly = 6;
 static constexpr int MinTileSize = 8;
 static constexpr int MaxTileBits = 14;
+/// a tile cache layer stores its size in bytes, so a tile with its border can't be wider than this
+static constexpr int MaxTileCacheLayerSize = 255;
 /// physics stores height field samples as signed 16 bit, see Physics::CookHeightField
 static constexpr float MaxStoredHeight = 32767.0f;
 
@@ -337,9 +341,11 @@ struct TileScratch
     rcContourSet* cset = nullptr;
     rcPolyMesh* pmesh = nullptr;
     rcPolyMeshDetail* dmesh = nullptr;
+    rcHeightfieldLayerSet* lset = nullptr;
 
     ~TileScratch()
     {
+        rcFreeHeightfieldLayerSet(this->lset);
         rcFreeHeightField(this->solid);
         rcFreeCompactHeightfield(this->chf);
         rcFreeContourSet(this->cset);
@@ -350,11 +356,13 @@ struct TileScratch
 
 //------------------------------------------------------------------------------
 /**
+    Rasterizes the geometry of a tile into a compact heightfield, eroded by the agent radius, with
+    the area volumes marked. Both variants are built from it
 */
 static TileResult
-BuildTile(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& areaOrder, const rcConfig& baseConfig, const TileGrid& grid, const WorldMeshes& meshes, int tx, int tz, Tile& tile, BuildStats& stats)
+PrepareTile(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& areaOrder, const rcConfig& baseConfig, const TileGrid& grid, const WorldMeshes& meshes, int tx, int tz, rcConfig& config, TileScratch& s, BuildStats& stats)
 {
-    rcConfig config = baseConfig;
+    config = baseConfig;
     config.bmin[0] = grid.origin[0] + tx * grid.tileWorld - grid.border;
     config.bmin[1] = grid.origin[1];
     config.bmin[2] = grid.origin[2] + tz * grid.tileWorld - grid.border;
@@ -362,7 +370,6 @@ BuildTile(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& ar
     config.bmax[1] = grid.bmax[1];
     config.bmax[2] = grid.origin[2] + (tz + 1) * grid.tileWorld + grid.border;
 
-    TileScratch s;
     s.solid = rcAllocHeightfield();
     if (s.solid == nullptr || !rcCreateHeightfield(&ctx, *s.solid, config.width, config.height, config.bmin, config.bmax, config.cs, config.ch))
     {
@@ -465,6 +472,22 @@ BuildTile(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& ar
         }
         rcMarkConvexPolyArea(&ctx, points.Begin(), volume.points.Size(), volume.minY, volume.maxY, volume.area, *s.chf);
     }
+    return TileResult::Built;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static TileResult
+BuildTile(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& areaOrder, const rcConfig& baseConfig, const TileGrid& grid, const WorldMeshes& meshes, int tx, int tz, Tile& tile, BuildStats& stats)
+{
+    rcConfig config;
+    TileScratch s;
+    const TileResult prepared = PrepareTile(ctx, input, areaOrder, baseConfig, grid, meshes, tx, tz, config, s, stats);
+    if (prepared != TileResult::Built)
+    {
+        return prepared;
+    }
 
     // watershed partitioning, the border keeps polygons out of the area shared with the neighbour tiles
     if (!rcBuildDistanceField(&ctx, *s.chf)
@@ -554,6 +577,72 @@ BuildTile(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& ar
 
 //------------------------------------------------------------------------------
 /**
+    Builds the compressed tile cache layers of a tile, one per walkable surface above another
+*/
+static TileResult
+BuildTileLayers(rcContext& ctx, const BuildInput& input, const Util::Array<IndexT>& areaOrder, const rcConfig& baseConfig, const TileGrid& grid, const WorldMeshes& meshes, int tx, int tz, Util::Array<Tile>& layers, BuildStats& stats)
+{
+    rcConfig config;
+    TileScratch s;
+    const TileResult prepared = PrepareTile(ctx, input, areaOrder, baseConfig, grid, meshes, tx, tz, config, s, stats);
+    if (prepared != TileResult::Built)
+    {
+        return prepared;
+    }
+
+    s.lset = rcAllocHeightfieldLayerSet();
+    if (s.lset == nullptr || !rcBuildHeightfieldLayers(&ctx, *s.chf, config.borderSize, config.walkableHeight, *s.lset))
+    {
+        return TileResult::Failed;
+    }
+    if (s.lset->nlayers == 0)
+    {
+        return TileResult::Empty;
+    }
+
+    ZlibTileCacheCompressor compressor;
+    for (int i = 0; i < s.lset->nlayers; i++)
+    {
+        const rcHeightfieldLayer& layer = s.lset->layers[i];
+        dtTileCacheLayerHeader header;
+        memset(&header, 0, sizeof(header));
+        header.magic = DT_TILECACHE_MAGIC;
+        header.version = DT_TILECACHE_VERSION;
+        header.tx = tx;
+        header.ty = tz;
+        header.tlayer = i;
+        dtVcopy(header.bmin, layer.bmin);
+        dtVcopy(header.bmax, layer.bmax);
+        header.width = (unsigned char)layer.width;
+        header.height = (unsigned char)layer.height;
+        header.minx = (unsigned char)layer.minx;
+        header.maxx = (unsigned char)layer.maxx;
+        header.miny = (unsigned char)layer.miny;
+        header.maxy = (unsigned char)layer.maxy;
+        header.hmin = (unsigned short)layer.hmin;
+        header.hmax = (unsigned short)layer.hmax;
+
+        unsigned char* data = nullptr;
+        int dataSize = 0;
+        if (dtStatusFailed(dtBuildTileCacheLayer(&compressor, &header, layer.heights, layer.areas, layer.cons, &data, &dataSize)))
+        {
+            n_warning("BuildNavMesh: layer %d of tile (%d, %d) could not be compressed\n", i, tx, tz);
+            return TileResult::Failed;
+        }
+        Tile tile;
+        tile.x = tx;
+        tile.y = tz;
+        tile.layer = i;
+        tile.data.Set(data, dataSize);
+        dtFree(data);
+        layers.Append(std::move(tile));
+    }
+    stats.layers += s.lset->nlayers;
+    return TileResult::Built;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 static void
 SetupConfig(const BuildInput& input, int tileSize, rcConfig& config)
@@ -590,6 +679,9 @@ BuildNavMesh(const BuildInput& input, BuildOutput& output, BuildStats* outStats)
 {
     output.tiles.Clear();
     memset(&output.params, 0, sizeof(output.params));
+    memset(&output.tileCacheParams, 0, sizeof(output.tileCacheParams));
+    output.tileCache = input.tileCache;
+    memcpy(output.areaFlags, input.areaFlags, sizeof(output.areaFlags));
     BuildStats stats;
 
     if (input.settings.cell_size <= 0.0f || input.settings.cell_height <= 0.0f)
@@ -623,6 +715,12 @@ BuildNavMesh(const BuildInput& input, BuildOutput& output, BuildStats* outStats)
     const int tileSize = Math::max(input.settings.tile_size, MinTileSize);
     rcConfig config;
     SetupConfig(input, tileSize, config);
+    if (input.tileCache && config.width > MaxTileCacheLayerSize)
+    {
+        n_warning("BuildNavMesh: a tile cache tile is at most %d cells wide with its border of %d, use a tile size of at most %d\n",
+            MaxTileCacheLayerSize, config.borderSize, MaxTileCacheLayerSize - config.borderSize * 2);
+        return false;
+    }
 
     TileGrid grid;
     grid.origin[0] = bounds.pmin.x;
@@ -671,10 +769,29 @@ BuildNavMesh(const BuildInput& input, BuildOutput& output, BuildStats* outStats)
         });
 
     LogContext ctx;
+    int maxLayers = 0;
     for (int tz = 0; tz < grid.tilesZ; tz++)
     {
         for (int tx = 0; tx < grid.tilesX; tx++)
         {
+            if (input.tileCache)
+            {
+                const SizeT before = output.tiles.Size();
+                switch (BuildTileLayers(ctx, input, areaOrder, config, grid, meshes, tx, tz, output.tiles, stats))
+                {
+                    case TileResult::Built:
+                        maxLayers = Math::max(maxLayers, (int)(output.tiles.Size() - before));
+                        stats.builtTiles++;
+                        break;
+                    case TileResult::Failed:
+                        n_warning("BuildNavMesh: tile (%d, %d) failed\n", tx, tz);
+                        stats.failedTiles++;
+                        break;
+                    case TileResult::Empty:
+                        break;
+                }
+                continue;
+            }
             Tile tile;
             switch (BuildTile(ctx, input, areaOrder, config, grid, meshes, tx, tz, tile, stats))
             {
@@ -690,6 +807,33 @@ BuildNavMesh(const BuildInput& input, BuildOutput& output, BuildStats* outStats)
                     break;
             }
         }
+    }
+
+    if (input.tileCache && maxLayers > 0)
+    {
+        // every layer becomes a navmesh tile of its own
+        const int maxTiles = grid.tilesX * grid.tilesZ * maxLayers;
+        const int layerBits = (int)dtIlog2(dtNextPow2((unsigned int)maxTiles));
+        if (layerBits > MaxTileBits)
+        {
+            n_warning("BuildNavMesh: %d x %d tiles with up to %d layers is more than Detour can address, use a larger tile size or cell size\n", grid.tilesX, grid.tilesZ, maxLayers);
+            return false;
+        }
+        output.params.maxTiles = 1 << layerBits;
+        output.params.maxPolys = 1 << (22 - layerBits);
+
+        dtTileCacheParams& cache = output.tileCacheParams;
+        dtVcopy(cache.orig, grid.origin);
+        cache.cs = config.cs;
+        cache.ch = config.ch;
+        cache.width = tileSize;
+        cache.height = tileSize;
+        cache.walkableHeight = input.agent.agent_height;
+        cache.walkableRadius = input.agent.agent_radius;
+        cache.walkableClimb = input.agent.agent_max_climb;
+        cache.maxSimplificationError = config.maxSimplificationError;
+        cache.maxTiles = maxTiles;
+        cache.maxObstacles = Math::max(input.maxObstacles, 1);
     }
 
     if (outStats != nullptr)
@@ -709,6 +853,11 @@ BuildNavMesh(const BuildInput& input, BuildOutput& output, BuildStats* outStats)
 dtNavMesh*
 CreateDetourNavMesh(const BuildOutput& output)
 {
+    if (output.tileCache)
+    {
+        n_warning("CreateDetourNavMesh: the output holds tile cache layers, use CreateTileCacheNavMesh\n");
+        return nullptr;
+    }
     dtNavMesh* navMesh = dtAllocNavMesh();
     if (navMesh == nullptr)
     {
@@ -731,6 +880,31 @@ CreateDetourNavMesh(const BuildOutput& output)
             dtFreeNavMesh(navMesh);
             return nullptr;
         }
+    }
+    return navMesh;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+TileCacheNavMesh*
+CreateTileCacheNavMesh(const BuildOutput& output)
+{
+    if (!output.tileCache)
+    {
+        n_warning("CreateTileCacheNavMesh: the output holds finished tiles, use CreateDetourNavMesh\n");
+        return nullptr;
+    }
+    Util::Array<TileCacheLayer> layers;
+    for (const Tile& tile : output.tiles)
+    {
+        layers.Append({ (const unsigned char*)tile.data.GetPtr(), (int)tile.data.Size() });
+    }
+    TileCacheNavMesh* navMesh = new TileCacheNavMesh();
+    if (!navMesh->Setup(output.params, output.tileCacheParams, output.areaFlags, layers))
+    {
+        delete navMesh;
+        return nullptr;
     }
     return navMesh;
 }

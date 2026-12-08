@@ -69,12 +69,13 @@ NFbxMeshNode::ExtractMesh(
     {
         node->mesh.material = "physics";
     }
-    else
+    else if (node->mesh.material.IsEmpty())
     {
-        // FBX materials aren't extracted, so their names don't resolve to anything, use the placeholder instead.
         // Full path, the scene writer would otherwise put it in the asset's folder
         node->mesh.material = "system:placeholder:mat";
     }
+    // otherwise it keeps the FBX material's name, which NFbxScene::Setup swaps for the placeholder unless the
+    // asset's folder has a material of that name. Meshes are merged per material, so this keeps the parts apart
 
     if (fbxMesh->uv_sets.count > 1)
         meshMask |= HasMultipleUVs;

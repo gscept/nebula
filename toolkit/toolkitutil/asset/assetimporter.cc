@@ -159,6 +159,24 @@ GetModelSource(const IO::Path& asset, IO::URI& outSource, Util::String& outError
 //------------------------------------------------------------------------------
 /**
 */
+ToolkitUtil::ImportFlags
+ImportFlagsFromOptimizationFlags(uint optimizationFlags)
+{
+    uint flags = 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_RemoveRedundantVertices) ? ToolkitUtil::ImportFlags::RemoveRedundant : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_CalculateNormals) ? ToolkitUtil::ImportFlags::CalcNormals : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_FlipUVs) ? ToolkitUtil::ImportFlags::FlipUVs : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_ImportVertexColors) ? ToolkitUtil::ImportFlags::ImportColors : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_ImportSecondaryUVs) ? ToolkitUtil::ImportFlags::ImportSecondaryUVs : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_CalculateTangentFrame) ? ToolkitUtil::ImportFlags::CalcTangents : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_CalculateRigidSkinning) ? ToolkitUtil::ImportFlags::CalcRigidSkin : 0;
+    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_KeepSourceMaterials) ? ToolkitUtil::ImportFlags::KeepSourceMaterials : 0;
+    return (ToolkitUtil::ImportFlags)flags;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 bool
 ReimportModel(const IO::Path& asset, ToolkitUtil::Logger* logger, Util::String& outError)
 {
@@ -187,14 +205,7 @@ ReimportModel(const IO::Path& asset, ToolkitUtil::Logger* logger, Util::String& 
     ext.ToLower();
 
     // the stored optimization flags are the import flags the mesh was built with
-    uint flags = ToolkitUtil::ImportFlags::ReplaceExistingMesh;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_RemoveRedundantVertices) ? ToolkitUtil::ImportFlags::RemoveRedundant : 0;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_CalculateNormals) ? ToolkitUtil::ImportFlags::CalcNormals : 0;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_FlipUVs) ? ToolkitUtil::ImportFlags::FlipUVs : 0;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_ImportVertexColors) ? ToolkitUtil::ImportFlags::ImportColors : 0;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_ImportSecondaryUVs) ? ToolkitUtil::ImportFlags::ImportSecondaryUVs : 0;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_CalculateTangentFrame) ? ToolkitUtil::ImportFlags::CalcTangents : 0;
-    flags |= AllBits(optimizationFlags, ToolkitUtil::OptimizationFlags_CalculateRigidSkinning) ? ToolkitUtil::ImportFlags::CalcRigidSkin : 0;
+    uint flags = ToolkitUtil::ImportFlags::ReplaceExistingMesh | ImportFlagsFromOptimizationFlags(optimizationFlags);
 
     const IO::URI destination(assetURI.LocalPath().ExtractDirName());
     if (ext == "fbx")

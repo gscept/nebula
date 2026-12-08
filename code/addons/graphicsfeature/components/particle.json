@@ -1,0 +1,26 @@
+{
+  "namespace": "GraphicsFeature",
+  "components": {
+    "Particle": {
+      "resource": {
+        "type": "resource",
+        "resourceType": "par",
+        "default": ""
+      },
+      "graphicsEntityId": {
+        "type": "uint",
+        "default": -1,
+        "hideInInspector": true
+      },
+      "autoplay": {
+        "type": "bool",
+        "default": true,
+        "description": "Start the effect as soon as it is loaded"
+      },
+      "stages": {
+        "type": "bitfield16",
+        "default": 3
+      }
+    }
+  }
+}

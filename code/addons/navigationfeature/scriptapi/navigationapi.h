@@ -1,0 +1,46 @@
+#pragma once
+//------------------------------------------------------------------------------
+/**
+    NavigationFeature::ScriptApi
+
+    The script facing side of the navigation feature: moving NavAgents.
+
+    Compiled as an object library the app puts into its executable, like the physics feature's script api, so
+    [DllImport("__Internal")] finds the entry points.
+
+    @copyright
+    (C) 2026 Individual contributors, see AUTHORS file
+*/
+//------------------------------------------------------------------------------
+#include "core/types.h"
+#include "math/vec3.h"
+#include "nsharp/nsconfig.h"
+
+namespace NavigationFeature
+{
+namespace ScriptApi
+{
+
+/// walk to a target, false if the entity has no NavAgent
+NEBULA_EXPORT bool Nav_SetMoveTarget(uint64_t entity, Math::vec3 target);
+/// stop where the agent is
+NEBULA_EXPORT void Nav_StopMoving(uint64_t entity);
+/// NavigationFeature::MoveState as an int
+NEBULA_EXPORT int Nav_GetMoveState(uint64_t entity);
+/// the velocity the crowd moves the agent with
+NEBULA_EXPORT Math::vec3 Nav_GetVelocity(uint64_t entity);
+/// change how fast the agent walks
+NEBULA_EXPORT void Nav_SetMaxSpeed(uint64_t entity, float maxSpeed);
+/// cut a box out of the navmesh of an agent kind, turned by yRotation radians around the vertical axis; 0 if it can't
+NEBULA_EXPORT uint32_t Nav_AddBoxObstacle(const char* agentKind, Math::vec3 center, Math::vec3 halfExtents, float yRotation);
+/// cut a vertical cylinder standing on base out of the navmesh of an agent kind; 0 if it can't
+NEBULA_EXPORT uint32_t Nav_AddCylinderObstacle(const char* agentKind, Math::vec3 base, float radius, float height);
+/// give the surface under an obstacle back
+NEBULA_EXPORT bool Nav_RemoveObstacle(const char* agentKind, uint32_t obstacle);
+/// a path on the navmesh of an agent kind: writes up to maxPoints corners as x, y, z floats and the PathStatus, returns the number of corners
+NEBULA_EXPORT int Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outPoints, int maxPoints, int* outStatus);
+/// walk along the navmesh from start towards end; true and the point where it stops (x, y, z floats) if an edge is in the way
+NEBULA_EXPORT bool Nav_Raycast(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outHit);
+
+} // namespace ScriptApi
+} // namespace NavigationFeature

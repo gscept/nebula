@@ -5,6 +5,8 @@
 #include "foundation/stdneb.h"
 #include "levelparser.h"
 #include "game/world.h"
+#include "game/levelextension.h"
+#include "basegamefeature/managers/transformhierarchy.h"
 
 using namespace Util;
 using namespace Math;
@@ -67,6 +69,7 @@ LevelParser::LoadJsonLevel(const Ptr<IO::JsonReader> & reader)
 
     this->guidToEntity.Clear();
     this->invalidAttrs.Clear();
+    this->pendingExtensions.Clear();
 
     auto& g2e = this->guidToEntity;
     Game::ComponentSerialization::OverrideType(
@@ -110,7 +113,9 @@ LevelParser::LoadJsonLevel(const Ptr<IO::JsonReader> & reader)
         {
             if (!reader->HasAttr("sub_scene"))
             {
-                this->LoadComponents(reader, entities[entityIndex++]);
+                this->LoadComponents(reader, entities[entityIndex]);
+                this->LoadExtensions(reader, entities[entityIndex]);
+                entityIndex++;
             }
         } while (reader->SetToNextChild());
     }
@@ -139,6 +144,21 @@ LevelParser::LoadJsonLevel(const Ptr<IO::JsonReader> & reader)
         this->CommitEntity(entity);
     }
     this->CommitLevel();
+
+    // A child's world transform is worked out when its HTransform is set, which can be before its parent's
+    // Position and Orientation are: the parent then counts as at the origin, unturned. Now that all of them are
+    // in, every child is computed again from its local transform
+    Ptr<Game::TransformHierarchy> hierarchy = this->world->GetHierarchy();
+    for (Game::Entity entity : entities)
+    {
+        if (this->world->HasComponent<Game::HTransform>(entity))
+        {
+            hierarchy->SetLocalTransform(entity);
+        }
+    }
+
+    // After the components, because an extension's data (a script property) can expect them on the entity
+    this->ApplyExtensions();
 
     Game::ComponentSerialization::OverrideType(Game::ComponentSerialization::ENTITY, nullptr, nullptr);
 
@@ -201,6 +221,75 @@ LevelParser::LoadComponents(const Ptr<IO::JsonReader>& reader, Game::Entity enti
 
         reader->SetToParent();
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+    An entity's "extensions" node holds one node per level extension, which the editor writes for feature data
+    the components can't hold (the script properties). The text is kept as the file has it and handed to the
+    extension once every entity of the file exists, see ApplyExtensions.
+*/
+void
+LevelParser::LoadExtensions(const Ptr<IO::JsonReader>& reader, Game::Entity entity)
+{
+    if (!reader->SetToFirstChild("extensions"))
+        return;
+
+    // Indexed, because SetToNextChild takes the cursor back to the parent when it runs out of siblings
+    const IndexT numExtensions = (IndexT)reader->CurrentSize();
+    for (IndexT i = 0; i < numExtensions; i++)
+    {
+        const Util::String key = reader->GetChildNodeName(i);
+        if (reader->SetToNode(key))
+        {
+            PendingExtension pending;
+            pending.entity = entity;
+            pending.name = Util::StringAtom(key);
+            pending.text = reader->GetRawJson();
+            reader->SetToParent();
+            if (!pending.text.IsEmpty())
+                this->pendingExtensions.Append(pending);
+        }
+    }
+    reader->SetToParent();
+}
+
+//------------------------------------------------------------------------------
+/**
+    Applies the extension text read from the file. A text names other entities by the file's guids, so each
+    extension first gets the file's guid map, as "guid:entity;guid:entity", the way the editor hands it over.
+    An extension this build doesn't have is skipped.
+*/
+void
+LevelParser::ApplyExtensions()
+{
+    if (this->pendingExtensions.IsEmpty())
+        return;
+
+    Util::String pairs;
+    for (auto it = this->guidToEntity.Begin(); it != this->guidToEntity.End(); it++)
+    {
+        if (!pairs.IsEmpty())
+            pairs += ";";
+        pairs += it.key->AsString();
+        pairs += ":";
+        pairs += Util::String::FromUInt64(uint64_t(*it.val));
+    }
+
+    const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+    for (IndexT i = 0; i < extensions.Size(); i++)
+    {
+        if (extensions[i].refContext != nullptr)
+            extensions[i].refContext(pairs.AsCharPtr());
+    }
+
+    for (const PendingExtension& pending : this->pendingExtensions)
+    {
+        const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(pending.name);
+        if (extension != nullptr && extension->apply != nullptr)
+            extension->apply(pending.entity, pending.text.AsCharPtr());
+    }
+    this->pendingExtensions.Clear();
 }
 
 } // namespace BaseGameFeature

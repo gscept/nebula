@@ -10,11 +10,15 @@
 #include "io/assignregistry.h"
 #include "io/path.h"
 #include "DetourDebugDraw.h"
+#include "DebugDraw.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "navbuild/navmeshasset.h"
 #include "navbuild/geometrysources.h"
 #include "components/navigation.h"
 #include "managers/navigationmanager.h"
 #include "managers/agentmanager.h"
+#include "game/timesource.h"
+#include "basegamefeature/managers/timemanager.h"
 #include "profiling/profiling.h"
 #if WITH_NEBULA_EDITOR
 #include "navigationfeature/editor/navigationeditor.h"
@@ -114,6 +118,13 @@ void
 NavigationFeatureUnit::OnBeginFrame()
 {
     FeatureUnit::OnBeginFrame();
+    // tiles where obstacles changed are rebuilt before the crowds step on them this frame
+    if (Navigation::navMeshCache != nullptr)
+    {
+        NavigationFeature::AgentManager::WaitForCrowds();
+        Game::TimeSource* time = Game::Time::GetTimeSource(TIMESOURCE_GAMEPLAY);
+        Navigation::navMeshCache->UpdateTileCaches(time != nullptr ? (float)time->frameTime : 0.0f);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -140,6 +151,23 @@ DrawLoadedNavMeshes()
         {
             Navigation::DebugDraw dd;
             duDebugDrawNavMesh(&dd, *mesh, 0);
+
+            // the bounds of the obstacles, red while their tiles wait to be rebuilt
+            Navigation::Build::TileCacheNavMesh* tileCache = Navigation::navMeshCache->GetTileCache(id);
+            if (tileCache != nullptr)
+            {
+                const dtTileCache* cache = tileCache->GetTileCache();
+                for (int i = 0; i < cache->getObstacleCount(); i++)
+                {
+                    const dtTileCacheObstacle* obstacle = cache->getObstacle(i);
+                    if (obstacle->state == DT_OBSTACLE_EMPTY)
+                        continue;
+                    float bmin[3], bmax[3];
+                    cache->getObstacleBounds(obstacle, bmin, bmax);
+                    const unsigned int color = obstacle->state == DT_OBSTACLE_PROCESSED ? duRGBA(255, 200, 0, 255) : duRGBA(255, 40, 40, 255);
+                    duDebugDrawBoxWire(&dd, bmin[0], bmin[1], bmin[2], bmax[0], bmax[1], bmax[2], color, 2.0f);
+                }
+            }
         }
     }
 }

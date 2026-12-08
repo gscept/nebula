@@ -29,7 +29,7 @@ struct MeshResourceT;
 struct TextureResourceT;
 struct AudioResourceT;
 struct MaterialResourceT;
-struct ParticleResourceT;
+struct ParticleWorkT;
 struct PhysicsResourceT;
 class Logger;
 
@@ -69,8 +69,11 @@ bool PackageTexture(const ToolkitUtil::TextureResourceT* tex, const Util::String
 bool PackageAudio(const ToolkitUtil::AudioResourceT* audio, const Util::String& fileName, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
 /// Package material from memory
 bool PackageMaterial(const ToolkitUtil::MaterialResourceT* mat, const Util::String& fileName, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
+/// The runtime effect of a particle work file: its enabled emitters, without what only the editor uses. With soloOnly
+/// only the solo emitters are taken, when there are any, which is what the editor's preview plays
+Util::Blob ParticleExportBuffer(const ToolkitUtil::ParticleWorkT& work, bool soloOnly);
 /// Package particle from memory
-bool PackageParticle(const ToolkitUtil::ParticleResourceT* par, const Util::String& fileName, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
+bool PackageParticle(const ToolkitUtil::ParticleWorkT* par, const Util::String& fileName, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
 /// Package physics from memory
 bool PackagePhysics(const ToolkitUtil::PhysicsResourceT* phy, const Util::String& fileName, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
 
@@ -80,7 +83,7 @@ bool PackageTextureFile(const IO::URI& file, const IO::URI& destinationFolder, T
 bool PackageAudioFile(const IO::URI& file, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
 /// Package a material .namat
 bool PackageMaterialFile(const IO::URI& file, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
-/// Package a particle .napat
+/// Package a particle .napar
 bool PackageParticleFile(const IO::URI& file, const IO::URI& destinationFolder, ToolkitUtil::Platform::Code platform, ToolkitUtil::Logger* logger);
 
 }
