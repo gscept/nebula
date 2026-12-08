@@ -39,9 +39,9 @@ struct
     CoreGraphics::BufferId clusterPointDecals;
     CoreGraphics::BufferId clusterSpotDecals;
 
-    // these are used to update the light clustering
-    DecalsCluster::PBRDecal pbrDecals[256];
-    DecalsCluster::EmissiveDecal emissiveDecals[256];
+    // the decals of a frame, too big for the stack
+    DecalsCluster::DecalLists::STRUCT lists;
+    bool warnedTooMany = false;
 } decalState;
 
 //------------------------------------------------------------------------------
@@ -135,6 +135,28 @@ DecalContext::Discard()
 
 //------------------------------------------------------------------------------
 /**
+    The context owns a decal's textures: one that is replaced is discarded, and the new one is asked for whole,
+    as a decal has no mesh to pick its detail from.
+*/
+static void
+ReplaceTexture(const Resources::ResourceId old, const Resources::ResourceId tex)
+{
+    if (old == tex)
+    {
+        return;
+    }
+    if (old != Resources::InvalidResourceId)
+    {
+        Resources::DiscardResource(old);
+    }
+    if (tex != Resources::InvalidResourceId)
+    {
+        Resources::SetMinLod(tex, 0.0f, false);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 DecalContext::SetupDecalPBR(
@@ -143,6 +165,7 @@ DecalContext::SetupDecalPBR(
     const Resources::ResourceId albedo,
     const Resources::ResourceId normal,
     const Resources::ResourceId material,
+    const bool albedoColor,
     const Graphics::StageMask stageMask
 )
 {
@@ -151,15 +174,17 @@ DecalContext::SetupDecalPBR(
     pbrDecalAllocator.Set<DecalPBR_Albedo>(decal, albedo);
     pbrDecalAllocator.Set<DecalPBR_Normal>(decal, normal);
     pbrDecalAllocator.Set<DecalPBR_Material>(decal, material);
+    pbrDecalAllocator.Set<DecalPBR_AlbedoColor>(decal, albedoColor);
 
-    Resources::SetMinLod(albedo, 0.0f, false);
-    Resources::SetMinLod(normal, 0.0f, false);
-    Resources::SetMinLod(material, 0.0f, false);
+    for (const Resources::ResourceId& tex : { albedo, normal, material })
+    {
+        ReplaceTexture(Resources::InvalidResourceId, tex);
+    }
 
     genericDecalAllocator.Set<Decal_Transform>(cid.id, transform);
     genericDecalAllocator.Set<Decal_Type>(cid.id, PBRDecal);
     genericDecalAllocator.Set<Decal_TypedId>(cid.id, decal);
-    genericDecalAllocator.Set<Decal_StageMask>(decal, stageMask);
+    genericDecalAllocator.Set<Decal_StageMask>(cid.id, stageMask);
 }
 
 //------------------------------------------------------------------------------
@@ -180,7 +205,7 @@ DecalContext::SetupDecalEmissive(
     genericDecalAllocator.Set<Decal_Transform>(cid.id, transform);
     genericDecalAllocator.Set<Decal_Type>(cid.id, EmissiveDecal);
     genericDecalAllocator.Set<Decal_TypedId>(cid.id, decal);
-    genericDecalAllocator.Set<Decal_StageMask>(decal, stageMask);
+    genericDecalAllocator.Set<Decal_StageMask>(cid.id, stageMask);
 }
 
 //------------------------------------------------------------------------------
@@ -195,6 +220,7 @@ DecalContext::SetAlbedoTexture(const Graphics::GraphicsEntityId id, const Resour
 
     n_assert(genericDecalAllocator.Get<Decal_Type>(cid.id) == PBRDecal);
     Ids::Id32 decal = genericDecalAllocator.Get<Decal_TypedId>(cid.id);
+    ReplaceTexture(pbrDecalAllocator.Get<DecalPBR_Albedo>(decal), albedo);
     pbrDecalAllocator.Set<DecalPBR_Albedo>(decal, albedo);
 }
 
@@ -210,6 +236,7 @@ DecalContext::SetNormalTexture(const Graphics::GraphicsEntityId id, const Resour
 
     n_assert(genericDecalAllocator.Get<Decal_Type>(cid.id) == PBRDecal);
     Ids::Id32 decal = genericDecalAllocator.Get<Decal_TypedId>(cid.id);
+    ReplaceTexture(pbrDecalAllocator.Get<DecalPBR_Normal>(decal), normal);
     pbrDecalAllocator.Set<DecalPBR_Normal>(decal, normal);
 }
 
@@ -225,6 +252,7 @@ DecalContext::SetMaterialTexture(const Graphics::GraphicsEntityId id, const Reso
 
     n_assert(genericDecalAllocator.Get<Decal_Type>(cid.id) == PBRDecal);
     Ids::Id32 decal = genericDecalAllocator.Get<Decal_TypedId>(cid.id);
+    ReplaceTexture(pbrDecalAllocator.Get<DecalPBR_Material>(decal), material);
     pbrDecalAllocator.Set<DecalPBR_Material>(decal, material);
 }
 
@@ -277,9 +305,11 @@ DecalContext::UpdateDecals(const Graphics::FrameContext& ctx)
     const Util::Array<Ids::Id32>& typeIds = genericDecalAllocator.GetArray<Decal_TypedId>();
     const Util::Array<Math::mat4>& transforms = genericDecalAllocator.GetArray<Decal_Transform>();
     const Util::Array<Graphics::StageMask>& stageMasks = genericDecalAllocator.GetArray<Decal_StageMask>();
+
+    const SizeT maxPbrDecals = sizeof(decalState.lists.PBRDecals) / sizeof(decalState.lists.PBRDecals[0]);
+    const SizeT maxEmissiveDecals = sizeof(decalState.lists.EmissiveDecals) / sizeof(decalState.lists.EmissiveDecals[0]);
     SizeT numPbrDecals = 0;
     SizeT numEmissiveDecals = 0;
-
     IndexT i;
     for (i = 0; i < types.Size(); i++)
     {
@@ -287,30 +317,54 @@ DecalContext::UpdateDecals(const Graphics::FrameContext& ctx)
         {
         case PBRDecal:
         {
-            auto& pbrDecal = decalState.pbrDecals[numPbrDecals];
+            if (numPbrDecals == maxPbrDecals)
+            {
+                if (!decalState.warnedTooMany)
+                {
+                    n_warning("DecalContext: more than %d PBR decals, the others are not drawn\n", maxPbrDecals);
+                    decalState.warnedTooMany = true;
+                }
+                break;
+            }
+            const Ids::Id32 typeId = typeIds[i];
+            // a decal is drawn once its albedo, which holds its opacity, has loaded
+            if (pbrDecalAllocator.Get<DecalPBR_Albedo>(typeId) == Resources::InvalidResourceId)
+            {
+                break;
+            }
+            auto& pbrDecal = decalState.lists.PBRDecals[numPbrDecals];
             Math::bbox bbox(transforms[i]);
             bbox.pmin.store(pbrDecal.bboxMin);
             bbox.pmax.store(pbrDecal.bboxMax);
-            pbrDecal.albedo = TextureGetBindlessHandle(pbrDecalAllocator.Get<DecalPBR_Albedo>(typeIds[i]));
-            pbrDecal.normal = TextureGetBindlessHandle(pbrDecalAllocator.Get<DecalPBR_Normal>(typeIds[i]));
-            pbrDecal.material = TextureGetBindlessHandle(pbrDecalAllocator.Get<DecalPBR_Material>(typeIds[i]));
+            const Resources::ResourceId normal = pbrDecalAllocator.Get<DecalPBR_Normal>(typeId);
+            const Resources::ResourceId material = pbrDecalAllocator.Get<DecalPBR_Material>(typeId);
+            pbrDecal.albedo = TextureGetBindlessHandle(pbrDecalAllocator.Get<DecalPBR_Albedo>(typeId));
+            pbrDecal.normal = normal != Resources::InvalidResourceId ? TextureGetBindlessHandle(normal) : 0;
+            pbrDecal.material = material != Resources::InvalidResourceId ? TextureGetBindlessHandle(material) : 0;
+            pbrDecal.flags = (pbrDecalAllocator.Get<DecalPBR_AlbedoColor>(typeId) ? DecalsCluster::DECAL_HAS_ALBEDO : 0)
+                | (normal != Resources::InvalidResourceId ? DecalsCluster::DECAL_HAS_NORMAL : 0)
+                | (material != Resources::InvalidResourceId ? DecalsCluster::DECAL_HAS_MATERIAL : 0);
             Math::mat4 inverse = Math::inverse(transforms[i]);
             inverse.store(&pbrDecal.invModel[0][0]);
-            transforms[i].z_axis().store3(pbrDecal.direction);
-            Math::vec4 tangent = normalize(-transforms[i].x_axis());
-            tangent.store3(pbrDecal.tangent);
+            // the decal projects along its z axis, its texture's u runs along x
+            Math::normalize(transforms[i].z_axis()).store3(pbrDecal.direction);
+            Math::normalize(transforms[i].x_axis()).store3(pbrDecal.tangent);
             pbrDecal.stageMask = stageMasks[i];
             numPbrDecals++;
             break;
         }
-
         case EmissiveDecal:
         {
-            auto& emissiveDecal = decalState.emissiveDecals[numEmissiveDecals];
+            if (numEmissiveDecals == maxEmissiveDecals)
+            {
+                break;
+            }
+            auto& emissiveDecal = decalState.lists.EmissiveDecals[numEmissiveDecals];
             Math::bbox bbox(transforms[i]);
             bbox.pmin.store(emissiveDecal.bboxMin);
             bbox.pmax.store(emissiveDecal.bboxMax);
-            transforms[i].z_axis().store3(emissiveDecal.direction);
+            Math::inverse(transforms[i]).store(&emissiveDecal.invModel[0][0]);
+            Math::normalize(transforms[i].z_axis()).store3(emissiveDecal.direction);
             emissiveDecal.emissive = TextureGetBindlessHandle(emissiveDecalAllocator.Get<DecalEmissive_Emissive>(typeIds[i]));
             emissiveDecal.stageMask = stageMasks[i];
             numEmissiveDecals++;
@@ -343,13 +397,10 @@ DecalContext::UpdateDecals(const Graphics::FrameContext& ctx)
     }
     
 
-    // update list of point lights
+    // update the list of decals
     if (numPbrDecals > 0 || numEmissiveDecals > 0)
     {
-        DecalsCluster::DecalLists::STRUCT decalList;
-        Memory::CopyElements(decalState.pbrDecals, decalList.PBRDecals, numPbrDecals);
-        Memory::CopyElements(decalState.emissiveDecals, decalList.EmissiveDecals, numEmissiveDecals);
-        CoreGraphics::BufferUpdate(decalState.stagingClusterDecalsList.buffers[bufferIndex], decalList);
+        CoreGraphics::BufferUpdate(decalState.stagingClusterDecalsList.buffers[bufferIndex], decalState.lists);
         CoreGraphics::BufferFlush(decalState.stagingClusterDecalsList.buffers[bufferIndex]);
     }
 }
@@ -415,9 +466,13 @@ DecalContext::Dealloc(Graphics::ContextEntityId id)
     {
     case PBRDecal:
     {
-        Resources::DiscardResource(pbrDecalAllocator.Get<DecalPBR_Albedo>(typeId));
-        Resources::DiscardResource(pbrDecalAllocator.Get<DecalPBR_Normal>(typeId));
-        Resources::DiscardResource(pbrDecalAllocator.Get<DecalPBR_Material>(typeId));
+        for (const Resources::ResourceId& tex : { pbrDecalAllocator.Get<DecalPBR_Albedo>(typeId), pbrDecalAllocator.Get<DecalPBR_Normal>(typeId), pbrDecalAllocator.Get<DecalPBR_Material>(typeId) })
+        {
+            if (tex != Resources::InvalidResourceId)
+            {
+                Resources::DiscardResource(tex);
+            }
+        }
         pbrDecalAllocator.Dealloc(typeId);
         break;
     }

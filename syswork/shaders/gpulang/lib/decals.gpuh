@@ -11,93 +11,74 @@ sampler_state DecalSampler
     Border = Color.Transparent;
 };
 
+// a surface's albedo, world space normal and material, see MAT_METALLIC and the others
+struct DecalSurface
+{
+    albedo : f32x3;
+    normal : f32x3;
+    material : f32x4;
+};
+
 //------------------------------------------------------------------------------
 /**
+    Lays the PBR decals whose boxes hold a pixel over its surface, in the order they are listed.
+
+    A decal's box is the unit cube around its origin. It projects along its z axis, its texture spans x and y, from
+    -0.5 to 0.5. The albedo map's alpha is the decal's opacity, the normal map holds a normal in the decal's x, y and
+    -z axes with x and y from 0 to 1, the material map holds metallic and roughness like a material's ParameterMap. Like
+    Unreal's, a decal is laid on every surface in its box, whichever way it faces.
 */
-ApplyDecals(idx : u32, viewPos : f32x4, worldPos : f32x4, depth : f32, out albedo : f32x3, out normal : f32x3, out material : f32x4) void
+ApplyDecals(worldPos : f32x3, clipXYZ : f32x3, albedo : f32x3, normal : f32x3, material : f32x4) DecalSurface
 {
-    var totAlbedo = f32x3(0);
-    var totNormal = f32x3(0);
-    var totMaterial = f32x4(0);
-    var totWeight = 0.0f; 
+    var surface : DecalSurface;
+    surface.albedo = albedo;
+    surface.normal = normal;
+    surface.material = material;
 
-    // calculate custom derivatives for the decal sampling method
-    var viewPosDerivativeX : f32x2 = ddx(viewPos.xy) * ViewConstants.FocalLengthNearFar.z * 2.0f;
-    var viewPosDerivativeY : f32x2 = ddy(viewPos.xy) * ViewConstants.FocalLengthNearFar.z * 2.0f;
+    // the texture coordinates' gradients follow from the position's, which are taken outside of any branch
+    const posDx = ddx(worldPos);
+    const posDy = ddy(worldPos);
 
-    // adjust gradient based on dFdx in depth, if the distance is too big, clip the gradient
-    const dFdDepth = fwidth(depth);
-    if (dFdDepth > 0.001f)
+    const viewDepth = CalculateViewDepth(ViewConstants.View, worldPos);
+    const index3D = CalculateClusterIndex(clipXYZ.xy / ClusterUniforms.BlockSize, viewDepth, ClusterUniforms.InvZScale, ClusterUniforms.InvZBias, ClusterUniforms.NumCells);
+    const idx = Pack3DTo1D(index3D, ClusterUniforms.NumCells.x, ClusterUniforms.NumCells.y);
+    const flag = bufferLoad(ClusterAABBs, idx).featureFlags;
+    if (!CheckFlags(flag, CLUSTER_PBR_DECAL_BIT)) { return surface; }
+
+    const count = DecalIndexLists.PBRDecalCountList[idx];
+    for (var i : u32 = 0; i < count; i++)
     {
-        viewPosDerivativeX = f32x2(0.0f);
-        viewPosDerivativeY = f32x2(0.0f);
-    }
+        const decal = DecalLists.PBRDecals[DecalIndexLists.PBRDecalIndexList[idx * MAX_DECALS_PER_CLUSTER + i]];
+        if ((decal.stageMask & ViewConstants.StageMask) == 0) { continue; }
 
-    const aabb = bufferLoad(ClusterAABBs, idx);
-    const flag = aabb.featureFlags;
-    if (CheckFlags(flag, CLUSTER_PBR_DECAL_BIT))
-    {
-        const count = DecalIndexLists.PBRDecalCountList[idx];
-        for (var i : i32 = 0; i < count; i++)
+        const localPos = (decal.invModel * f32x4(worldPos, 1.0f)).xyz;
+        if (any(abs(localPos) > f32x3(0.5f))) { continue; }
+
+        const uv = localPos.xy + f32x2(0.5f);
+        const uvDx = (decal.invModel * f32x4(posDx, 0.0f)).xy;
+        const uvDy = (decal.invModel * f32x4(posDy, 0.0f)).xy;
+        const color = sample2DGrad(decal.albedo, DecalSampler, uv, uvDx, uvDy);
+        const alpha = color.a;
+        if (alpha <= 0.0f) { continue; }
+
+        if (CheckFlags(decal.flags, DECAL_HAS_ALBEDO))
         {
-            const didx = DecalIndexLists.PBRDecalIndexList[idx * MAX_DECALS_PER_CLUSTER + i];
-            const decal = DecalLists.PBRDecals[didx];
-            const localPos = decal.invModel * worldPos;
-
-            // check if pixel is inside the bounding box
-            const dist = f32x3(0.5f) - abs(localPos.xyz);
-            if (all(dist > f32x3(0)))
-            {
-                // assume the XY are the texture coordinates
-                const uv = localPos.xy + f32x2(0.5f);
-
-                // calculate a weight which serves as a smooth blend off the normal
-                const norm = normal;
-                var weight = saturate(dot(decal.direction, -norm.xyz));
-                const d_albedo = sample2DGrad(decal.albedo, DecalSampler, uv, viewPosDerivativeX, viewPosDerivativeY);
-                const d_normal = sample2DGrad(decal.normal, DecalSampler, uv, viewPosDerivativeX, viewPosDerivativeY);
-                const d_material = sample2DGrad(decal.material, DecalSampler, uv, viewPosDerivativeX, viewPosDerivativeY);
-                weight *= d_albedo.a;
-
-                if (weight > 0.0f)
-                {
-                    // calculate tbn
-                    const d_tangent = decal.tangent;
-                    const binormal = cross(d_tangent, norm);
-                    const tangent = cross(binormal, norm);
-                    const tbn = f32x3x3(tangent, binormal, norm);
-
-                    // calculate normal map in TBN space
-                    var tNormal = f32x3(0, 0, 0);
-                    tNormal.xy = (d_normal.ag * 2.0f) - 1.0f;
-                    tNormal.z = saturate(sqrt(1.0f - dot(tNormal.xy, tNormal.xy)));
-                    tNormal = tbn * tNormal;
-
-                    totAlbedo += d_albedo.xyz * weight;
-                    totNormal += tNormal * weight;
-                    totMaterial += d_material * weight;
-                    totWeight += weight;
-                }
-            }
-
-            // no need to go on if the pixel is saturated with decals
-            if totWeight >= 1.0f { break; }
+            surface.albedo = lerp(surface.albedo, color.rgb, f32x3(alpha));
+        }
+        if (CheckFlags(decal.flags, DECAL_HAS_NORMAL))
+        {
+            const tangentXY = sample2DGrad(decal.normal, DecalSampler, uv, uvDx, uvDy).xy * 2.0f - 1.0f;
+            const up = sqrt(saturate(1.0f - dot(tangentXY, tangentXY)));
+            const bitangent = cross(decal.direction, decal.tangent);
+            const decalNormal = decal.tangent * tangentXY.x + bitangent * tangentXY.y - decal.direction * up;
+            surface.normal = normalize(lerp(surface.normal, decalNormal, f32x3(alpha)));
+        }
+        if (CheckFlags(decal.flags, DECAL_HAS_MATERIAL))
+        {
+            const m = sample2DGrad(decal.material, DecalSampler, uv, uvDx, uvDy);
+            surface.material[MAT_METALLIC] = lerp(surface.material[MAT_METALLIC], m[MAT_METALLIC], alpha);
+            surface.material[MAT_ROUGHNESS] = lerp(surface.material[MAT_ROUGHNESS], m[MAT_ROUGHNESS], alpha);
         }
     }
-
-    if (totWeight == 0)
-    {
-        return;
-    }
-
-    // normalize the normal
-    totNormal = normalize(totNormal);
-    const alb = albedo;
-    const mat = material;
-    
-    // write outputs, make sure to include the total weight so we can do a proper blending
-    albedo = (1.0f - totWeight) * alb + (totAlbedo * totWeight);
-    normal = totNormal;
-    material = (1.0f - totWeight) * mat + totMaterial * totWeight;
+    return surface;
 }
-

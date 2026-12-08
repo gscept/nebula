@@ -602,6 +602,11 @@
                                 },
                                 {
                                     "batch": {
+                                        "name": "Unlit"
+                                    }
+                                },
+                                {
+                                    "batch": {
                                         "name": "ParticleLit"
                                     }
                                 },

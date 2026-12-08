@@ -538,7 +538,7 @@
                     },
                     {
                         "name": "AlphaBlendFactor",
-                        "defaultValue": 0.0
+                        "defaultValue": 1.0
                     },
                     {
                         "name": "Brightness",

@@ -714,19 +714,50 @@ GraphicsManager::InitAreaLight(Game::World* world, Game::Entity entity, AreaLigh
 void
 GraphicsManager::InitDecal(Game::World* world, Game::Entity entity, Decal* decal)
 {
-    //decal->graphicsEntityId = Graphics::CreateEntity().id;
-    //Game::Position pos = world->GetComponent<Game::Position>(entity);
-    //Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
-    //Game::Scale scale = world->GetComponent<Game::Scale>(entity);
-    //Decals::DecalContext::RegisterEntity(decal->graphicsEntityId);
-    //Decals::DecalContext::SetupDecalPBR(
-    //    decal->graphicsEntityId,
-    //    transform,
-    //    decal->resource, // TODO: load resource
-    //
-    //);
-    //Math::mat4 transform = Math::trs(pos, rot, scale);
-    //Decals::DecalContext::SetTransform(decal->graphicsEntityId, transform);
+    decal->graphicsEntityId = Graphics::InvalidGraphicsEntityId.id;
+    if (!decal->albedo.IsValid())
+    {
+        return;
+    }
+    const Graphics::GraphicsEntityId gfxId = Graphics::CreateEntity();
+    decal->graphicsEntityId = gfxId.id;
+    Game::Position pos = world->GetComponent<Game::Position>(entity);
+    Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
+    Game::Scale scale = world->GetComponent<Game::Scale>(entity);
+    Decals::DecalContext::RegisterEntity(gfxId);
+    Decals::DecalContext::SetupDecalPBR(
+        gfxId,
+        Math::trs(pos, rot, scale),
+        Resources::InvalidResourceId,
+        Resources::InvalidResourceId,
+        Resources::InvalidResourceId,
+        decal->albedoColor
+    );
+
+    // a texture is handed to the decal once it has loaded, an optional one that is not set leaves the surface's
+    using Setter = void (*)(const Graphics::GraphicsEntityId, const Resources::ResourceId);
+    auto load = [gfxId](const Resources::ResourceName& name, Setter set)
+    {
+        if (!name.IsValid())
+        {
+            return;
+        }
+        Resources::CreateResource(IO::Path::Parse(name.Value()), "decal",
+            [gfxId, set](Resources::ResourceId rid)
+            {
+                if (!Graphics::GraphicsServer::Instance()->IsValidGraphicsEntity(gfxId) || !Decals::DecalContext::IsEntityRegistered(gfxId))
+                {
+                    Resources::DiscardResource(rid);
+                    return;
+                }
+                CoreGraphics::TextureIdLock _0(rid);
+                set(gfxId, rid);
+            },
+            nullptr);
+    };
+    load(decal->albedo, &Decals::DecalContext::SetAlbedoTexture);
+    load(decal->normal, &Decals::DecalContext::SetNormalTexture);
+    load(decal->material, &Decals::DecalContext::SetMaterialTexture);
 }
 
 //------------------------------------------------------------------------------
