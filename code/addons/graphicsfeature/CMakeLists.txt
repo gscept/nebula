@@ -82,3 +82,21 @@ if(N_EDITOR)
 endif()
 nebula_end_module()
 
+
+IF (USE_DOTNET)
+	# The script api is an object library the app puts into its executable, like the physics feature's (see its
+	# CMakeLists): an exported symbol inside this module's archive doesn't reach the executable's dynamic symbol
+	# table. The app also compiles scriptapi/Animation.cs, Cursor.cs, Models.cs and Window.cs into its managed project
+	add_library(graphicsfeature-scriptapi OBJECT
+		scriptapi/animationapi.cc
+		scriptapi/cursorapi.cc
+		scriptapi/modelapi.cc
+		scriptapi/windowapi.cc
+	)
+	target_link_libraries(graphicsfeature-scriptapi PRIVATE foundation render application graphicsfeature)
+	target_include_directories(graphicsfeature-scriptapi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CODE_ROOT}/addons)
+	set_target_properties(graphicsfeature-scriptapi PROPERTIES CXX_VISIBILITY_PRESET hidden)
+	add_dependencies(graphicsfeature-scriptapi graphicsfeature)
+	set(GRAPHICSFEATURE_SCRIPTAPI_TARGET graphicsfeature-scriptapi CACHE INTERNAL "")
+	set(GRAPHICSFEATURE_MANAGED_CS_FILES ${CMAKE_CURRENT_SOURCE_DIR}/scriptapi/Animation.cs ${CMAKE_CURRENT_SOURCE_DIR}/scriptapi/Cursor.cs ${CMAKE_CURRENT_SOURCE_DIR}/scriptapi/Models.cs ${CMAKE_CURRENT_SOURCE_DIR}/scriptapi/Window.cs CACHE INTERNAL "")
+ENDIF()

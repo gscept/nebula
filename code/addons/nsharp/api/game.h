@@ -143,6 +143,13 @@ NEBULA_EXPORT void TimeSetGlobalTimeFactor(float factor);
 */
 NEBULA_EXPORT float TimeGetGlobalTimeFactor();
 
+//------------------------------------------------------------------------------
+/**
+    Instantiate a prefab file (level format) into a world, its roots placed at the given position and
+    orientation. Returns the first root entity, or an invalid id if the file can't be read.
+*/
+NEBULA_EXPORT uint64_t PrefabInstantiate(uint32_t worldId, const char* path, Math::vec3 position, Math::quat orientation);
+
 } // namespace Api
 
 } // namespace Scripting
