@@ -76,6 +76,10 @@ protected:
     Game::Entity LoadEntity(const Ptr<IO::JsonReader> & reader);
     /// parse all components for an entity
     void LoadComponents(const Ptr<IO::JsonReader>& reader, Game::Entity entity);
+    /// read an entity's extension nodes (feature data such as script properties), applied after the components
+    void LoadExtensions(const Ptr<IO::JsonReader>& reader, Game::Entity entity);
+    /// hand the extension text read to the extensions, with the file's guid map
+    void ApplyExtensions();
     /// called at beginning of load
     virtual void BeginLoad(){}
     /// add entity
@@ -88,6 +92,14 @@ protected:
     virtual void CommitLevel(){}
 
 private:
+    /// one entity's text for one level extension, as the file has it
+    struct PendingExtension
+    {
+        Game::Entity entity;
+        Util::StringAtom name;
+        Util::String text;
+    };
+    Util::Array<PendingExtension> pendingExtensions;
     Util::Array<Util::String> invalidAttrs;
     Util::HashTable<Util::Guid, Game::Entity> guidToEntity;
     Game::World* world = nullptr;
