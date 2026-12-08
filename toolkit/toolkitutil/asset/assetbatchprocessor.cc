@@ -75,16 +75,41 @@ AssetBatchProcessor::ProcessFile(const IO::URI& file)
     };
     Util::String relativeFolderPathForSource = relativeFolder(file.LocalPath().StripSubstring(IO::URI("src:").LocalPath()));
 
+    // a model imported before is imported again with the flags and scale it was imported with, like reimporting it
+    // in the editor does. A new one gets the defaults
+    const auto modelSettings = [&](ToolkitUtil::ImportFlags& outFlags, float& outScale)
+    {
+        outFlags = ToolkitUtil::ImportFlags();
+        outScale = 1.0f;
+        IO::URI asset = Util::Format("work:%s/%s.nasset", relativeFolderPathForSource.AsCharPtr(), fileName.AsCharPtr());
+        Ptr<IO::Stream> stream = IO::CreateStream(asset);
+        stream->SetAccessMode(IO::Stream::ReadAccess);
+        if (IO::FileExists(asset) && stream->Open())
+        {
+            const ToolkitUtil::ModelAsset* modelAsset = flatbuffers::GetRoot<ToolkitUtil::ModelAsset>(stream->MemoryMap());
+            outFlags = (ToolkitUtil::ImportFlags)(ToolkitUtil::ImportFlags::ReplaceExistingMesh | ToolkitUtil::ImportFlagsFromOptimizationFlags((uint)modelAsset->flags()));
+            outScale = modelAsset->scale();
+            stream->MemoryUnmap();
+            stream->Close();
+        }
+    };
+
     if ((this->importMode & ImportModes::FBX) && ext == "fbx")
     {
         bool force = this->force || (this->importMode & ImportModes::ForceFBX);
-        ToolkitUtil::ImportFBX(file, Util::Format("work:%s", relativeFolderPathForSource.AsCharPtr()), ToolkitUtil::ImportFlags(), 1.0f, this->logger, force);
+        ToolkitUtil::ImportFlags flags;
+        float scale;
+        modelSettings(flags, scale);
+        ToolkitUtil::ImportFBX(file, Util::Format("work:%s", relativeFolderPathForSource.AsCharPtr()), flags, scale, this->logger, force);
     }
 
     if ((this->importMode & ImportModes::GLTF) && (ext == "gltf" || ext == "glb"))
     {
         bool force = this->force || (this->importMode & ImportModes::ForceGLTF);
-        ToolkitUtil::ImportGLTF(file, Util::Format("work:%s", relativeFolderPathForSource.AsCharPtr()), ToolkitUtil::ImportFlags(), 1.0f, this->logger, force);
+        ToolkitUtil::ImportFlags flags;
+        float scale;
+        modelSettings(flags, scale);
+        ToolkitUtil::ImportGLTF(file, Util::Format("work:%s", relativeFolderPathForSource.AsCharPtr()), flags, scale, this->logger, force);
     }
 
     if ((this->importMode & ImportModes::Images) && (ext == "tga" || ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "dds" || ext == "tif" || ext == "tiff"))

@@ -21,7 +21,8 @@ enum OptimizationFlags : uint
 	CalculateRigidSkinning = 0x10,
 	MergeNodesWithSharedMaterial = 0x20,
 	ImportVertexColors = 0x40,
-	ImportSecondaryUVs = 0x80
+	ImportSecondaryUVs = 0x80,
+	KeepSourceMaterials = 0x100
 }
 
 // the weight a joint has in a joint mask, from 0 to 1

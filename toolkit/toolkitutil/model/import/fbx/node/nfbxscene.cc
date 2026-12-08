@@ -10,6 +10,7 @@
 #include "nfbxjointnode.h"
 #include "nfbxlightnode.h"
 #include "timing/timer.h"
+#include "io/ioserver.h"
 
 using namespace Util;
 using namespace ToolkitUtil;
@@ -136,6 +137,22 @@ NFbxScene::Setup(
             case SceneNode::NodeType::Mesh:
                 NFbxMeshNode::ExtractMesh(node, this->meshes, nodeLookup, flags);
                 break;
+        }
+    }
+
+    // FBX materials aren't extracted, so an FBX material name only means something when the asset's folder has a
+    // material of that name (made by hand or by a converter), and only if asked for. Anything else gets the
+    // placeholder, which merges all parts with the same vertex layout
+    const bool keepSourceMaterials = AllBits(importFlags, ImportFlags::KeepSourceMaterials);
+    for (SceneNode& node : this->nodes)
+    {
+        if (node.type != SceneNode::NodeType::Mesh || node.mesh.material == "physics" || node.mesh.material == "system:placeholder:mat")
+            continue;
+        if (!keepSourceMaterials
+            || node.mesh.material.FindCharIndex(':') != InvalidIndex
+            || !IO::FileExists(IO::URI(Util::Format("%s/%s.namat", this->category.AsCharPtr(), node.mesh.material.AsCharPtr()))))
+        {
+            node.mesh.material = "system:placeholder:mat";
         }
     }
 
