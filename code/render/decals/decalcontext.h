@@ -25,13 +25,14 @@ public:
     /// discard decal context
     static void Discard();
 
-    /// setup as albedo-normal-material decal
+    /// setup as albedo-normal-material decal of loaded textures, the context owns them, the albedo's alpha is the opacity, albedoColor false only takes that from it; invalid textures can be set later, the decal is drawn once it has an albedo, without normal or material it keeps the surface's
     static void SetupDecalPBR(
         const Graphics::GraphicsEntityId id, 
         const Math::mat4 transform,
         const Resources::ResourceId albedo, 
         const Resources::ResourceId normal, 
         const Resources::ResourceId material,
+        const bool albedoColor = true,
         const Graphics::StageMask stageMask = Graphics::PRIMARY_STAGE_MASK
     );
     /// setup as emissive decal
@@ -91,11 +92,13 @@ private:
         DecalPBR_Albedo,
         DecalPBR_Normal,
         DecalPBR_Material,
+        DecalPBR_AlbedoColor,
     };
     typedef Ids::IdAllocator<
         Resources::ResourceId,
         Resources::ResourceId,
-        Resources::ResourceId
+        Resources::ResourceId,
+        bool
     > PBRDecalAllocator;
     static PBRDecalAllocator pbrDecalAllocator;
 

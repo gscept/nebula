@@ -25,6 +25,8 @@ public:
 
     /// update reserved resource, the info struct is loader dependent (overload to implement resource deallocation, remember to set resource state!)
     ResourceInitOutput InitializeResource(const ResourceLoadJob& job, const Ptr<IO::Stream>& stream) override;
+    /// load an effect again, it replaces the loaded one from the next frame on
+    ResourceInitOutput ReinitializeResource(const ResourceLoadJob& job, const Ptr<IO::Stream>& stream) override;
 
 private:
 

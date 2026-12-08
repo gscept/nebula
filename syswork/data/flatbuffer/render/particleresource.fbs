@@ -1,0 +1,232 @@
+//------------------------------------------------------------------------------
+//
+//    Particle effect, as the runtime loads it
+//
+//    An effect is a list of emitters, each drawn with its own material. Lengths
+//    are in meters, times in seconds and angles in degrees.
+//    A curve maps 0..1 to a value: the emitter's duration for the spawn rate,
+//    a particle's age over its lifetime for everything that changes over life.
+//    The over life curves multiply what a particle started with, and a curve
+//    without keys leaves it as it is.
+//
+//    (C) 2026 Individual contributors, see AUTHORS file
+//------------------------------------------------------------------------------
+include "foundation/math.fbs";
+
+namespace Render;
+
+/// how a curve goes from a key to the next one
+enum ParticleCurveInterp : byte
+{
+	Constant = 0,
+	Linear,
+	Cubic
+}
+
+/// a key of a curve, the tangents are slopes in value per unit of time
+struct ParticleCurveKey
+{
+	time : float;
+	value : float;
+	in_tangent : float;
+	out_tangent : float;
+	interp : ParticleCurveInterp;
+}
+
+table ParticleCurve
+{
+	keys : [ParticleCurveKey];
+}
+
+/// a value picked between min and max for each particle
+struct ParticleRange
+{
+	min : float;
+	max : float;
+}
+
+struct ParticleRange2
+{
+	min : Flat.Vec2;
+	max : Flat.Vec2;
+}
+
+struct ParticleColorRange
+{
+	min : Flat.Vec4;
+	max : Flat.Vec4;
+}
+
+/// particles emitted at once, at a time in the emitter's duration
+struct ParticleBurst
+{
+	time : float;
+	count_min : uint;
+	count_max : uint;
+}
+
+/// where particles start: in or on a shape around the emitter, or at the vertices of a mesh
+enum ParticleShape : byte
+{
+	Point = 0,
+	Sphere,
+	Box,
+	Cylinder,
+	Cone,
+	Mesh
+}
+
+/// which way particles start moving
+enum ParticleVelocityMode : byte
+{
+	/// along the shape's normal where the particle starts, spread by an angle
+	Normal = 0,
+	/// in a cone around an axis
+	Cone,
+	/// a vector picked between two
+	Vector
+}
+
+/// which way a sprite faces
+enum ParticleFacing : byte
+{
+	/// towards the camera
+	Camera = 0,
+	/// towards the camera, stretched along the velocity
+	Velocity,
+	/// towards the camera, turning only around an axis
+	Axis,
+	/// lying in the emitter's xz plane
+	World
+}
+
+/// how the frame of a sprite sheet is chosen
+enum ParticleSubUVMode : byte
+{
+	/// one frame per particle, picked at random
+	Random = 0,
+	/// from the frame curve over the particle's life
+	OverLife,
+	/// a number of frames per second
+	FramesPerSecond
+}
+
+table ParticleEmitter
+{
+	name : string;
+	translation : Flat.Vec3 (native_inline);
+	rotation : Flat.Quat (native_inline);
+	/// the material, a mat URN
+	material : string;
+	/// the most particles alive at once, 0 for as many as rate and lifetime give
+	max_particles : uint = 0;
+
+	// timing
+	duration : float = 1.0;
+	start_delay : float = 0.0;
+	looping : bool = true;
+	/// simulated before the first frame, so an effect starts in full swing
+	prewarm : float = 0.0;
+
+	// spawn
+	/// particles per second over the duration
+	spawn_rate : ParticleCurve;
+	bursts : [ParticleBurst];
+
+	// shape
+	shape : ParticleShape = Point;
+	/// the sphere's radius in x, the box's size, the cylinder's and cone's radius in x and height in y
+	shape_size : Flat.Vec3 (native_inline);
+	/// only on the surface of the shape, not inside it
+	surface_only : bool = false;
+	/// the mesh for the Mesh shape, a msh URN
+	mesh : string;
+
+	// what a particle starts with
+	lifetime : ParticleRange (native_inline);
+	/// width and height of the sprite
+	size : ParticleRange2 (native_inline);
+	/// the height is picked with the same random value as the width
+	uniform_size : bool = true;
+	rotation_start : ParticleRange (native_inline);
+	/// degrees per second
+	rotation_rate : ParticleRange (native_inline);
+	mass : ParticleRange (native_inline);
+	color : ParticleColorRange (native_inline);
+
+	// velocity
+	velocity_mode : ParticleVelocityMode = Cone;
+	speed : ParticleRange (native_inline);
+	/// the axis of the cone
+	velocity_axis : Flat.Vec3 (native_inline);
+	cone_angle : float = 15.0;
+	/// the angles off the normal for the Normal mode
+	spread : ParticleRange (native_inline);
+	velocity_min : Flat.Vec3 (native_inline);
+	velocity_max : Flat.Vec3 (native_inline);
+	/// how much of the emitter's own movement particles take with them
+	inherit_velocity : float = 0.0;
+
+	// forces
+	gravity : Flat.Vec3 (native_inline);
+	/// how fast particles take on the air's velocity, per second
+	drag : float = 0.0;
+	/// the air's velocity, drag pulls particles towards it
+	wind : Flat.Vec3 (native_inline);
+	noise_strength : float = 0.0;
+	noise_frequency : float = 1.0;
+	vortex_axis : Flat.Vec3 (native_inline);
+	vortex_strength : float = 0.0;
+	/// a point in the emitter's space particles are pulled towards
+	attractor : Flat.Vec3 (native_inline);
+	attractor_strength : float = 0.0;
+
+	// over life
+	red_over_life : ParticleCurve;
+	green_over_life : ParticleCurve;
+	blue_over_life : ParticleCurve;
+	alpha_over_life : ParticleCurve;
+	size_x_over_life : ParticleCurve;
+	/// without keys the height follows the width's curve
+	size_y_over_life : ParticleCurve;
+	velocity_over_life : ParticleCurve;
+	rotation_rate_over_life : ParticleCurve;
+	/// grows a sprite with its speed, per meter per second, up to the max
+	size_by_speed : Flat.Vec2 (native_inline);
+	size_by_speed_max : Flat.Vec2 (native_inline);
+
+	// rendering
+	facing : ParticleFacing = Camera;
+	facing_axis : Flat.Vec3 (native_inline);
+	/// seconds of movement a Velocity sprite is stretched over
+	stretch : float = 0.0;
+	/// fade out sprites seen from the side
+	view_angle_fade : bool = false;
+	/// meters in front of what is behind over which a sprite fades in, 0 doesn't fade
+	depth_fade : float = 0.25;
+	render_oldest_first : bool = true;
+	subuv_columns : uint = 1;
+	subuv_rows : uint = 1;
+	subuv_mode : ParticleSubUVMode = OverLife;
+	/// 0..1 over all frames
+	subuv_frame_over_life : ParticleCurve;
+	subuv_fps : float = 0.0;
+	/// cross fade from a sprite's frame to the next instead of switching, over life and by frames per second
+	subuv_blend : bool = false;
+	/// each particle raises the texture's alpha to a power picked in this range, which keeps more or less of its
+	/// faint parts; 0 to 0 leaves the alpha as it is
+	alpha_power : ParticleRange (native_inline);
+	/// a lit sprite's color times its texture is an albedo: kept within 0 to 1, and its material's emissive is not added
+	lit_albedo : bool = false;
+	/// added to the start velocity: the spawn point's offset from the shape's center times this, per second
+	shape_velocity : float = 0.0;
+}
+
+table ParticleResource
+{
+	emitters : [ParticleEmitter];
+}
+
+root_type ParticleResource;
+file_identifier "NPAR";
+file_extension "par";

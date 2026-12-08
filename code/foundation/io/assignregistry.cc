@@ -115,12 +115,13 @@ AssignRegistry::SetupSystemAssigns()
         this->SetAssign(Assign("user", userLocation));
     }
     
-    #if __WIN32__
     String appDataLocation = FSWrapper::GetAppDataDirectory();
     if (appDataLocation.IsValid())
     {
         this->SetAssign(Assign("appdata", appDataLocation));
     }
+
+    #if __WIN32__
     String programsLocation = FSWrapper::GetProgramsDirectory();
     if (programsLocation.IsValid())
     {

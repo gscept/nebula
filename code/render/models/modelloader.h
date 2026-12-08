@@ -12,7 +12,6 @@
 #include "util/stack.h"
 #include "model.h"
 #include "nodes/characterskinnode.h"
-#include "nodes/particlesystemnode.h"
 
 namespace Visibility
 {
@@ -43,7 +42,6 @@ private:
     friend class PrimitiveNode;
     friend class CharacterNode;
     friend class CharacterSkinNode;
-    friend class ParticleSystemNode;
     friend class Models::ModelContext;
     friend class Visibility::VisibilityContext;
     friend class Characters::CharacterContext;

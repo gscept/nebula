@@ -1618,6 +1618,9 @@ EditorCore::OpenSceneFile(const Util::String& path)
     name.ExtractFileName();
     name.StripFileExtension();
 
+    Timing::Timer timer;
+    timer.Start();
+
     const IndexT index = this->AddScene(name);
     if (!this->scenes[index]->Load(path))
     {
@@ -1630,8 +1633,12 @@ EditorCore::OpenSceneFile(const Util::String& path)
     }
 
     // The loaded state is what the sim world shows
+    const Timing::Time loadTime = timer.GetTime();
     this->scenes[index]->Activate();
-    this->Log(LogMessageType::N_SYSTEM, "Opened " + path);
+
+    Util::String message;
+    message.Format("Opened %s (load %.2fs, activate %.2fs)", path.AsCharPtr(), loadTime, timer.GetTime() - loadTime);
+    this->Log(LogMessageType::N_SYSTEM, message);
 }
 
 //------------------------------------------------------------------------------

@@ -538,7 +538,7 @@
                     },
                     {
                         "name": "AlphaBlendFactor",
-                        "defaultValue": 0.0
+                        "defaultValue": 1.0
                     },
                     {
                         "name": "Brightness",
@@ -855,11 +855,6 @@
                         "batch": "ParticleLit",
                         "shader": "system_shaders/particle",
                         "variation": "Static"
-                    },
-                    {
-                        "batch": "DirectionalLightShadow",
-                        "shader": "system_shaders/particle",
-                        "variation": "Global"
                     }
                 ]
             },

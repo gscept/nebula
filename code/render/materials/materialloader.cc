@@ -412,6 +412,10 @@ MaterialLoader::Setup()
     auto unlitLoader = [](Ptr<IO::BXmlReader> reader, Materials::MaterialId mat, Util::StringAtom tag) {
         ALLOC_AND_BIND_MATERIAL(UnlitMaterial);
         LoadTexture(reader, CoreGraphics::White2D, "AlbedoMap", tag.Value(), material.AlbedoMap, materialLoaderState.UnlitMaterials.dirty, &material, sizeof(material), mat);
+        LoadFloat(reader, "AlphaSensitivity", material.AlphaSensitivity, 0.5f);
+        // unlit.gpul multiplies the alpha variation's output alpha by this, 0 would draw nothing
+        LoadFloat(reader, "AlphaBlendFactor", material.AlphaBlendFactor, 1);
+        LoadFloat(reader, "Brightness", material.Brightness, 1);
         Materials::MaterialSetData(mat, &material, sizeof(material));
     };
     LoaderMap.Add(MaterialTemplatesGPULang::MaterialProperties::Unlit, unlitLoader);
@@ -554,7 +558,16 @@ LoadMaterialParams(const Ptr<IO::BXmlReader>& reader, const MaterialId id, const
         }
         else
         {
-            n_log_warn(Materials, "Material %s has no registered loader, material properties can't be applied so won't render correctly", materialTemplate->name);
+            // Interfaces without a loader of their own, such as a project's, get their values written into the material's
+            // constant buffer, which is what the draw binds. They get no slot in the bindless material buffers, so raytracing
+            // and shaders reading MaterialPointers don't see them. SetToNextChild returns to Params after the last value
+            if (reader->SetToFirstChild())
+            {
+                do
+                {
+                    LoadMaterialParameter(reader, reader->GetCurrentNodeName(), materialTemplate, id, false);
+                } while (reader->SetToNextChild());
+            }
             MaterialSetBufferBinding(id, -1);
         }
     }

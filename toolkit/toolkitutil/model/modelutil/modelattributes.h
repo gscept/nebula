@@ -13,7 +13,6 @@
 #include "model/n3util/n3modeldata.h"
 #include "take.h"
 #include "io/stream.h"
-#include "particles/emitterattrs.h"
 
 namespace ToolkitUtil
 {

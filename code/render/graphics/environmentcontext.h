@@ -46,6 +46,16 @@ public:
     static Math::vec3 GetSkyLight();
     /// set the maximum allowed luminance by the eye adaptation
     static void SetMaxLuminance(const float maxLuminance);
+    /// the maximum allowed luminance by the eye adaptation
+    static float GetMaxLuminance();
+    /// set a fixed exposure, what the scene's light is multiplied with before tone mapping. 0 adapts to the scene
+    static void SetExposure(const float exposure);
+    /// the fixed exposure, 0 when the eye adapts
+    static float GetExposure();
+    /// tone map with a filmic curve per channel, which burns bright colours to white, rather than compressing the luminance
+    static void SetFilmicToneMapping(const bool filmic);
+    /// whether the tone mapping is filmic
+    static bool GetFilmicToneMapping();
     /// set the number of global environment mips
     static void SetNumEnvironmentMips(const int mips);
 };

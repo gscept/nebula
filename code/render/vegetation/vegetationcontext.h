@@ -23,7 +23,10 @@ struct VegetationMeshSetup
     IO::Path model = IO::Path::FolderAndFile("mdl", "system/box");
     float slopeThreshold = 1.0f;                                                       // slope threshold in percentage
     float heightThreshold = 100000.0f;                                                 // height threshold in absolute height
-    float density = 1.0f;
+    float density = 1.0f;                                                              // plants per square meter where the mask is 1, at most 9
+    float minScale = 1.0f;                                                             // each plant is scaled by a random factor
+    float maxScale = 1.0f;                                                             // between these
+    float normalAlignment = 1.0f;                                                      // 0 upright, 1 tilted to the ground
 };
 
 struct ShaderSet
@@ -59,6 +62,10 @@ public:
     static void SetMask(const Graphics::GraphicsEntityId id, uint index, CoreGraphics::TextureId mask);
     /// Set the vegetation density
     static void SetDensity(const Graphics::GraphicsEntityId id, uint index, const float density);
+    /// set the range a mesh's plants are scaled in
+    static void SetScale(const Graphics::GraphicsEntityId id, uint index, const float minScale, const float maxScale);
+    /// set how far a mesh's plants tilt to the ground's normal, 0 upright, 1 fully
+    static void SetNormalAlignment(const Graphics::GraphicsEntityId id, uint index, const float alignment);
 #endif
 
     /// Invalidate terrain related resources
@@ -82,6 +89,8 @@ private:
 
     struct VegetationInstanceInfo
     {
+        /// the terrain entity the vegetation grows on, its height map is read from it every frame
+        Graphics::GraphicsEntityId terrain;
         CoreGraphics::TextureId heightMap;
         float minHeight, maxHeight;
         float worldSizeX, worldSizeZ;

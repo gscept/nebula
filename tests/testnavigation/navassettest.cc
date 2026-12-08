@@ -8,6 +8,7 @@
 
 #include "navbuild/navmeshasset.h"
 #include "navbuild/geometrysources.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "flat/navigation/navareas.h"
 #include "math/transform.h"
 #include "nflatbuffer/flatbufferinterface.h"
@@ -158,6 +159,32 @@ LoadBaked(const IO::URI& file, int& tileCount, Util::String& agentName)
 
 //------------------------------------------------------------------------------
 /**
+    Loads a baked tile cache navmesh file the way the runtime loader does
+*/
+static TileCacheNavMesh*
+LoadBakedTileCache(const IO::URI& file, bool& isTileCache)
+{
+    Ptr<IO::Stream> stream = IO::CreateStream(file);
+    stream->SetAccessMode(IO::Stream::ReadAccess);
+    if (!stream->Open())
+    {
+        return nullptr;
+    }
+    TileCacheNavMesh* navMesh = nullptr;
+    const void* data = stream->MemoryMap();
+    if (IsBakedNavMesh(data, (SizeT)stream->GetSize()))
+    {
+        const BakedNavMesh* baked = GetBakedNavMesh(data);
+        isTileCache = IsTileCacheNavMesh(baked);
+        navMesh = CreateTileCacheNavMesh(baked);
+    }
+    stream->MemoryUnmap();
+    stream->Close();
+    return navMesh;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 NavAssetTest::Run()
@@ -235,6 +262,50 @@ NavAssetTest::Run()
             VERIFY(dtStatusSucceed(query->findNearestPoly(between, extents, &filter, &ref, nearest)) && ref == 0);
             dtFreeNavMeshQuery(query);
             dtFreeNavMesh(navMesh);
+        }
+    }
+
+    // with tile_cache the bake holds layers, which load as a tile cache navmesh and not as a static one
+    {
+        const IO::URI tileCacheWork("temp:navassettest/tilecache.nanav");
+        const IO::URI tileCacheExport("temp:navassettest/tilecache.navmesh");
+        IO::DeleteFile(tileCacheExport);
+        NavMeshT description = MakeDescription();
+        description.tile_cache = true;
+        description.max_obstacles = 16;
+        VERIFY(WriteDescription(tileCacheWork, description));
+        VERIFY(BakeNavMesh(tileCacheWork, tileCacheExport, false) == BakeResult::Baked);
+
+        int tileCount = 0;
+        Util::String agentName;
+        VERIFY(LoadBaked(tileCacheExport, tileCount, agentName) == nullptr);
+
+        bool isTileCache = false;
+        TileCacheNavMesh* tileCache = LoadBakedTileCache(tileCacheExport, isTileCache);
+        VERIFY(isTileCache);
+        VERIFY(tileCache != nullptr);
+        if (tileCache != nullptr)
+        {
+            VERIFY(tileCache->GetTileCache()->getParams()->maxObstacles == 16);
+            dtNavMeshQuery* query = dtAllocNavMeshQuery();
+            query->init(tileCache->GetNavMesh(), 512);
+            dtQueryFilter filter;
+            const float extents[3] = { 1.0f, 2.0f, 1.0f };
+            const float onQuad[3] = { 10.0f, 0.0f, 10.0f };
+            const float onField[3] = { 48.0f, 0.0f, 8.0f };
+            dtPolyRef ref = 0;
+            float nearest[3];
+            VERIFY(dtStatusSucceed(query->findNearestPoly(onQuad, extents, &filter, &ref, nearest)) && ref != 0);
+            VERIFY(dtStatusSucceed(query->findNearestPoly(onField, extents, &filter, &ref, nearest)) && ref != 0);
+
+            // an obstacle on the quad takes its middle away
+            VERIFY(tileCache->AddBox(Math::vec3(10.0f, 0.0f, 10.0f), Math::vec3(3.0f, 2.0f, 3.0f), 0.3f) != 0);
+            for (int i = 0; i < 100 && !tileCache->Update(0.016f, 4); i++) {}
+            VERIFY(tileCache->IsUpToDate());
+            const float tight[3] = { 0.5f, 2.0f, 0.5f };
+            VERIFY(dtStatusSucceed(query->findNearestPoly(onQuad, tight, &filter, &ref, nearest)) && ref == 0);
+            dtFreeNavMeshQuery(query);
+            delete tileCache;
         }
     }
 

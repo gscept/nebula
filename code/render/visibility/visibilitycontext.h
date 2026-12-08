@@ -123,8 +123,7 @@ private:
         Observer_ResultArray,
         Observer_DrawList,
         Observer_DrawListAllocator,
-        Observer_IndexBuffer,
-        Observer_IndexedClipStatuses
+        Observer_IndexBuffer
     };
 
     typedef Ids::IdAllocator<
@@ -136,7 +135,6 @@ private:
         , VisibilityDrawList                       // draw list
         , Memory::ArenaAllocator<1024>             // memory allocator for draw commands
         , Util::FixedArray<uint64_t>               // index buffer
-        , Util::FixedArray<Math::ClipStatus::Type> // clip statuses
     > ObserverAllocator;
     static ObserverAllocator observerAllocator;
 
@@ -177,6 +175,9 @@ private:
     > ObservableAllocator;
 
     static ObservableAllocator observableAllocator;
+
+    /// Changes whenever an observable is set up or goes away, so the observer can keep its node list between frames
+    static int layoutVersion;
 
     /// allocate a new slice for this context
     static Graphics::ContextEntityId Alloc();

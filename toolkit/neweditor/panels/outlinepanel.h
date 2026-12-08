@@ -272,6 +272,8 @@ private:
     /// from somewhere
     /// else, and that the path to it has to be opened
     Util::Array<Game::Entity> lastSelection;
+    /// the entity a selection change wants the tree scrolled to, until the row it is on was drawn
+    Game::Entity scrollToEntity = Game::Entity::Invalid();
 
     /// the tree state of every open scene
     Util::Dictionary<Util::Guid, SceneState> sceneStates;

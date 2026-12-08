@@ -1101,6 +1101,18 @@ RebuildPhysicsEntity(Game::World* world, Game::Entity entity, PhysicsFeature::Ph
 
 //------------------------------------------------------------------------------
 /**
+    The step runs simulate() and fetchResults() back to back, so outside of it actors can be created and
+    moved at any time, which is what makes building early safe.
+*/
+void
+PhysicsManager::FlushQueued()
+{
+    if (PhysicsManager::HasInstance())
+        PhysicsManager::Instance()->RebuildQueued();
+}
+
+//------------------------------------------------------------------------------
+/**
     Rebuilds everything which has been queued since the last frame, and nothing else.
 */
 void

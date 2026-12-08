@@ -15,6 +15,9 @@
 #include "coregraphics/load/glimltypes.h"
 
 #include "stb_image.h"
+#include "io/ioserver.h"
+#include "io/stream.h"
+#include "io/uri.h"
 
 
 #if __VULKAN__
@@ -650,6 +653,60 @@ WindowSetCursorVisible(const WindowId id, bool b)
     GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
     glfwSetInputMode(wnd, GLFW_CURSOR, b ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_HIDDEN);
     
+}
+
+//------------------------------------------------------------------------------
+/**
+    GLFW copies the pixels, so the image is freed right away; the cursor it made lives until the next one
+*/
+bool
+WindowSetCursorImage(const WindowId id, const Util::String& path, int hotX, int hotY)
+{
+    static Util::Dictionary<uint32_t, GLFWcursor*> cursors;
+    GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
+    GLFWcursor* cursor = nullptr;
+    if (path.IsValid())
+    {
+        Ptr<IO::Stream> stream = IO::CreateStream(path);
+        stream->SetAccessMode(IO::Stream::ReadAccess);
+        if (!stream->Open())
+        {
+            n_warning("WindowSetCursorImage: can't open '%s'\n", path.AsCharPtr());
+            return false;
+        }
+        int width, height, channels;
+        void* data = stream->Map();
+        stbi_uc* pixels = stbi_load_from_memory((const stbi_uc*)data, (int)stream->GetSize(), &width, &height, &channels, 4);
+        stream->Unmap();
+        stream->Close();
+        if (pixels == nullptr)
+        {
+            n_warning("WindowSetCursorImage: '%s' isn't an image stb reads\n", path.AsCharPtr());
+            return false;
+        }
+        GLFWimage image;
+        image.width = width;
+        image.height = height;
+        image.pixels = pixels;
+        cursor = glfwCreateCursor(&image, hotX, hotY);
+        stbi_image_free(pixels);
+        if (cursor == nullptr)
+        {
+            return false;
+        }
+    }
+    glfwSetCursor(wnd, cursor);
+    IndexT previous = cursors.FindIndex(id.id);
+    if (previous != InvalidIndex)
+    {
+        glfwDestroyCursor(cursors.ValueAtIndex(previous));
+        cursors.EraseAtIndex(previous);
+    }
+    if (cursor != nullptr)
+    {
+        cursors.Add(id.id, cursor);
+    }
+    return true;
 }
 
 //------------------------------------------------------------------------------

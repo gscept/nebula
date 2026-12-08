@@ -136,7 +136,14 @@ template<typename TYPE>
 TYPE* 
 ArrayAlloc(size_t size)
 {
-    TYPE* buffer = (TYPE*)Memory::Alloc(Memory::ObjectArrayHeap, size * sizeof(TYPE));
+#if (__WIN32__)
+    // the Windows heap aligns to 16 bytes at most
+    constexpr size_t align = 16;
+#else
+    // a type with cache line aligned members needs that alignment, -march=native builds store to them with aligned AVX-512 moves
+    constexpr size_t align = alignof(TYPE) > 16 ? alignof(TYPE) : 16;
+#endif
+    TYPE* buffer = (TYPE*)Memory::Alloc(Memory::ObjectArrayHeap, size * sizeof(TYPE), align);
     if constexpr (!std::is_trivially_constructible<TYPE>::value)
     {
         for (size_t i = 0; i < size; ++i)

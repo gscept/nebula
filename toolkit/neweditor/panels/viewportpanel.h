@@ -195,6 +195,8 @@ private:
     void CommandFov(const Util::Array<Util::String>& args);
     void CommandProjection(const Util::Array<Util::String>& args);
     void CommandLook(const Util::Array<Util::String>& args);
+    /// camera [x y z tx ty tz] - print the camera or place it exactly
+    void CommandCamera(const Util::Array<Util::String>& args);
     void CommandSpeed(const Util::Array<Util::String>& args);
     void CommandFocus(const Util::Array<Util::String>& args);
     void CommandReset(const Util::Array<Util::String>& args);

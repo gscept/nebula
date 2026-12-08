@@ -112,6 +112,8 @@ ViewportPanel::OnSetup()
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandProjection>(this));
     commands.Register("look", "look <top|bottom|left|right|front|back> - look at the pivot from one side",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandLook>(this));
+    commands.Register("camera", "camera [x y z tx ty tz] - print the camera or put it at x y z looking at tx ty tz",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandCamera>(this));
     commands.Register("speed", "speed [units per second] - print or set the viewport move speed",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandSpeed>(this));
     commands.Register("focus", "focus the camera on the selection",
@@ -730,6 +732,36 @@ ViewportPanel::CommandLook(const Util::Array<Util::String>& args)
         }
     }
     this->core->Log(Editor::LogMessageType::N_WARNING, "look takes top, bottom, left, right, front or back");
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ViewportPanel::CommandCamera(const Util::Array<Util::String>& args)
+{
+    Editor::EditorCamera& cam = this->core->GetScene()->GetCamera();
+    if (args.IsEmpty())
+    {
+        const Math::vec3 p = cam.position;
+        const Math::vec3 at = cam.position - cam.forward * cam.distance;
+        this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("camera at %.3f %.3f %.3f looking at %.3f %.3f %.3f", p.x, p.y, p.z, at.x, at.y, at.z));
+        return;
+    }
+    if (args.Size() != 6)
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "camera takes no arguments or x y z tx ty tz");
+        return;
+    }
+
+    const Math::vec3 from(args[0].AsFloat(), args[1].AsFloat(), args[2].AsFloat());
+    const Math::vec3 at(args[3].AsFloat(), args[4].AsFloat(), args[5].AsFloat());
+    if (Math::length(from - at) <= 0.0f)
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "camera needs a point to look at that is not where it stands");
+        return;
+    }
+    cam.LookAt(from, at);
 }
 
 //------------------------------------------------------------------------------

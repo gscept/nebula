@@ -8,6 +8,7 @@
 
 #if WITH_NEBULA_EDITOR
 #include "graphicsfeature/components/model.h"
+#include "graphicsfeature/components/particle.h"
 #include "graphicsfeature/components/decal.h"
 #include "graphicsfeature/components/lighting.h"
 #include "graphicsfeature/components/gi.h"
@@ -34,6 +35,7 @@
 #include "graphicsfeature/editor/assets/texturedocument.h"
 #include "graphicsfeature/editor/assets/materialdocument.h"
 #include "graphicsfeature/editor/assets/modeldocument.h"
+#include "graphicsfeature/editor/assets/particledocument.h"
 #include "graphicsfeature/editor/assets/assetpreview.h"
 #include "editorassets/asseteditorpanel.h"
 #include "editorassets/importpanel.h"
@@ -485,7 +487,9 @@ RegisterAssetTypes()
         .variants = VariantsDelegate::FromFunction<&MaterialDocument::ListTemplates>(),
         .create = CreateDelegate::FromFunction<&MaterialDocument::CreateAsset>(),
         .open = OpenDelegate::FromFunction<&MaterialDocument::OpenAsset>() });
-    Editor::AssetTypeRegistry::Register({ .type = "par", .workExtension = "napar", .name = "Particle", .icon = "sparkles" });
+    Editor::AssetTypeRegistry::Register({ .type = "par", .workExtension = "napar", .name = "Particle", .icon = "sparkles",
+        .create = CreateDelegate::FromFunction<&ParticleDocument::CreateAsset>(),
+        .open = OpenDelegate::FromFunction<&ParticleDocument::OpenAsset>() });
 }
 
 //------------------------------------------------------------------------------
@@ -498,6 +502,18 @@ DropModel(Editor::EditorDroppedAsset& entity)
     GraphicsFeature::Model model;
     model.resource = entity.asset.AsString();
     entity.Add(Game::GetComponentId<GraphicsFeature::Model>(), &model, sizeof(model));
+}
+
+//------------------------------------------------------------------------------
+/**
+    A particle effect dropped on the viewport is an entity that plays it
+*/
+static void
+DropParticle(Editor::EditorDroppedAsset& entity)
+{
+    GraphicsFeature::Particle particle;
+    particle.resource = entity.asset.AsString();
+    entity.Add(Game::GetComponentId<GraphicsFeature::Particle>(), &particle, sizeof(particle));
 }
 
 /// the types registered above, taken back when the feature stops
@@ -530,6 +546,7 @@ RegisterEditorContributions()
 
     RegisterAssetTypes();
     Editor::EditorFeatureRegistry::RegisterAssetDrop("mdl", Util::Delegate<void(Editor::EditorDroppedAsset&)>::FromFunction<&DropModel>());
+    Editor::EditorFeatureRegistry::RegisterAssetDrop("par", Util::Delegate<void(Editor::EditorDroppedAsset&)>::FromFunction<&DropParticle>());
 
     Editor::EditorFeatureRegistry::RegisterPanel(GraphicsViewportPanel::Create());
     Editor::EditorFeatureRegistry::RegisterPanel(GraphicsProfilerPanel::Create());

@@ -511,12 +511,37 @@ OutlinePanel::Draw()
         // Only the rows on screen are touched. The clipper counts rows, so a tree with a thousand
         // entities costs
         // the same as a tree with forty
+        //
+        // A selection made somewhere else, like a click in the viewport, scrolls its row into view.
+        // The clipper would skip a row that is off screen, so the row is handed to it to be drawn
+        // anyway, and the scroll is taken from where it lands. An entity with no row, because the
+        // filter hides it, has nothing to scroll to
+        IndexT scrollRow = InvalidIndex;
+        if (this->scrollToEntity != Game::Entity::Invalid())
+        {
+            for (IndexT i = 0; i < this->rows.Size(); i++)
+            {
+                if (this->rows[i].entity == this->scrollToEntity)
+                {
+                    scrollRow = i;
+                    break;
+                }
+            }
+            this->scrollToEntity = Game::Entity::Invalid();
+        }
+
         ImGuiListClipper clipper;
         clipper.Begin(this->rows.Size());
+        if (scrollRow != InvalidIndex)
+            clipper.IncludeItemByIndex((int)scrollRow);
         while (clipper.Step())
         {
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+            {
                 this->DrawRow((IndexT)i);
+                if ((IndexT)i == scrollRow && !ImGui::IsItemVisible())
+                    ImGui::SetScrollHereY(0.5f);
+            }
         }
 
         ImGui::EndTable();
@@ -1555,6 +1580,18 @@ OutlinePanel::RevealSelection()
 
     if (selection == this->lastSelection)
         return;
+
+    // The row to scroll to is the entity the change added, which is the one the author just picked
+    // wherever they picked it. A change that only took entities away has nothing new to show
+    this->scrollToEntity = Game::Entity::Invalid();
+    for (IndexT i = 0; i < selection.Size(); i++)
+    {
+        if (this->lastSelection.BinarySearchIndex(selection[i]) == InvalidIndex)
+        {
+            this->scrollToEntity = selection[i];
+            break;
+        }
+    }
 
     this->lastSelection = selection;
 

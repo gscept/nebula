@@ -99,13 +99,10 @@ psGLTF(
     material[MAT_CAVITY] = occlusion.r;
     material[MAT_EMISSIVE] = 0.0f; // TODO: Add support for emissive
     const N = normalize(UnpackGLTFNormal(Tangent, Normal, Sign, GLTFConstants.normalScale, normals));
-
-    const viewVec = normalize(ViewConstants.EyePos.xyz - WorldSpacePos.xyz);
-    const F0 = CalculateF0(baseColor.rgb, material[MAT_METALLIC], f32x3(0.04));
+    const surface = ApplyDecals(WorldSpacePos, pixelGetCoordinates().xyz, baseColor.rgb, N, material);
 
     var light = f32x3(0, 0, 0);
-    light += CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, baseColor.rgb, material, N);
-    //light += calcEnv(baseColor, F0, N, viewVec, material);
+    light += CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, surface.albedo, surface.material, surface.normal);
     light += emissive.rgb;
 
     pixelExportColor(PackColor(light.rgb, baseColor.a), UberShaderOutput.Albedo);
@@ -224,8 +221,9 @@ psGLTFVertexBlend(
     material[MAT_CAVITY] = occlusion;
     material[MAT_EMISSIVE] = 0.0f;
     const N = normalize(UnpackGLTFNormal(Tangent, Normal, Sign, GLTFVertexBlendConstants.normalScale, normals));
+    const surface = ApplyDecals(WorldSpacePos, pixelGetCoordinates().xyz, baseColor.rgb, N, material);
 
-    var light = CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, baseColor.rgb, material, N);
+    var light = CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, surface.albedo, surface.material, surface.normal);
     light += emissive.rgb;
 
     pixelExportColor(PackColor(light.rgb, baseColor.a), UberShaderOutput.Albedo);
@@ -391,7 +389,7 @@ program GLTFStaticAlphaBlend
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = StandardState;
+    RenderState = StandardAlphaBlendState;
 };
 
 @Mask("Skinned|AlphaBlend")
@@ -402,7 +400,7 @@ program GLTFSkinnedAlphaBlend
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = StandardState;
+    RenderState = StandardAlphaBlendState;
 };
 
 @Mask("Static|AlphaBlend|DoubleSided")
@@ -413,7 +411,7 @@ program GLTFStaticAlphaBlendDoubleSided
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = DoubleSidedState;
+    RenderState = DoubleSidedAlphaBlendState;
 };
 
 @Mask("Skinned|AlphaBlend|DoubleSided")
@@ -424,7 +422,7 @@ program GLTFSkinnedAlphaBlendDoubleSided
     ColorMaskMode = ColorMaskModes.Alpha;
     ReflectionMethod = ReflectionMethods.ImageBasedLighting;
     PackColorMethod = PackColorMethods.Transparent;
-    RenderState = DoubleSidedState;
+    RenderState = DoubleSidedAlphaBlendState;
 };
 
 

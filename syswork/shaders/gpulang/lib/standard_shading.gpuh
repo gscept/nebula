@@ -11,6 +11,7 @@
 #include <lib/geometrybase.gpuh>
 #include <lib/clustering.gpuh>
 #include <lib/lighting_functions.gpuh>
+#include <lib/decals.gpuh>
 #include <material_interfaces.gpul>
 
 //---------------------------------------------------------------------------------------------------------------------------
@@ -25,7 +26,8 @@ link_defined PackColorMethod  = PackColorMethods.Solid;
 PackColor(color : f32x3, alpha : f32) f32x4
 {
     if PackColorMethod == PackColorMethods.Solid { return f32x4(color, alpha); }
-    else if PackColorMethod == PackColorMethods.Transparent { return f32x4(color, alpha); }
+    // the alpha light buffer holds premultiplied color
+    else if PackColorMethod == PackColorMethods.Transparent { return f32x4(color * alpha, alpha); }
     return f32x4(color, 1.0f);
 }
 
@@ -47,9 +49,10 @@ psStandard(
     var material = UnpackMaterialMap(sample2D(BRDFConstants.ParameterMap, MaterialSampler, UV));
     material[MAT_EMISSIVE] = 0.0f;
     const N        = normalize(UnpackNormalMap(Tangent, Normal, Sign, sample2D(BRDFConstants.NormalMap, NormalSampler, UV)));
+    const surface = ApplyDecals(WorldSpacePos, pixelGetCoordinates().xyz, albedo.rgb, N, material);
     
     var light = f32x3(0, 0, 0);
-    light += CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, albedo.rgb, material, N);
+    light += CalculateLight(WorldSpacePos, pixelGetCoordinates().xyz, surface.albedo, surface.material, surface.normal);
     
     pixelExportColor(PackColor(light.rgb, albedo.a), 0);
 }

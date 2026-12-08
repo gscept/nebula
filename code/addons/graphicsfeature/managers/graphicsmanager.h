@@ -20,6 +20,7 @@
 #include "components/environment.h"
 #include "components/lighting.h"
 #include "components/model.h"
+#include "components/particle.h"
 #include "components/gi.h"
 #include "components/terrain.h"
 
@@ -41,6 +42,8 @@ public:
 
     /// called automatically when a model needs to be initialized
     static void InitModel(Game::World*, Game::Entity, Model*);
+    /// called automatically when a particle effect needs to be initialized
+    static void InitParticle(Game::World* world, Game::Entity entity, Particle* particle);
     /// called automatically when a point light needs to be initialized
     static void InitPointLight(Game::World* world, Game::Entity entity, PointLight* light);
     /// called automatically when a spot light needs to be initialized
@@ -58,6 +61,7 @@ public:
 
 private:
     void InitUpdateModelTransformProcessor();
+    void InitUpdateParticleTransformProcessor();
     void InitUpdateLightTransformProcessor();
     void InitUpdateDecalTransformProcessor();
     void InitUpdateDDGIVolumeTransformProcessor();

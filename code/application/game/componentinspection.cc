@@ -14,6 +14,8 @@
 #include "core/cvar.h"
 //#include "dynui/im3d/im3dcontext.h"
 #include "game/world.h"
+#include <cfloat>
+#include <limits>
 
 namespace Game
 {
@@ -141,6 +143,96 @@ bool
 ComponentInspection::IsResourceField(const char* fieldTypename, const char* resourceType)
 {
     return resourceType != nullptr || (fieldTypename != nullptr && Util::String::StrCmp(fieldTypename, "Resources::ResourceName") == 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The IDL writes a bound a field does not give as the largest double and a step it does not give
+    as zero
+*/
+bool
+ComponentInspection::HasRange(double min, double max, double step)
+{
+    return min > -DBL_MAX || max < DBL_MAX || step > 0.0;
+}
+
+//------------------------------------------------------------------------------
+/**
+    A bound converted to the field's own type, saturated to what the type holds, so an unbounded
+    side is held to the type's limit and a bound outside the type does not wrap
+*/
+template<typename TYPE>
+static void
+StoreBound(double value, void* out)
+{
+    const double lowest = (double)std::numeric_limits<TYPE>::lowest();
+    const double highest = (double)std::numeric_limits<TYPE>::max();
+    if (value <= lowest)
+    {
+        *(TYPE*)out = std::numeric_limits<TYPE>::lowest();
+    }
+    else if (value >= highest)
+    {
+        *(TYPE*)out = std::numeric_limits<TYPE>::max();
+    }
+    else
+    {
+        *(TYPE*)out = (TYPE)value;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static void
+StoreBound(ImGuiDataType type, double value, void* out)
+{
+    switch (type)
+    {
+        case ImGuiDataType_S8: StoreBound<int8_t>(value, out); break;
+        case ImGuiDataType_U8: StoreBound<uint8_t>(value, out); break;
+        case ImGuiDataType_S16: StoreBound<int16_t>(value, out); break;
+        case ImGuiDataType_U16: StoreBound<uint16_t>(value, out); break;
+        case ImGuiDataType_S32: StoreBound<int32_t>(value, out); break;
+        case ImGuiDataType_U32: StoreBound<uint32_t>(value, out); break;
+        case ImGuiDataType_S64: StoreBound<int64_t>(value, out); break;
+        case ImGuiDataType_U64: StoreBound<uint64_t>(value, out); break;
+        case ImGuiDataType_Float: StoreBound<float>(value, out); break;
+        case ImGuiDataType_Double: StoreBound<double>(value, out); break;
+        default: n_error("ComponentInspection: data type %d cannot be held to a range\n", (int)type); break;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Every component is held to the same bounds. Without a step a float field that is bounded on
+    both sides drags through its range in a few hundred pixels, ImGui's speed of one per pixel
+    would cross a range of 0 to 1 in a single pixel
+*/
+void
+ComponentInspection::DrawRangedField(ImGuiDataType type, int count, void* data, double min, double max, double step, bool* commit)
+{
+    // large enough for any data type
+    uint64_t typedMin = 0;
+    uint64_t typedMax = 0;
+    StoreBound(type, min, &typedMin);
+    StoreBound(type, max, &typedMax);
+
+    const bool isFloat = type == ImGuiDataType_Float || type == ImGuiDataType_Double;
+    float speed = 1.0f;
+    if (step > 0.0)
+    {
+        speed = (float)step;
+    }
+    else if (isFloat && min > -DBL_MAX && max < DBL_MAX && max > min)
+    {
+        speed = (float)((max - min) / 200.0);
+    }
+
+    if (ImGui::DragScalarN("##ranged", type, data, count, speed, &typedMin, &typedMax, nullptr, ImGuiSliderFlags_AlwaysClamp))
+    {
+        *commit = true;
+    }
 }
 
 //------------------------------------------------------------------------------

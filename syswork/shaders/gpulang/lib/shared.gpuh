@@ -149,6 +149,7 @@ struct TickParams
     NumEnvMips : i32;
 
     EnvironmentMap : u32;
+    ToneMapping : u32;  // 0 compresses the luminance and keeps the hue, 1 is a filmic curve per channel
 
     TerrainShadowMapSize : u32x2;
     InvTerrainSize : f32x2;
@@ -441,6 +442,14 @@ group(FRAME_GROUP) uniform LightLists : *mutable LightListData;
 //------------------------------------------------------------------------------
 // increase if we need more decals in close proximity, for now, 128 is more than enough
 const MAX_DECALS_PER_CLUSTER = 128;
+// decals of each kind in a frame
+const MAX_PBR_DECALS = 1024;
+const MAX_EMISSIVE_DECALS = 128;
+
+// the textures a PBR decal has, a surface keeps what a decal has no texture for
+const DECAL_HAS_ALBEDO = 0x1u;
+const DECAL_HAS_NORMAL = 0x2u;
+const DECAL_HAS_MATERIAL = 0x4u;
 
 struct PBRDecal
 {
@@ -453,6 +462,8 @@ struct PBRDecal
     material : u32;
     tangent : f32x3;
     stageMask : u32;                // Stages this light is visible in
+    // DECAL_HAS_ bits
+    flags : u32;
 };
 
 struct EmissiveDecal
@@ -493,8 +504,8 @@ group(FRAME_GROUP) uniform DecalIndexLists : *mutable DecalIndexData;
 
 struct DecalListData
 {
-    EmissiveDecals : [128] EmissiveDecal;
-    PBRDecals : [128] PBRDecal;
+    EmissiveDecals : [MAX_EMISSIVE_DECALS] EmissiveDecal;
+    PBRDecals : [MAX_PBR_DECALS] PBRDecal;
 };
 
 @Visibility("CS|PS|RCS")

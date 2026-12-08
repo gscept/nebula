@@ -29,6 +29,8 @@ struct
     Math::vec4 bloomColor;
     float bloomIntensity;
     float maxEyeLuminance;
+    float exposure;
+    bool filmicToneMapping;
     Math::vec4 fogColor;
     float fogDistances[2];
     int numGlobalEnvironmentMips;
@@ -70,6 +72,8 @@ EnvironmentContext::Create(const Graphics::GraphicsEntityId sun)
     envState.bloomColor = Math::vec4(1.0f);
     envState.bloomIntensity = 0.65f;
     envState.maxEyeLuminance = 2.5f;
+    envState.exposure = 0.0f;
+    envState.filmicToneMapping = false;
     envState.fogColor = Math::vec4(0.5f, 0.5f, 1.0f, 0.0f);
     envState.fogDistances[0] = 200.0f;  // near
     envState.fogDistances[1] = 1000.0f; // far
@@ -198,6 +202,7 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
 
     // eye adaptation parameters
     tickParams.MaxLuminance = envState.maxEyeLuminance;
+    tickParams.ToneMapping = envState.filmicToneMapping ? 1 : 0;
 
     // global resource parameters
     CoreGraphics::TextureIdLock _1(envState.defaultEnvironmentMap);
@@ -235,6 +240,9 @@ EnvironmentContext::RenderUI(const Graphics::FrameContext& ctx)
             ImGui::InputFloat("Fog End", &envState.fogDistances[1], 0, 10000.0f);
             ImGui::ColorEdit4("Fog Color", col);
             ImGui::SliderFloat("Max Luminance", &envState.maxEyeLuminance, 0, 100.0f);
+            ImGui::SliderFloat("Exposure", &envState.exposure, 0, 10.0f);
+            ImGui::SetItemTooltip("A fixed exposure, 0 adapts to the scene");
+            ImGui::Checkbox("Filmic Tone Mapping", &envState.filmicToneMapping);
             ImGui::SliderFloat("Color Saturation", &envState.saturation, 0, 1.0f);
             ImGui::SliderFloat("Fade Value", &envState.fadeValue, 0, 1.0f);
         }
@@ -334,6 +342,52 @@ void
 EnvironmentContext::SetMaxLuminance(const float maxLuminance)
 {
     envState.maxEyeLuminance = maxLuminance;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+float
+EnvironmentContext::GetMaxLuminance()
+{
+    return envState.maxEyeLuminance;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetExposure(const float exposure)
+{
+    n_assert(exposure >= 0.0f);
+    envState.exposure = exposure;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+float
+EnvironmentContext::GetExposure()
+{
+    return envState.exposure;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetFilmicToneMapping(const bool filmic)
+{
+    envState.filmicToneMapping = filmic;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+EnvironmentContext::GetFilmicToneMapping()
+{
+    return envState.filmicToneMapping;
 }
 
 //------------------------------------------------------------------------------

@@ -23,7 +23,8 @@
             "skyIntensity": {
                 "type": "float",
                 "default": 0.0,
-                "description": "Scale of the ambient light and reflections from the sky"
+                "description": "Scale of the ambient light and reflections from the sky",
+                "min": 0.0
             },
             "fogColor": {
                 "type": "color",
@@ -51,6 +52,16 @@
             "fogMaxOpacity": {
                 "type": "float",
                 "default": 1.0
+            },
+            "exposure": {
+                "type": "float",
+                "default": 0.0,
+                "description": "What the light is multiplied with before tone mapping. 0 adapts to the scene"
+            },
+            "filmicToneMapping": {
+                "type": "bool",
+                "default": false,
+                "description": "A filmic curve per channel, which burns bright colours to white, rather than compressing the luminance and keeping the hue"
             }
         }
     }

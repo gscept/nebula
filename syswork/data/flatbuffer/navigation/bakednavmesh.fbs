@@ -1,7 +1,8 @@
 //------------------------------------------------------------------------------
 //
 //    Baked navmesh, the exported form of a navmesh work file.
-//    Holds the Detour tiles as dtCreateNavMeshData produced them.
+//    Holds the Detour tiles as dtCreateNavMeshData produced them, or the compressed
+//    tile cache layers as dtBuildTileCacheLayer produced them.
 //
 //    (C) 2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
@@ -18,6 +19,22 @@ table BakedNavTile
 	data : [ubyte];
 }
 
+// dtTileCacheParams of a navmesh baked with a tile cache
+table BakedTileCacheParams
+{
+	cell_size : float;
+	cell_height : float;
+	// tile size in cells
+	width : int;
+	height : int;
+	walkable_height : float;
+	walkable_radius : float;
+	walkable_climb : float;
+	max_simplification_error : float;
+	max_tiles : int;
+	max_obstacles : int;
+}
+
 table BakedNavMesh
 {
 	name : string;
@@ -30,7 +47,13 @@ table BakedNavMesh
 	max_tiles : int;
 	max_polys : int;
 
+	// Detour tiles, or with tile_cache the compressed tile cache layers the tiles are built from
 	tiles : [BakedNavTile];
+
+	// set when the tiles are tile cache layers
+	tile_cache : BakedTileCacheParams;
+	// Detour polygon flags of every area id, the tile cache gives them to the polygons of tiles it builds
+	area_flags : [ushort];
 
 	// hash of the work file and the geometry of all sources, the batcher bakes again when it changes
 	input_hash : ulong;

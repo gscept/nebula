@@ -64,7 +64,7 @@ ProjectLocator::GetProjectRoot()
 
     // 3) the value embedded by the build system, as a fallback for tools
     //    invoked from a build directory, which is not inside the project
-    #if NEBULA_DEBUG
+    #if !PUBLIC_BUILD
     #ifdef NEBULA_PROJECT_ROOT
     return String(NEBULA_PROJECT_ROOT);
     #endif
@@ -104,7 +104,7 @@ ProjectLocator::GetToolkitRoot()
 String
 ProjectLocator::GetExportRoot()
 {
-    #if NEBULA_DEBUG
+    #if !PUBLIC_BUILD
     #if defined(NEBULA_EXPORT_ROOT) && defined(NEBULA_PROJECT_ROOT)
     String builtFor = NEBULA_PROJECT_ROOT;
     builtFor.ConvertBackslashes();

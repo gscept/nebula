@@ -186,6 +186,9 @@ public:
         {
             Util::PinnedArray<MaxNodeInstances, Math::mat4> origTransforms;
             Util::PinnedArray<MaxNodeInstances, Math::mat4> nodeTransforms;
+            /// The inverse of nodeTransforms, kept up to date wherever nodeTransforms is written, so the
+            /// per-frame constant update doesn't invert every node of a static scene again
+            Util::PinnedArray<MaxNodeInstances, Math::mat4> nodeInverseTransforms;
             Util::PinnedArray<MaxNodeInstances, uint32_t> nodeParents;
         } transformable;
 
@@ -227,6 +230,10 @@ public:
     static const NodeInstanceRange& GetModelRenderableRange(const Graphics::GraphicsEntityId id);
     /// Get stage for model
     static const Graphics::StageMask GetModelStageMask(const Graphics::GraphicsEntityId id);
+    /// Get the renderable range and the stage of a model with a single entity lookup. Returns false for an entity the context doesn't know
+    static bool GetModelRenderableRangeAndStageMask(const Graphics::GraphicsEntityId id, NodeInstanceRange& range, Graphics::StageMask& stageMask);
+    /// A number that changes whenever a model's renderable range or stage changes, so visibility can keep its node list between frames
+    static int GetNodeLayoutVersion();
     /// Get model node instance transformables
     static const NodeInstanceRange& GetModelTransformableRange(const Graphics::GraphicsEntityId id);
     /// Get array to all model node states
@@ -259,6 +266,10 @@ private:
 
     static ModelInstance NodeInstances;
     static Memory::RangeAllocator TransformInstanceAllocator, RenderInstanceAllocator;
+
+    /// Bump the node layout version, see GetNodeLayoutVersion
+    static void NodeLayoutChanged();
+    static int volatile NodeLayoutVersion;
 
     enum
     {
@@ -339,8 +350,29 @@ ModelContext::Dealloc(Graphics::ContextEntityId id)
         RenderInstanceAllocator.Dealloc(stateRange.allocation);
     transformRange = NodeInstanceRange{};
     stateRange = NodeInstanceRange{};
+    NodeLayoutChanged();
 
     modelContextAllocator.Dealloc(id.id);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline const Models::NodeInstanceRange&
+ModelContext::GetModelRenderableRange(const Graphics::GraphicsEntityId id)
+{
+    const Graphics::ContextEntityId cid = GetContextId(id);
+    return modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline const Graphics::StageMask
+ModelContext::GetModelStageMask(const Graphics::GraphicsEntityId id)
+{
+    const Graphics::ContextEntityId cid = GetContextId(id);
+    return modelContextAllocator.Get<Model_StageMask>(cid.id);
 }
 
 } // namespace Models

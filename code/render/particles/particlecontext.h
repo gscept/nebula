@@ -1,28 +1,35 @@
 #pragma once
 //------------------------------------------------------------------------------
 /**
-    Particle context controls playing and enabling/disabling of particle attrs
-    inside a model.
+    @class Particles::ParticleContext
+
+    Plays particle effects. An entity is given an effect, and once that is loaded it is registered
+    with the model context, a node per emitter, so the emitters are drawn and culled like a model's
+    nodes, and moved by the model's transform.
+
+    Each frame the emitters emit on the main thread and step their particles in jobs, then the
+    particles are written into the frame's vertices as sprites. Every emitter has its own clock, so
+    it starts after its delay, loops over its duration and fires its bursts on its own.
+
+    An effect the editor changed is swapped in at the start of a frame, by ApplyChanges, before
+    anything reads it, and the instances of it are set up again.
 
     @copyright
-    (C) 2018-2020 Individual contributors, see AUTHORS file
+    (C) 2018-2026 Individual contributors, see AUTHORS file
 */
 //------------------------------------------------------------------------------
 #include "graphics/graphicscontext.h"
 #include "models/model.h"
 #include "models/nodes/modelnode.h"
-#include "models/nodes/particlesystemnode.h"
 #include "particleresource.h"
 #include "jobs/jobs.h"
 #include "jobs2/jobs2.h"
 #include "util/ringbuffer.h"
 #include "particle.h"
+#include "io/path.h"
 namespace Particles
 {
 
-class EmitterAttrs;
-class EmitterMesh;
-class EnvelopeSampleBuffer;
 class ParticleContext : public Graphics::GraphicsContext
 {
     __DeclareContext();
@@ -36,17 +43,19 @@ public:
 
     /// constructor
     ParticleContext();
-    /// destrucotr
+    /// destructor
     virtual ~ParticleContext();
 
     /// create particle context
     static void Create();
-    
-    /// setup particle context on model
+
+    /// load an effect for the entity. Once it is loaded the entity is registered with the model and
+    /// visibility contexts, at the given world transform
     static void Setup(
         const Graphics::GraphicsEntityId id
-        , const Resources::ResourceName& particleResource
+        , const IO::Path& particleResource
         , Graphics::StageMask stageMask = Graphics::ALL_STAGE_MASK
+        , const Math::mat4& transform = Math::mat4()
     );
 
     /// show particle based on index fetched from GetParticleId
@@ -54,11 +63,21 @@ public:
     /// hide particle
     static void HideParticle(const Graphics::GraphicsEntityId id);
 
-    /// start playing particle
+    /// start playing the effect, from its start
     static void Play(const Graphics::GraphicsEntityId id, const PlayMode mode);
-    /// stop playing a particle
-    static void Stop(const Graphics::GraphicsEntityId id);  
+    /// stop emitting, the particles that are out live on
+    static void Stop(const Graphics::GraphicsEntityId id);
+    /// how fast the effect plays, 1 in real time and 0 holds it
+    static void SetSpeed(const Graphics::GraphicsEntityId id, float speed);
+    /// the particles drawn of the effect in the last frame
+    static SizeT GetNumParticles(const Graphics::GraphicsEntityId id);
+    /// true once the effect is loaded and the entity set up with it
+    static bool IsReady(const Graphics::GraphicsEntityId id);
+    /// the stages the effect is drawn in
+    static void SetStageMask(const Graphics::GraphicsEntityId id, Graphics::StageMask stageMask);
 
+    /// swap in effects that were replaced and move their instances to them, before the frame's work starts
+    static void ApplyChanges(const Graphics::FrameContext& ctx);
     /// start particle updating when frame starts
     static void UpdateParticles(const Graphics::FrameContext& ctx);
     /// prepare particles for current view
@@ -75,59 +94,60 @@ public:
     /// get the shared primitive group
     static CoreGraphics::PrimitiveGroup& GetParticlePrimitiveGroup();
 
-#ifndef PUBLIC_DEBUG    
+#ifndef PUBLIC_DEBUG
     /// debug rendering
     static void OnRenderDebug(uint32_t flags);
-#endif
-
-#ifdef WITH_NEBULA_EDITOR
-    /// Recalculate samples
-    static void RecalculateEnvelopeSamples(const Graphics::GraphicsEntityId id);
 #endif
 
     static Threading::Interlocked::AtomicCounter ConstantUpdateCounter;
     static Threading::Event totalCompletionEvent;
 private:
 
+    /// the effect's state
     struct ParticleRuntime
     {
-        Timing::Time stepTime;
-        Timing::Time prevEmissionTime;
-        Timing::Time emissionStartTimeOffset;
-        IndexT emissionCounter : 30;
-        bool initial : 1;
-        bool playing : 1;
-        bool stopping : 1;
-        bool stopped : 1;
-        bool restarting : 1;
-        bool firstFrame : 1;
+        /// the frame time the effect was last stepped to
+        Timing::Time stepTime = 0.0;
+        /// seconds the effect has played, at its speed
+        float time = 0.0f;
+        float speed = 1.0f;
+        bool playing = false;
+        bool stopping = false;
+        bool hidden = false;
     };
 
-    struct ParticleJobOutput
-    {
-        Math::bbox bbox;
-        unsigned int numLivingParticles;
-    };
-
+    /// an emitter of the effect
     struct ParticleSystemRuntime
     {
-        const Particles::EmitterAttrs* attrs;
-        Particles::EnvelopeSampleBuffer sampleBuffer;
-        Particles::EmitterMesh emitterMesh;
-        uint32_t renderableIndex;
+        const EmitterDesc* desc = nullptr;
+        uint32_t renderableIndex = 0;
         Util::RingBuffer<Particle> particles;
         Util::Array<Particle> particlesToRender;
+        /// the world transform of the emitter, the entity's transform times the emitter's own
         Math::mat4 transform;
+        /// where the emitter sits in the effect
+        Math::mat4 localTransform;
+        /// where the emitter was the frame before, for the velocity particles inherit
+        Math::vec4 previousPosition;
+        bool hasPreviousPosition = false;
         Math::bbox boundingBox;
-        SizeT emissionCounter;
 
-        SizeT outputCapacity;
+        // the emitter's clock
+        /// seconds since the emitter started, the delay included
+        float emitterTime = 0.0f;
+        /// the loops it went through
+        uint loop = 0;
+        /// the next burst of the loop
+        IndexT nextBurst = 0;
+        /// the part of a particle the spawn rate has built up
+        float spawnAccumulator = 0.0f;
+        bool finished = false;
+        bool prewarmed = false;
+        uint emissionCounter = 0;
+
         ParticleJobSliceOutputData outputData;
-
         Util::FixedArray<CoreGraphics::MeshId> meshPerFrame;
-        CoreGraphics::MeshId mesh;
-
-        uint32_t baseVertex, numParticles;
+        uint32_t baseVertex = 0;
     };
 
     enum
@@ -136,23 +156,35 @@ private:
         ParticleSystems,
         ModelId,
         Runtime,
-        ModelContextId
+        ModelContextId,
+        Stages
     };
     typedef Ids::IdAllocator<
-        Particles::ParticleResourceId, 
+        Resources::ResourceId,
         Util::Array<ParticleSystemRuntime>,
         Graphics::ContextEntityId,
         ParticleRuntime,
-        Graphics::GraphicsEntityId
+        Graphics::GraphicsEntityId,
+        Graphics::StageMask
     > ParticleContextAllocator;
     static ParticleContextAllocator particleContextAllocator;
 
-    /// internal function for emitting new particles
-    static void EmitParticles(ParticleRuntime& rt, ParticleSystemRuntime& srt, float stepTime);
-    /// internal function for emitting single particle
-    static void EmitParticle(ParticleRuntime& rt, ParticleSystemRuntime& srt, IndexT sampleIndex, float initialAge);
-    /// internal function to emit a job for updating particles
-    static void RunParticleStep(ParticleRuntime& rt, ParticleSystemRuntime& srt, float stepTime, bool generateVtxList);
+    /// register the entity with the model and visibility contexts, a node per emitter of its effect
+    static void SetupSystems(const Graphics::GraphicsEntityId id, const Math::mat4& transform);
+    /// take the entity out of the model and visibility contexts and let go of its emitters
+    static void DiscardSystems(const Graphics::GraphicsEntityId id);
+    /// start an emitter's clock over
+    static void ResetSystem(ParticleSystemRuntime& srt);
+    /// emit what an emitter emits in a time step
+    static void EmitParticles(ParticleSystemRuntime& srt, float stepTime, const Math::vec4& emitterVelocity);
+    /// emit one particle
+    static void EmitParticle(ParticleSystemRuntime& srt, float initialAge, const Math::vec4& emitterVelocity);
+    /// what the particle step of an emitter needs
+    static ParticleJobUniformData StepUniforms(const ParticleRuntime& rt, const ParticleSystemRuntime& srt);
+    /// queue a job stepping an emitter's particles in the frame's sequence
+    static void RunParticleStep(const ParticleRuntime& rt, ParticleSystemRuntime& srt, float stepTime);
+    /// run the emitter's prewarm time at once, before its first frame
+    static void Prewarm(const ParticleRuntime& rt, ParticleSystemRuntime& srt);
 
     /// allocate a new slice for this context
     static Graphics::ContextEntityId Alloc();
@@ -163,21 +195,11 @@ private:
 //------------------------------------------------------------------------------
 /**
 */
-inline 
-Graphics::ContextEntityId 
+inline
+Graphics::ContextEntityId
 ParticleContext::Alloc()
 {
     return particleContextAllocator.Alloc();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-inline
-void 
-ParticleContext::Dealloc(Graphics::ContextEntityId id)
-{
-    particleContextAllocator.Dealloc(id.id);
 }
 
 } // namespace Particles

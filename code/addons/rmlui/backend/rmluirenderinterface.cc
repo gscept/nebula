@@ -139,7 +139,6 @@ RmlUiRenderInterface::RmlUiRenderInterface()
     , width(0)
     , height(0)
     , stencil(CoreGraphics::InvalidTextureId)
-    , stencilView(CoreGraphics::InvalidTextureViewId)
     , stencilStage(CoreGraphics::PipelineStage::DepthStencilRead)
     , numLayers(0)
     , cmdBuf(CoreGraphics::InvalidCmdBufferId)
@@ -300,15 +299,23 @@ RmlUiRenderInterface::CreateTarget(RenderTarget& target, const char* name)
         CoreGraphics::AttachmentFlagBits::Load | CoreGraphics::AttachmentFlagBits::Store
         | CoreGraphics::AttachmentFlagBits::LoadStencil | CoreGraphics::AttachmentFlagBits::StoreStencil;
 
+    // a pass destroys the views it is given (DestroyPass), so each pass gets views of its own; target.view is the
+    // one the shaders sample
+    CoreGraphics::TextureViewCreateInfo stencilViewInfo;
+    stencilViewInfo.name = "RmlUi Stencil";
+    stencilViewInfo.tex = this->stencil;
+    stencilViewInfo.format = CoreGraphics::PixelFormat::D32S8;
+    stencilViewInfo.bits = CoreGraphics::ImageBits::DepthBits | CoreGraphics::ImageBits::StencilBits;
+
     for (int clear = 0; clear < 2; clear++)
     {
         CoreGraphics::PassCreateInfo passInfo;
         passInfo.name = name;
-        passInfo.attachments.Append(target.view);
+        passInfo.attachments.Append(CoreGraphics::CreateTextureView(viewInfo));
         passInfo.attachmentFlags.Append((clear ? CoreGraphics::AttachmentFlagBits::Clear : CoreGraphics::AttachmentFlagBits::Load) | CoreGraphics::AttachmentFlagBits::Store);
         passInfo.attachmentClears.Append(Math::vec4(0.0f));
         passInfo.attachmentDepthStencil.Append(false);
-        passInfo.attachments.Append(this->stencilView);
+        passInfo.attachments.Append(CoreGraphics::CreateTextureView(stencilViewInfo));
         passInfo.attachmentFlags.Append(stencilFlags);
         passInfo.attachmentClears.Append(Math::vec4(0.0f));
         passInfo.attachmentDepthStencil.Append(true);
@@ -352,10 +359,8 @@ RmlUiRenderInterface::DestroyTargets()
     }
     if (this->stencil != CoreGraphics::InvalidTextureId)
     {
-        CoreGraphics::DestroyTextureView(this->stencilView);
         CoreGraphics::DestroyTexture(this->stencil);
         this->stencil = CoreGraphics::InvalidTextureId;
-        this->stencilView = CoreGraphics::InvalidTextureViewId;
     }
     this->width = 0;
     this->height = 0;
@@ -633,13 +638,6 @@ RmlUiRenderInterface::BeginFrame(const CoreGraphics::CmdBufferId frameCmdBuf, co
         stencilInfo.usage = CoreGraphics::TextureUsage::Render;
         this->stencil = CoreGraphics::CreateTexture(stencilInfo);
         this->stencilStage = CoreGraphics::PipelineStage::DepthStencilRead;
-
-        CoreGraphics::TextureViewCreateInfo viewInfo;
-        viewInfo.name = "RmlUi Stencil";
-        viewInfo.tex = this->stencil;
-        viewInfo.format = CoreGraphics::PixelFormat::D32S8;
-        viewInfo.bits = CoreGraphics::ImageBits::DepthBits | CoreGraphics::ImageBits::StencilBits;
-        this->stencilView = CoreGraphics::CreateTextureView(viewInfo);
 
         const char* postprocessNames[] = { "RmlUi Postprocess Primary", "RmlUi Postprocess Secondary", "RmlUi Postprocess Tertiary", "RmlUi Blend Mask" };
         for (int i = 0; i < 4; i++)

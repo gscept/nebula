@@ -19,6 +19,7 @@
 #include "math/vec4.h"
 #include "util/array.h"
 #include "util/string.h"
+#include "navigationfeature/streamnavmeshcache.h"
 
 namespace NavigationFeature
 {
@@ -59,13 +60,27 @@ private:
     /// compile the project table and load it
     void ReloadTable();
 
-    /// nav [areavolume <area>|bake <urn>|gather <urn>|path <x,y,z> <x,y,z>|areas]
+    /// nav [areavolume <area>|bake <urn>|gather <urn>|path <x,y,z> <x,y,z>|obstacle ...|areas]
     void CommandNav(const Util::Array<Util::String>& args);
+    /// nav obstacle [box <x,y,z> <hx,hy,hz> [yaw]|cylinder <x,y,z> <radius> <height>|remove <id>|clear]
+    void CommandObstacle(const Util::Array<Util::String>& args);
 
     Util::Array<EditableArea> editAreas;
     bool editAreasLoaded;
     bool editAreasChanged;
     Util::String tableMessage;
+    /// obstacles placed with nav obstacle, on the navmesh they were placed on
+    struct TestObstacle
+    {
+        Navigation::NavMeshId navMesh;
+        /// the obstacle on the navmesh
+        uint32_t obstacle;
+        /// the number the commands use, counted from 1
+        uint32_t number;
+        Util::String description;
+    };
+    Util::Array<TestObstacle> testObstacles;
+    uint32_t nextTestObstacle = 1;
 };
 
 } // namespace NavigationFeature

@@ -434,8 +434,9 @@ ToolContext::DrawGrid() const
 //------------------------------------------------------------------------------
 /**
     The bounds are the same ones picking uses, which is what makes the outline land on what a click
-    on it would have picked. The hovered entity gets the hover color even when it is selected, the
-    same way the old editor drew it once instead of twice.
+    on it would have picked. Each entity is drawn once. A selected entity keeps the selection color
+    under the cursor, because the cursor is on it the moment a click selects it, and a hover color
+    there would hide that the click did anything.
 */
 void
 ToolContext::DrawOutlines(const ToolView& view)
@@ -446,9 +447,6 @@ ToolContext::DrawOutlines(const ToolView& view)
 
     for (IndexT i = 0; i < entities.Size(); i++)
     {
-        if (entities[i] == this->hovered)
-            continue;
-
         Math::bbox box;
         if (WorldBounds(scene, entities[i], box))
         {
@@ -456,7 +454,7 @@ ToolContext::DrawOutlines(const ToolView& view)
         }
     }
 
-    if (this->hovered != Game::Entity::Invalid())
+    if (this->hovered != Game::Entity::Invalid() && !selection->IsSelected(this->hovered))
     {
         Math::bbox box;
         if (WorldBounds(scene, this->hovered, box))

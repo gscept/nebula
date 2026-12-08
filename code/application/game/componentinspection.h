@@ -22,6 +22,12 @@
 #include "util/bitfield.h"
 #include "util/color.h"
 #include "imgui.h"
+#include "math/vec2.h"
+#include "math/vec3.h"
+#include "math/vec4.h"
+#include "math/point.h"
+#include "math/vector.h"
+#include <type_traits>
 
 namespace Game
 {
@@ -52,6 +58,10 @@ public:
     static void SetResourceFieldDrawer(ResourceDrawFunc func);
     /// Draw a field that holds a resource, a field of type resource or one that names a resourceType
     static void DrawResourceField(Game::Entity owner, ComponentId component, const char* field, const char* resourceType, void* data, bool* commit);
+    /// True if a field gives a min, max or step, the bounds and step as the IDL traits hold them
+    static bool HasRange(double min, double max, double step);
+    /// Draw a number or vector field held to a range, each of its count components is of the ImGui data type
+    static void DrawRangedField(ImGuiDataType type, int count, void* data, double min, double max, double step, bool* commit);
     /// True if a field of this type name and resource type holds a resource
     static bool IsResourceField(const char* fieldTypename, const char* resourceType);
 
@@ -82,6 +92,60 @@ private:
 template<typename TYPE>
 inline void
 ComponentDrawFuncT(Game::Entity owner, ComponentId component, void* data, bool* commit);
+
+//------------------------------------------------------------------------------
+/**
+    How a field type that can be held to a range is laid out for ImGui, a number of components
+    of one data type. A type that cannot has a count of zero
+*/
+template<typename TYPE>
+struct InspectorRangedType
+{
+    static constexpr ImGuiDataType type = ImGuiDataType_COUNT;
+    static constexpr int count = 0;
+};
+
+template<typename TYPE>
+    requires (std::is_arithmetic_v<TYPE> && !std::is_same_v<TYPE, bool>)
+struct InspectorRangedType<TYPE>
+{
+    static constexpr ImGuiDataType Type()
+    {
+        if constexpr (std::is_same_v<TYPE, float>)
+        {
+            return ImGuiDataType_Float;
+        }
+        else if constexpr (std::is_same_v<TYPE, double>)
+        {
+            return ImGuiDataType_Double;
+        }
+        else if constexpr (sizeof(TYPE) == 1)
+        {
+            return std::is_signed_v<TYPE> ? ImGuiDataType_S8 : ImGuiDataType_U8;
+        }
+        else if constexpr (sizeof(TYPE) == 2)
+        {
+            return std::is_signed_v<TYPE> ? ImGuiDataType_S16 : ImGuiDataType_U16;
+        }
+        else if constexpr (sizeof(TYPE) == 4)
+        {
+            return std::is_signed_v<TYPE> ? ImGuiDataType_S32 : ImGuiDataType_U32;
+        }
+        else
+        {
+            return std::is_signed_v<TYPE> ? ImGuiDataType_S64 : ImGuiDataType_U64;
+        }
+    }
+    static constexpr ImGuiDataType type = Type();
+    static constexpr int count = 1;
+};
+
+template<> struct InspectorRangedType<Math::int2> { static constexpr ImGuiDataType type = ImGuiDataType_S32; static constexpr int count = 2; };
+template<> struct InspectorRangedType<Math::vec2> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 2; };
+template<> struct InspectorRangedType<Math::vec3> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 3; };
+template<> struct InspectorRangedType<Math::point> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 3; };
+template<> struct InspectorRangedType<Math::vector> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 3; };
+template<> struct InspectorRangedType<Math::vec4> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 4; };
 
 //------------------------------------------------------------------------------
 /**
@@ -181,6 +245,23 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
                     ComponentInspection::DrawResourceField(owner, component, TYPE::Traits::field_names[i], resourceType, fieldData, commit);
                 else
                     ComponentDrawFuncT<field_type>(owner, component, fieldData, commit);
+            }
+            else if constexpr (InspectorRangedType<field_type>::count > 0 && requires { TYPE::Traits::field_range_min; })
+            {
+                // A number or vector the IDL gives a min, max or step for is held to it, the hand
+                // written traits have no ranges
+                void* fieldData = (byte*)data + TYPE::Traits::field_byte_offsets[i];
+                const double min = TYPE::Traits::field_range_min[i];
+                const double max = TYPE::Traits::field_range_max[i];
+                const double step = TYPE::Traits::field_range_step[i];
+                if (ComponentInspection::HasRange(min, max, step))
+                {
+                    ComponentInspection::DrawRangedField(InspectorRangedType<field_type>::type, InspectorRangedType<field_type>::count, fieldData, min, max, step, commit);
+                }
+                else
+                {
+                    ComponentDrawFuncT<field_type>(owner, component, fieldData, commit);
+                }
             }
             else
             {

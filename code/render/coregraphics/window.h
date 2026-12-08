@@ -78,6 +78,9 @@ void WindowApplyFullscreen(const WindowId id, Adapter::Code monitor, bool b);
 void WindowSetCursorVisible(const WindowId id, bool b);
 /// set if the cursor should be locked to the window
 void WindowSetCursorLocked(const WindowId id, bool b);
+/// show an image (png, tga...) as the window's cursor, with its hot spot in pixels from the top left; an empty
+/// path brings the system arrow back. False if the image doesn't load
+bool WindowSetCursorImage(const WindowId id, const Util::String& path, int hotX, int hotY);
 /// Focus window
 void WindowTakeFocus(const WindowId id);
 /// Set window mouse passthrough

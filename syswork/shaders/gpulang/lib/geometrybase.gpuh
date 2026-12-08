@@ -32,12 +32,14 @@ render_state StandardNoCullState
     Cull = CullFace.None;
 };
 
+// draws premultiplied color, PackColorMethods.Transparent, over the alpha light buffer, alpha counts how much of
+// the scene behind is covered
 render_state AlphaState
 {
     BlendEnabled[0] = true;
-    SourceBlend[0] = BlendFactor.SourceAlpha;
+    SourceBlend[0] = BlendFactor.One;
     DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
-	SourceAlphaBlend[0] = BlendFactor.SourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
     DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
     DepthWriteEnabled = false;
     DepthTestEnabled = true;
@@ -75,14 +77,37 @@ render_state DoubleSidedState
 render_state AlphaDoubleSidedState
 {
     BlendEnabled[0] = true;
-    SourceBlend[0] = BlendFactor.SourceAlpha;
+    SourceBlend[0] = BlendFactor.One;
     DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
-	SourceAlphaBlend[0] = BlendFactor.SourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
     DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
     DepthWriteEnabled = false;
     DepthTestEnabled = true;
     DepthTestFunction = CompareMode.Less;
     Cull = CullFace.None;
+};
+
+// StandardState and DoubleSidedState with premultiplied color drawn over what is there
+render_state StandardAlphaBlendState
+{
+    BlendEnabled[0] = true;
+    SourceBlend[0] = BlendFactor.One;
+    DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
+};
+
+render_state DoubleSidedAlphaBlendState
+{
+    BlendEnabled[0] = true;
+    SourceBlend[0] = BlendFactor.One;
+    DestinationBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    SourceAlphaBlend[0] = BlendFactor.One;
+    DestinationAlphaBlend[0] = BlendFactor.OneMinusSourceAlpha;
+    Cull = CullFace.None;
+    DepthWriteEnabled = false;
+    DepthTestEnabled = true;
+    DepthTestFunction = CompareMode.Equal;
 };
 
 

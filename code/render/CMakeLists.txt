@@ -12,7 +12,7 @@ nebula_begin_module(render)
     add_nebula_shaders()
     set(target_has_shaders 1)
     target_include_directories(render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CODE_ROOT}/addons ${CODE_ROOT}/render)
-    fips_deps(foundation input resource gpulang_reflection imgui options)
+    fips_deps(foundation input resource gpulang_reflection imgui options nflatbuffer)
     if (TARGET system_resources-res)
         target_link_libraries(render $<TARGET_OBJECTS:system_resources-res>)
     endif()
@@ -534,8 +534,6 @@ ENDIF()
                 characterskinnode.h
                 modelnode.cc
                 modelnode.h
-                particlesystemnode.cc
-                particlesystemnode.h
                 primitivenode.cc
                 primitivenode.h
                 shaderstatenode.cc
@@ -576,24 +574,18 @@ ENDIF()
         )
         fips_dir(particles)
             fips_files(
-                emitterattrs.cc
-                emitterattrs.h
-                emittermesh.cc
-                emittermesh.h
-                envelopecurve.cc
-                envelopecurve.h
-                envelopesamplebuffer.cc
-                envelopesamplebuffer.h
+                emitterdesc.cc
+                emitterdesc.h
                 particle.h
                 particlecontext.cc
                 particlecontext.h
                 particlejob.cc
-                particlerenderinfo.h
                 particleloader.cc
                 particleloader.h
                 particleresource.h
                 particleresource.cc
             )
+        nebula_flatc(SYSTEM render/particleresource.fbs)
 
     IF(FALSE)
         fips_dir(picking)

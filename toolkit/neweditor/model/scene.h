@@ -457,6 +457,8 @@ public:
         Util::StringAtom extension, const Util::String& text);
 
 private:
+    /// grow the editable records to size, with room to spare for the ids that follow
+    void GrowEditables(SizeT size);
     /// copy one entity into the sim world, and initialize it if the instance is new
     void MirrorEntity(Game::Entity entity);
     /// copy one component value into the sim world

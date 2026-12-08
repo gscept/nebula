@@ -7,6 +7,7 @@
 #include "managers/agentmanager.h"
 #include "resources/resourceserver.h"
 #include "navbuild/navmeshasset.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
 #include "profiling/profiling.h"
@@ -49,6 +50,56 @@ dtNavMeshQuery*
 StreamNavMeshCache::GetQuery(NavMeshId id)
 {
     return this->allocator.Get<Nav_Query>(id.resourceId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+Build::TileCacheNavMesh*
+StreamNavMeshCache::GetTileCache(NavMeshId id)
+{
+    return this->allocator.Get<Nav_TileCache>(id.resourceId);
+}
+
+//------------------------------------------------------------------------------
+/**
+    A tile is rebuilt in well under a millisecond, MaxTilesPerUpdate keeps a burst of obstacles
+    from stalling a frame, the rest follow in the next ones
+*/
+void
+StreamNavMeshCache::UpdateTileCaches(float dt)
+{
+    static constexpr int MaxTilesPerUpdate = 16;
+    for (NavMeshId id : this->GetLoadedMeshes())
+    {
+        if (id == InvalidNavMeshId)
+        {
+            continue;
+        }
+        Build::TileCacheNavMesh* tileCache = this->allocator.Get<Nav_TileCache>(id.resourceId);
+        if (tileCache != nullptr && !tileCache->IsUpToDate())
+        {
+            N_SCOPE(NavTileCacheUpdate, Navigation);
+            tileCache->Update(dt, MaxTilesPerUpdate);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+StreamNavMeshCache::FreeNavMesh(dtNavMesh* navMesh, dtNavMeshQuery* query, Build::TileCacheNavMesh* tileCache)
+{
+    dtFreeNavMeshQuery(query);
+    if (tileCache != nullptr)
+    {
+        delete tileCache;
+    }
+    else
+    {
+        dtFreeNavMesh(navMesh);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -97,13 +148,14 @@ StreamNavMeshCache::GetLoadedMeshes()
 /**
 */
 bool
-StreamNavMeshCache::LoadNavMesh(const Ptr<IO::Stream>& stream, const char* name, dtNavMesh*& navMesh, dtNavMeshQuery*& query, AgentT& agent)
+StreamNavMeshCache::LoadNavMesh(const Ptr<IO::Stream>& stream, const char* name, dtNavMesh*& navMesh, dtNavMeshQuery*& query, Build::TileCacheNavMesh*& tileCache, AgentT& agent)
 {
     N_SCOPE(NavMeshLoadTiles, Navigation);
     n_assert(stream.isvalid());
     n_assert(stream->CanBeMapped());
     navMesh = nullptr;
     query = nullptr;
+    tileCache = nullptr;
 
     const void* buf = stream->MemoryMap();
     const IO::Stream::Size size = stream->GetSize();
@@ -115,7 +167,15 @@ StreamNavMeshCache::LoadNavMesh(const Ptr<IO::Stream>& stream, const char* name,
     }
     const BakedNavMesh* baked = GetBakedNavMesh(buf);
     // the tile data is copied, Detour owns it
-    navMesh = Build::CreateDetourNavMesh(baked);
+    if (Build::IsTileCacheNavMesh(baked))
+    {
+        tileCache = Build::CreateTileCacheNavMesh(baked);
+        navMesh = tileCache != nullptr ? tileCache->GetNavMesh() : nullptr;
+    }
+    else
+    {
+        navMesh = Build::CreateDetourNavMesh(baked);
+    }
     agent = AgentT();
     if (baked->agent_kind() != nullptr)
     {
@@ -132,10 +192,10 @@ StreamNavMeshCache::LoadNavMesh(const Ptr<IO::Stream>& stream, const char* name,
     if (query == nullptr || dtStatusFailed(query->init(navMesh, MAX_NAV_NODES)))
     {
         n_warning("StreamNavMeshCache: could not create a query for '%s'\n", name);
-        dtFreeNavMeshQuery(query);
-        dtFreeNavMesh(navMesh);
+        FreeNavMesh(navMesh, query, tileCache);
         query = nullptr;
         navMesh = nullptr;
+        tileCache = nullptr;
         return false;
     }
     return true;
@@ -152,8 +212,9 @@ StreamNavMeshCache::InitializeResource(const ResourceLoadJob& job, const Ptr<IO:
 
     dtNavMesh* navMesh;
     dtNavMeshQuery* query;
+    Build::TileCacheNavMesh* tileCache;
     AgentT agent;
-    if (!this->LoadNavMesh(stream, job.name.AsCharPtr(), navMesh, query, agent))
+    if (!this->LoadNavMesh(stream, job.name.AsCharPtr(), navMesh, query, tileCache, agent))
     {
         return retVal;
     }
@@ -162,6 +223,7 @@ StreamNavMeshCache::InitializeResource(const ResourceLoadJob& job, const Ptr<IO:
     this->allocator.Set<Nav_Name>(ret.resourceId, job.name);
     this->allocator.Set<Nav_Mesh>(ret.resourceId, navMesh);
     this->allocator.Set<Nav_Query>(ret.resourceId, query);
+    this->allocator.Set<Nav_TileCache>(ret.resourceId, tileCache);
     this->allocator.Get<Nav_Agent>(ret.resourceId) = std::move(agent);
     retVal.id = ret;
     return retVal;
@@ -181,8 +243,9 @@ StreamNavMeshCache::ReinitializeResource(const ResourceLoadJob& job, const Ptr<I
 
     dtNavMesh* navMesh;
     dtNavMeshQuery* query;
+    Build::TileCacheNavMesh* tileCache;
     AgentT agent;
-    if (!this->LoadNavMesh(stream, job.name.AsCharPtr(), navMesh, query, agent))
+    if (!this->LoadNavMesh(stream, job.name.AsCharPtr(), navMesh, query, tileCache, agent))
     {
         return retVal;
     }
@@ -190,10 +253,11 @@ StreamNavMeshCache::ReinitializeResource(const ResourceLoadJob& job, const Ptr<I
     const Ids::Id32 id = job.id.resourceId;
     dtNavMesh*& oldMesh = this->allocator.Get<Nav_Mesh>(id);
     dtNavMeshQuery*& oldQuery = this->allocator.Get<Nav_Query>(id);
-    dtFreeNavMeshQuery(oldQuery);
-    dtFreeNavMesh(oldMesh);
+    Build::TileCacheNavMesh*& oldTileCache = this->allocator.Get<Nav_TileCache>(id);
+    FreeNavMesh(oldMesh, oldQuery, oldTileCache);
     oldMesh = navMesh;
     oldQuery = query;
+    oldTileCache = tileCache;
     this->allocator.Get<Nav_Agent>(id) = std::move(agent);
     return retVal;
 }
@@ -207,10 +271,11 @@ StreamNavMeshCache::Unload(const Resources::ResourceId res)
     NavigationFeature::AgentManager::WaitForCrowds();
     dtNavMesh*& navMesh = this->allocator.Get<Nav_Mesh>(res.resourceId);
     dtNavMeshQuery*& navMeshQuery = this->allocator.Get<Nav_Query>(res.resourceId);
-    dtFreeNavMeshQuery(navMeshQuery);
-    dtFreeNavMesh(navMesh);
+    Build::TileCacheNavMesh*& tileCache = this->allocator.Get<Nav_TileCache>(res.resourceId);
+    FreeNavMesh(navMesh, navMeshQuery, tileCache);
     navMeshQuery = nullptr;
     navMesh = nullptr;
+    tileCache = nullptr;
     this->allocator.Get<Nav_Agent>(res.resourceId) = AgentT();
     this->allocator.Dealloc(res.resourceId);
 }

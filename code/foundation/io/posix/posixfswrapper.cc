@@ -17,6 +17,7 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <signal.h>
+#include <pwd.h>
 #include <atomic>
 #include <mutex>
 
@@ -739,6 +740,23 @@ PosixFSWrapper::ListDirectories(const String& dirPath, const String& pattern)
 
 //------------------------------------------------------------------------------
 /**
+    Returns the current user's home directory: $HOME, or the passwd entry
+    if HOME is unset or empty. Returns nullptr if neither is available.
+*/
+static const char*
+GetHomePath()
+{
+    const char* home = getenv("HOME");
+    if (home == nullptr || home[0] == '\0')
+    {
+        const struct passwd* pw = getpwuid(getuid());
+        home = (pw != nullptr) ? pw->pw_dir : nullptr;
+    }
+    return home;
+}
+
+//------------------------------------------------------------------------------
+/**
     This method should return the path to the current user's home directory.
     This is the directory where application can write their data to. Under
     windows, this is the "My Files" directory.
@@ -746,8 +764,39 @@ PosixFSWrapper::ListDirectories(const String& dirPath, const String& pattern)
 String
 PosixFSWrapper::GetUserDirectory()
 {
-    String result = getenv("HOME");
-    result.ConvertBackslashes();
+    const char* home = GetHomePath();
+    if (home == nullptr)
+    {
+        return String();
+    }
+    return String("file:///") + home;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Get path to the current user's appdata directory (for appdata: standard assign).
+    Follows the XDG base directory spec: $XDG_DATA_HOME, else ~/.local/share.
+    Like on Windows, this is the per-user root, not an application subfolder.
+*/
+String
+PosixFSWrapper::GetAppDataDirectory()
+{
+    String result;
+    const char* xdgData = getenv("XDG_DATA_HOME");
+    if (xdgData != nullptr && xdgData[0] == '/')
+    {
+        result = xdgData;
+    }
+    else
+    {
+        const char* home = GetHomePath();
+        if (home == nullptr)
+        {
+            return String();
+        }
+        result = home;
+        result.AppendPath(".local/share");
+    }
     return String("file:///") + result;
 }
 
@@ -803,7 +852,7 @@ String
 PosixFSWrapper::GetHomeDirectory()
 {
     char buf[MAXPATHLEN];
-#if NEBULA_DEBUG
+#if !PUBLIC_BUILD
     String projectRoot = ProjectLocator::GetProjectRoot();
     if (!projectRoot.IsEmpty())
     {

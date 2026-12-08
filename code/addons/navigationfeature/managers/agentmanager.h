@@ -126,6 +126,8 @@ void StopMoving(Game::World* world, Game::Entity entity);
 MoveState GetMoveState(Game::World* world, Game::Entity entity);
 /// the velocity the crowd moves the agent with, zero if it isn't moving
 Math::vec3 GetAgentVelocity(Game::World* world, Game::Entity entity);
+/// change how fast the agent walks, in its NavAgent and in the crowd it walks in
+void SetAgentMaxSpeed(Game::World* world, Game::Entity entity, float maxSpeed);
 /// the corners of the path ahead of the agent, the next few the crowd steers by
 Util::Array<Math::point> GetAgentCorners(Game::World* world, Game::Entity entity);
 /// draw the agents, their targets and the corners ahead of them

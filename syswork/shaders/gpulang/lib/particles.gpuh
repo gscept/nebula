@@ -6,6 +6,7 @@
 #include "lib/std.gpuh"
 #include "lib/shared.gpuh"
 #include "lib/objects_shared.gpuh"
+#include "lib/util.gpuh"
 
 struct CornerVertex
 {
@@ -14,12 +15,94 @@ struct CornerVertex
     worldTangent : f32x3;
     sign : f32;
     UV : f32x2;
+    // the next frame's coordinates and how far the sprite has faded to it, 0 when it doesn't fade
+    UV2 : f32x2;
+    Blend : f32;
 };
 
 /**
+    FrameUV
+    Texture coordinates in a frame of the sprite sheet, from the frame's index and the coordinates
+    within the frame.
+*/
+FrameUV(index : f32, local : f32x2) f32x2
+{
+    const columns = f32(ParticleEmitter.SubUVColumns);
+    const rows = f32(ParticleEmitter.SubUVRows);
+    const row = floor(index / columns);
+    const column = index - row * columns;
+    return (f32x2(column, row) + local) / f32x2(columns, rows);
+}
+
+/**
+    ParticleAlphaPower
+    The power a particle raises its texture's alpha to, picked in the emitter's range from the particle's id.
+    1 leaves the alpha as it is.
+*/
+ParticleAlphaPower(particleId : f32) f32
+{
+    if (ParticleEmitter.AlphaPowerMax <= 0.0f)
+    {
+        return 1.0f;
+    }
+    const pick = fract(sin(particleId * 12.9898f) * 43758.5453f);
+    return lerp(ParticleEmitter.AlphaPowerMin, ParticleEmitter.AlphaPowerMax, pick);
+}
+
+/**
+    SampleFlipbook
+    Samples a sprite's frame, cross faded to the next frame by blend.
+*/
+SampleFlipbook(tex : u32, uniform samp : *sampler, uv : f32x2, uv2 : f32x2, blend : f32) f32x4
+{
+    const first = sample2D(tex, samp, uv);
+    // branch on the emitter, the same for every pixel, so both samples have their derivatives
+    if (ParticleEmitter.SubUVBlend == 0)
+    {
+        return first;
+    }
+    return lerp(first, sample2D(tex, samp, uv2), blend);
+}
+
+/**
+    SoftParticleFade
+    How far a sprite has faded in, 0..1, from the depth of the scene behind the pixel and the
+    pixel's own depth. The sprite fades in over the emitter's depth fade distance in meters.
+*/
+SoftParticleFade(sceneDepth : f32, pixelDepth : f32) f32
+{
+    if (ParticleEmitter.DepthFade <= 0.0f)
+    {
+        return 1.0f;
+    }
+    const nearFar = ViewConstants.FocalLengthNearFar.zw;
+    const gap = LinearizeDepth(sceneDepth, nearFar) - LinearizeDepth(pixelDepth, nearFar);
+    return saturate(gap / ParticleEmitter.DepthFade);
+}
+
+/**
+    ViewAngleFade
+    How much of a sprite shows, 0..1, seen from the camera. With the emitter's view angle fade a
+    sprite seen from the side fades out, without it the sprite shows whole.
+*/
+ViewAngleFade(worldPos : f32x3, normal : f32x3) f32
+{
+    if (ParticleEmitter.CameraFade == 0)
+    {
+        return 1.0f;
+    }
+    return saturate(abs(dot(normalize(ViewConstants.EyePos.xyz - worldPos), normal)));
+}
+
+/**
     ComputeCornerVertex
-    Computes the expanded vertex position for the current corner. Takes
-    rotation into account.
+    Computes the expanded vertex position for the current corner of a sprite.
+    The sprite is size wide and high around the particle, turned by its rotation, and faces the
+    camera, the camera around an axis, or lies in the emitter's xz plane. A velocity sprite instead
+    runs from the stretch position to the particle, widened across the view.
+    The texture coordinates are the frame's: uvMinMax holds u and v of the top left, then of the
+    bottom right. With the emitter's frame blending it holds the index of the frame, of the next
+    frame and how far the sprite has faded to it.
 */
 ComputeCornerVertex(
     corner : f32x2,
@@ -27,60 +110,68 @@ ComputeCornerVertex(
     stretchPos : f32x4,
     uvMinMax : f32x4,
     rotate : f32x2,
-    size : f32,
-    cameraFacing : b8
+    size : f32x2,
+    facing : i32
 ) CornerVertex
 {
-
     var outputVert : CornerVertex;
+    const emitterTransform = ParticleEmitter.EmitterTransform;
+    const extent = ((corner * 2.0) - 1.0) * size;
+    const toEye = normalize(ViewConstants.EyePos.xyz - position.xyz);
 
-    // compute 2d extruded corner position
-    var extrude = ((corner * 2.0) - 1.0) * size;
-
-    // rotate particle sprite
-    const rotMatrix = f32x2x2(
-        rotate.y, -rotate.x,
-        rotate.x, rotate.y
-    );
-    extrude = extrude * rotMatrix;
-
-    // transform to world space
-    var emitterTransform = ParticleEmitter.EmitterTransform;
-    if cameraFacing
+    var right = ViewConstants.InvView[0].xyz;
+    var up = ViewConstants.InvView[1].xyz;
+    var normal = ViewConstants.InvView[2].xyz;
+    var worldPos = position;
+    if (facing == 1)
     {
-        emitterTransform = emitterTransform * ViewConstants.InvView;
-    }
-    const worldExtrude = emitterTransform * f32x4(extrude, 0.0, 0.0);
-
-    // depending on corner, use position or stretchPos as center point
-    // also compute uv coordinates (v: texture tiling, x: anim phases)
-    const du = fract(floor(ViewConstants.Time_Random_Luminance_X.x * ParticleEmitter.AnimFramesPerSecond) / ParticleEmitter.NumAnimPhases);
-    if (corner.x != 0)
-    {
-        outputVert.UV.x = (uvMinMax.z / ParticleEmitter.NumAnimPhases) + du;
+        // the length runs from the stretch position to the particle, the width across the view
+        up = normalize(position.xyz - stretchPos.xyz);
+        right = normalize(cross(up, toEye));
+        normal = cross(right, up);
+        // the stretch position's w carries the particle's id, the point is the xyz
+        const base = lerp(f32x4(stretchPos.xyz, 1.0), position, corner.y);
+        worldPos = base + f32x4(right * extent.x + up * extent.y, 0.0);
     }
     else
     {
-        outputVert.UV.x = (uvMinMax.x / ParticleEmitter.NumAnimPhases) + du;
+        if (facing == 2)
+        {
+            up = normalize((emitterTransform * f32x4(ParticleEmitter.FacingAxis.xyz, 0.0)).xyz);
+            right = normalize(cross(up, toEye));
+            normal = cross(right, up);
+        }
+        else if (facing == 3)
+        {
+            right = normalize(emitterTransform[0].xyz);
+            up = normalize(emitterTransform[2].xyz);
+            normal = normalize(emitterTransform[1].xyz);
+        }
+
+        // turn the sprite in its plane
+        const turnedRight = right * rotate.y + up * rotate.x;
+        const turnedUp = up * rotate.y - right * rotate.x;
+        right = turnedRight;
+        up = turnedUp;
+        worldPos = position + f32x4(right * extent.x + up * extent.y, 0.0);
     }
 
-    if (corner.y != 0)
+    outputVert.worldPos = worldPos;
+    if (ParticleEmitter.SubUVBlend != 0)
     {
-        outputVert.worldPos = position + worldExtrude;
-        outputVert.UV.y = uvMinMax.w;
+        const local = f32x2(corner.x, 1.0f - corner.y);
+        outputVert.UV = FrameUV(uvMinMax.x, local);
+        outputVert.UV2 = FrameUV(uvMinMax.y, local);
+        outputVert.Blend = uvMinMax.z;
     }
     else
     {
-        outputVert.worldPos = stretchPos + worldExtrude;
-        outputVert.UV.y = uvMinMax.y;
+        outputVert.UV = f32x2(lerp(uvMinMax.x, uvMinMax.z, corner.x), lerp(uvMinMax.w, uvMinMax.y, corner.y));
+        outputVert.UV2 = outputVert.UV;
+        outputVert.Blend = 0.0f;
     }
-
-    // setup normal, tangent, binormal in world space
-    const viewTangent  = rotMatrix * f32x2(-1.0, 0.0);
-
-    const emitterRotation = GetRotation(emitterTransform);
-    outputVert.worldNormal   = emitterTransform[2].xyz;
-    outputVert.worldTangent  = emitterRotation * f32x3(viewTangent, 0);
-    outputVert.sign = determinant(emitterTransform) < 0.0 ? -1.0 : 1.0;
+    outputVert.worldNormal = normal;
+    outputVert.worldTangent = -right;
+    outputVert.sign = 1.0;
     return outputVert;
 }

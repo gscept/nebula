@@ -587,8 +587,13 @@
                                 {
                                     "name": "LightBuffer",
                                     "stage": "PixelShaderRead"
+                                },
+                                {
+                                    "name": "Depth",
+                                    "stage": "PixelShaderRead"
                                 }
                             ],
+                            "_comment": "particles are drawn here, before tonemapping, so their light can be brighter than 1",
                             "ops": [
                                 {
                                     "batch": {
@@ -597,7 +602,17 @@
                                 },
                                 {
                                     "batch": {
+                                        "name": "Unlit"
+                                    }
+                                },
+                                {
+                                    "batch": {
                                         "name": "ParticleLit"
+                                    }
+                                },
+                                {
+                                    "batch": {
+                                        "name": "ParticleUnlit"
                                     }
                                 }
                             ]
@@ -763,6 +778,12 @@
                                         ],
                                         "size_from_texture": "ColorBuffer"
                                     }
+                                },
+                                {
+                                    "_comment": "a game's own fullscreen effects over the tonemapped scene, before the debug drawing and UI",
+                                    "subgraph": {
+                                        "name": "Game Post Effects"
+                                    }
                                 }
                             ]
                         }
@@ -791,11 +812,6 @@
                                 {
                                     "batch": {
                                         "name": "DirectToColor"
-                                    }
-                                },
-                                {
-                                    "batch": {
-                                        "name": "ParticleUnlit"
                                     }
                                 },
                                 {

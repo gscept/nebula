@@ -7,6 +7,7 @@
 #include "extensions/PxRigidBodyExt.h"
 #include "physicsapi.h"
 #include "physicsfeature/physicsfeatureunit.h"
+#include "physicsfeature/managers/physicsmanager.h"
 #include "physics/actorcontext.h"
 #include "physics/charactercontext.h"
 #include "physics/scenequery.h"
@@ -232,6 +233,18 @@ Physics_GetSceneForWorld(uint32_t worldId)
 
 //------------------------------------------------------------------------------
 /**
+    A query has to see the colliders that are queued but not built yet. Scripts mostly query from OnFrame,
+    which runs before the physics frame that drains the queue, so without this a level that was just loaded
+    has no ground for the whole first frame, and a body created this frame cannot be hit
+*/
+static void
+FlushPendingBuilds()
+{
+    PhysicsFeature::PhysicsManager::FlushQueued();
+}
+
+//------------------------------------------------------------------------------
+/**
     Write a hit into the buffer the managed side owns.
 
     The fields are assigned one at a time rather than by copying the struct, because the two sides only share
@@ -324,6 +337,8 @@ Physics_Raycast(uint32_t scene, Math::point origin, Math::vector direction, floa
     if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
         return false;
 
+    FlushPendingBuilds();
+
     Physics::RaycastHit hit;
     if (!Physics::Raycast((IndexT)scene, origin, direction, maxDistance, hit, ResolveFilter(filter)))
         return false;
@@ -341,6 +356,8 @@ Physics_SegmentCast(uint32_t scene, Math::point from, Math::point to, PhysicsFea
     if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
         return false;
 
+    FlushPendingBuilds();
+
     Physics::RaycastHit hit;
     if (!Physics::SegmentCast((IndexT)scene, from, to, hit, ResolveFilter(filter)))
         return false;
@@ -357,6 +374,8 @@ Physics_SphereCast(uint32_t scene, Math::point center, float radius, Math::vecto
 {
     if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
         return false;
+
+    FlushPendingBuilds();
 
     Physics::ShapeCastHit hit;
     if (!Physics::SphereCast((IndexT)scene, center, radius, direction, maxDistance, hit, ResolveFilter(filter)))
@@ -376,6 +395,8 @@ Physics_SphereCastAny(uint32_t scene, Math::point center, float radius, Math::ve
     if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
         return false;
 
+    FlushPendingBuilds();
+
     Physics::ShapeCastHit hit;
     if (!Physics::SphereCastAny((IndexT)scene, center, radius, direction, maxDistance, hit, ResolveFilter(filter)))
         return false;
@@ -392,6 +413,8 @@ Physics_BoxCast(uint32_t scene, Math::point center, Math::quat orientation, Math
 {
     if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
         return false;
+
+    FlushPendingBuilds();
 
     Math::transform const pose(Math::vec3(center.x, center.y, center.z), orientation);
 
@@ -413,6 +436,8 @@ Physics_BoxCastAny(uint32_t scene, Math::point center, Math::quat orientation, M
     if (outHit == nullptr || filter == nullptr || scene == 0xFFFFFFFF)
         return false;
 
+    FlushPendingBuilds();
+
     Math::transform const pose(Math::vec3(center.x, center.y, center.z), orientation);
 
     Physics::ShapeCastHit hit;
@@ -432,6 +457,8 @@ Physics_OverlapSphere(uint32_t scene, Math::point center, float radius, PhysicsF
     if (outBuffer == nullptr || filter == nullptr || scene == 0xFFFFFFFF || maxCount == 0)
         return 0;
 
+    FlushPendingBuilds();
+
     Physics::OverlapHit hits[MaxOverlapHits];
     uint32_t const count = Physics::OverlapSphere((IndexT)scene, center, radius, hits, maxCount < MaxOverlapHits ? maxCount : MaxOverlapHits, ResolveFilter(filter));
 
@@ -449,6 +476,8 @@ Physics_OverlapBox(uint32_t scene, Math::point center, Math::quat orientation, M
 {
     if (outBuffer == nullptr || filter == nullptr || scene == 0xFFFFFFFF || maxCount == 0)
         return 0;
+
+    FlushPendingBuilds();
 
     Math::transform const pose(Math::vec3(center.x, center.y, center.z), orientation);
 

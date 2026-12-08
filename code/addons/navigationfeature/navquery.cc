@@ -6,6 +6,7 @@
 #include "navquery.h"
 #include "navigationfeatureunit.h"
 #include "navbuild/navareas.h"
+#include "navbuild/tilecachenavmesh.h"
 #include "math/scalar.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
@@ -84,6 +85,78 @@ GetQuery(Navigation::NavMeshId navMesh)
         return nullptr;
     }
     return Navigation::navMeshCache->GetQuery(navMesh);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static Navigation::Build::TileCacheNavMesh*
+GetTileCache(Navigation::NavMeshId navMesh)
+{
+    if (navMesh == Navigation::InvalidNavMeshId || Navigation::navMeshCache == nullptr)
+    {
+        return nullptr;
+    }
+    return Navigation::navMeshCache->GetTileCache(navMesh);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+HasTileCache(Navigation::NavMeshId navMesh)
+{
+    return GetTileCache(navMesh) != nullptr;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+ObstacleId
+AddCylinderObstacle(Navigation::NavMeshId navMesh, const Math::point& base, float radius, float height)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    if (tileCache == nullptr)
+    {
+        n_warning("AddCylinderObstacle: the navmesh has no tile cache, bake it with tile_cache set\n");
+        return 0;
+    }
+    return tileCache->AddCylinder(Math::vec3(base.x, base.y, base.z), radius, height);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+ObstacleId
+AddBoxObstacle(Navigation::NavMeshId navMesh, const Math::point& center, const Math::vec3& halfExtents, float yRotation)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    if (tileCache == nullptr)
+    {
+        n_warning("AddBoxObstacle: the navmesh has no tile cache, bake it with tile_cache set\n");
+        return 0;
+    }
+    return tileCache->AddBox(Math::vec3(center.x, center.y, center.z), halfExtents, yRotation);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+RemoveObstacle(Navigation::NavMeshId navMesh, ObstacleId obstacle)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    return tileCache != nullptr && tileCache->Remove(obstacle);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+ObstaclesUpToDate(Navigation::NavMeshId navMesh)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    return tileCache == nullptr || tileCache->IsUpToDate();
 }
 
 //------------------------------------------------------------------------------

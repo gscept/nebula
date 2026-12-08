@@ -28,7 +28,10 @@ enum ImportFlags
     CalcTangents = 1 << 5,
     CalcRigidSkin = 1 << 6,
     ReplaceExistingMesh = 1 << 7,
-    All = (1 << 8) - 1
+    // FBX: meshes keep the source's material name when the asset's folder has a material of that name, so parts with
+    // different materials aren't merged. Without it every mesh gets the placeholder and parts are merged
+    KeepSourceMaterials = 1 << 8,
+    All = (1 << 9) - 1
 };
 
 enum PhysicsExportMode

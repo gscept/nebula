@@ -63,6 +63,12 @@ table NavMesh
 	area_modifiers : [NavAreaModifier];
 	// build in the bounds of the sources instead of bounds_center and bounds_extents
 	use_source_bounds : bool = true;
+	// bake tile cache layers instead of finished tiles. The tiles are built from them when the navmesh loads, and
+	// again where obstacles are added or removed at runtime. Such a navmesh has no detail mesh: its surface is the
+	// polygons, within the cell height of the geometry
+	tile_cache : bool = false;
+	// obstacles a tile cache navmesh can hold at once
+	max_obstacles : int = 256;
 	bounds_center : Flat.Vec3 (native_inline);
 	bounds_extents : Flat.Vec3 (native_inline);
 }

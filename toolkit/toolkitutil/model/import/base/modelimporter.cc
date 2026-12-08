@@ -46,7 +46,8 @@ KeepMaterials(const SceneResourceT& oldScene, SceneResourceT& newScene)
     Util::Dictionary<Util::String, Util::String> byNodeAndGroup, byNode;
     const auto remember = [&byNodeAndGroup, &byNode](const ShapeNodeT* shape)
     {
-        if (shape == nullptr || shape->transform == nullptr || shape->material.IsEmpty())
+        // the placeholder isn't a material anyone chose, so a reimport may give the shape a real one
+        if (shape == nullptr || shape->transform == nullptr || shape->material.IsEmpty() || shape->material == "system:placeholder:mat")
             return;
         const Util::String nodeAndGroup = Util::Format("%s/%d", shape->transform->name.AsCharPtr(), shape->prim_group);
         if (!byNodeAndGroup.Contains(nodeAndGroup))
@@ -211,6 +212,7 @@ ModelImporter::ProcessFile(const IO::URI& file, ToolkitUtil::ImportFlags importF
     flags |= AllBits(importFlags, ToolkitUtil::ImportFlags::ImportColors) ? ToolkitUtil::OptimizationFlags_ImportVertexColors : 0;
     flags |= AllBits(importFlags, ToolkitUtil::ImportFlags::ImportSecondaryUVs) ? ToolkitUtil::OptimizationFlags_ImportSecondaryUVs : 0;
     flags |= AllBits(importFlags, ToolkitUtil::ImportFlags::CalcTangents) ? ToolkitUtil::OptimizationFlags_CalculateTangentFrame : 0;
+    flags |= AllBits(importFlags, ToolkitUtil::ImportFlags::KeepSourceMaterials) ? ToolkitUtil::OptimizationFlags_KeepSourceMaterials : 0;
     modelAsset.flags = (ToolkitUtil::OptimizationFlags)flags;
     modelAsset.scale = scale;
 
