@@ -289,7 +289,7 @@ ParticleDocument::ReadWorkFile(Util::String& outError)
     }
     this->committed = SerializeWork(this->work);
     this->views.Clear();
-    this->views.Resize(this->work.emitters.size());
+    this->views.Resize((SizeT)this->work.emitters.size());
     this->selected = Math::min(this->selected, (IndexT)this->work.emitters.size() - 1);
     return true;
 }
@@ -425,7 +425,7 @@ ParticleDocument::ApplyWork(const Util::Blob& work)
     this->uncommitted = false;
     if (this->views.Size() != (SizeT)this->work.emitters.size())
     {
-        this->views.Resize(this->work.emitters.size());
+        this->views.Resize((SizeT)this->work.emitters.size());
     }
     this->selected = Math::max(0, Math::min(this->selected, (IndexT)this->work.emitters.size() - 1));
     this->ShowEffect();
