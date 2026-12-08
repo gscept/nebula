@@ -894,6 +894,9 @@ GraphicsManager::InitTerrain(Game::World* world, Game::Entity entity, Terrain* t
         mesh.heightThreshold = vegetation->height_threshold;
         mesh.slopeThreshold = vegetation->slope_threshold;
         mesh.density = vegetation->density;
+        mesh.minScale = vegetation->min_scale;
+        mesh.maxScale = vegetation->max_scale;
+        mesh.normalAlignment = vegetation->normal_alignment;
         Vegetation::VegetationContext::SetupMesh(terrain->graphicsEntityId, mesh);
     }
 }

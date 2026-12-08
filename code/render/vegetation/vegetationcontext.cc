@@ -210,7 +210,7 @@ VegetationContext::Create()
                 CmdDrawIndirectIndexed(
                     cmdBuf,
                     instance.meshDrawCallsBuffer[bufferIndex],
-                    i * MAX_MESH_INFOS * sizeof(Vegetation::DrawIndexedCommand),
+                    i * Vegetation::MAX_DRAWS_PER_MESH * sizeof(Vegetation::DrawIndexedCommand),
                     instance.drawCountBuffer[bufferIndex],
                     i * sizeof(uint),
                     Vegetation::MAX_DRAWS_PER_MESH,
@@ -253,7 +253,7 @@ VegetationContext::Create()
                 CmdDrawIndirectIndexed(
                     cmdBuf,
                     instance.meshDrawCallsBuffer[bufferIndex],
-                    i * MAX_MESH_INFOS * sizeof(Vegetation::DrawIndexedCommand),
+                    i * Vegetation::MAX_DRAWS_PER_MESH * sizeof(Vegetation::DrawIndexedCommand),
                     instance.drawCountBuffer[bufferIndex],
                     i * sizeof(uint),
                     Vegetation::MAX_DRAWS_PER_MESH,
@@ -408,6 +408,7 @@ VegetationContext::Setup(const Graphics::GraphicsEntityId id)
 
         ResourceTableCommitChanges(instanceInfo.argumentsTable[i]);
     }
+    instanceInfo.terrain = id;
     instanceInfo.live = true;
 }
 
@@ -432,6 +433,9 @@ VegetationContext::SetupMesh(const Graphics::GraphicsEntityId id, const Vegetati
     info.maskSize[0] = 1;
     info.maskSize[1] = 1;
     info.density = setup.density;
+    info.minScale = setup.minScale;
+    info.maxScale = setup.maxScale;
+    info.normalAlignment = setup.normalAlignment;
 
     slopeThreshold = setup.slopeThreshold;
     heightThreshold = setup.heightThreshold;
@@ -710,6 +714,30 @@ VegetationContext::SetDensity(const Graphics::GraphicsEntityId id, uint index, c
 
 //------------------------------------------------------------------------------
 /**
+*/
+void
+VegetationContext::SetScale(const Graphics::GraphicsEntityId id, uint index, const float minScale, const float maxScale)
+{
+    Graphics::ContextEntityId cid = GetContextId(id.id);
+    VegetationInstanceInfo& instanceInfo = vegetationAllocator.Get<Vegetation_InstanceInfo>(cid.id);
+    MeshInfo& info = instanceInfo.meshInfos[index];
+    info.minScale = minScale;
+    info.maxScale = maxScale;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+VegetationContext::SetNormalAlignment(const Graphics::GraphicsEntityId id, uint index, const float alignment)
+{
+    Graphics::ContextEntityId cid = GetContextId(id.id);
+    VegetationInstanceInfo& instanceInfo = vegetationAllocator.Get<Vegetation_InstanceInfo>(cid.id);
+    instanceInfo.meshInfos[index].normalAlignment = alignment;
+}
+
+//------------------------------------------------------------------------------
+/**
     The buffers stay, they are the instance's and not a mesh's
 */
 void
@@ -754,12 +782,20 @@ VegetationContext::UpdateViewResources(const Graphics::ViewId view, const Graphi
     VegetationGenerateUniforms::STRUCT uniforms;
     cameraTransform.position().store(uniforms.CameraPosition);
     cameraTransform.z_axis().store(uniforms.CameraForward);
+    // plants outside of the view aren't generated
+    const Math::mat4 viewProjection = Graphics::CameraContext::GetProjection(ViewGetCamera(view)) * Graphics::CameraContext::GetView(ViewGetCamera(view));
+    viewProjection.store(&uniforms.ViewProjection[0][0]);
 
     Util::Array<VegetationInstanceInfo>& instances = vegetationAllocator.GetArray<Vegetation_InstanceInfo>();
     for (auto& instance : instances)
     {
         if (!instance.live)
             continue;
+
+        // The terrain loads its height map after Setup, until then it's a placeholder. Read it every frame so the
+        // vegetation sits on the loaded one, and on a height map the terrain gets later
+        instance.heightMap = Terrain::TerrainContext::GetHeightMap(instance.terrain);
+        Terrain::TerrainContext::GetHeightBounds(instance.terrain, instance.minHeight, instance.maxHeight);
         uniforms.NumMeshInfos = instance.meshInfoPool.GetNumUsed();
 
         uniforms.HeightMap = CoreGraphics::TextureGetBindlessHandle(instance.heightMap);

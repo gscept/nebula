@@ -10,8 +10,6 @@
 
 #include <material_interfaces.gpul>
 
-const Brightness = 0.0f;
-
 render_state UnlitOpaqueState
 {
     Cull = CullFace.Back;
@@ -50,7 +48,7 @@ psMain(in UV : f32x2)  void
     const diffColor = textureSample(Textures2D[UnlitConstants.AlbedoMap], GeometryTextureSampler, UV.xy);
     const alpha = diffColor.a;
     if (alpha < UnlitConstants.AlphaSensitivity) { discard; }
-    pixelExportColor(diffColor * Brightness, 0);
+    pixelExportColor(diffColor * UnlitConstants.Brightness, 0);
 }
 
 //------------------------------------------------------------------------------
@@ -62,7 +60,7 @@ psMainAlpha(in UV : f32x2) void
     const diffColor = textureSample(Textures2D[UnlitConstants.AlbedoMap], GeometryTextureSampler, UV.xy);
     const alpha = diffColor.a;
     if (alpha < UnlitConstants.AlphaSensitivity) { discard; }
-    pixelExportColor(diffColor * UnlitConstants.AlphaBlendFactor * Brightness, 0);
+    pixelExportColor(f32x4(diffColor.rgb * UnlitConstants.Brightness, diffColor.a * UnlitConstants.AlphaBlendFactor), 0);
 }
 
 

@@ -16,6 +16,7 @@
 
 struct VegetationGenerationData
 {
+    ViewProjection : f32x4x4;
     CameraPosition : f32x4;
     CameraForward : f32x4;
 	WorldPosition : f32x2;
@@ -36,7 +37,7 @@ struct VegetationGenerationData
 group(SYSTEM_GROUP) uniform VegetationGenerateUniforms : *VegetationGenerationData;
 
 const MAX_MESH_INFOS = 8;
-const MAX_DRAWS_PER_MESH = 16384;
+const MAX_DRAWS_PER_MESH = 65536;
 struct MeshInfo
 {
     lodIndexOffsets : i32x4;          // hold max 4 lods
@@ -50,6 +51,9 @@ struct MeshInfo
 	density : f32;
     slopeThreshold : f32;
     heightThreshold : f32;
+    minScale : f32;
+    maxScale : f32;
+    normalAlignment : f32;
     materialIndex : u32;
 	maskIndex : u32;
     used : u32;
@@ -107,6 +111,95 @@ SnapToGrid(worldPos : f32x2, gridSize : f32x2) f32x2
 
 //------------------------------------------------------------------------------
 /**
+    False when a plant at the position can't be seen. The margin covers the size of a plant and its sway
+*/
+InView(position : f32x3) b8
+{
+    const margin = 8.0f;
+    const clip = VegetationGenerateUniforms.ViewProjection * f32x4(position.x, position.y + 1.0f, position.z, 1);
+    return clip.w > -margin && abs(clip.x) <= clip.w + margin && abs(clip.y) <= clip.w + margin;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Puts a plant of mesh i on the ground at worldPos, if the mesh's mask and thresholds allow it there. The plant grows
+    when chanceRandom is below the mask times chance. turnRandom (two values, 0..1) turns it and phases its wind.
+    Far away only the share farShare of the plants is kept (those with a low thinRandom), a bit larger to make up for it
+*/
+SpawnPlant(i : i32, worldPos : f32x2, chance : f32, chanceRandom : f32, turnRandom : f32x2, sizeRandom : f32, sizeFactor : f32, farShare : f32, thinRandom : f32) void
+{
+    const meshInfo = bufferLoad(MeshInfos, i);
+
+    // position in the terrain (0..1)
+    const sampleSpacePos = (worldPos - VegetationGenerateUniforms.WorldPosition + VegetationGenerateUniforms.WorldSize * 0.5f) * VegetationGenerateUniforms.InvWorldSize;
+    const mask = sampleMask(meshInfo.maskIndex, PointSampler, sampleSpacePos).r;
+    if (!(chanceRandom < mask * chance)) { return; }
+
+    const heightScale = VegetationGenerateUniforms.MaxHeight - VegetationGenerateUniforms.MinHeight;
+    const height = VegetationGenerateUniforms.MinHeight + heightScale * textureSampleLod(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos, 0).r;
+    if (!(height < meshInfo.heightThreshold)) { return; }
+
+    const position = f32x3(worldPos.x, height, worldPos.y);
+    if (!InView(position)) { return; }
+
+    // thin out from 40 m to 80 m from the eye. The height counts, so a high camera looking down can't see more
+    // plants than the draw buffers hold
+    const far = saturate((length(VegetationGenerateUniforms.CameraPosition.xyz - position) - 40.0f) / 40.0f);
+    if (thinRandom > lerp(1.0f, farShare, far)) { return; }
+
+    // the ground's normal from the heights one texel to each side. CalculateNormalFromHeight takes the samples to
+    // be 1 m apart and has the z slope the wrong way round, so it is worked out here
+    const invHeightMapSize = 1.0f / VegetationGenerateUniforms.HeightMapSize;
+    const hl = textureSampleLod(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos - f32x2(invHeightMapSize.x, 0), 0).r;
+    const hr = textureSampleLod(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos + f32x2(invHeightMapSize.x, 0), 0).r;
+    const hn = textureSampleLod(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos - f32x2(0, invHeightMapSize.y), 0).r;
+    const hf = textureSampleLod(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos + f32x2(0, invHeightMapSize.y), 0).r;
+    const spacing = 2.0f * invHeightMapSize * VegetationGenerateUniforms.WorldSize;
+    const normal = normalize(f32x3((hl - hr) * heightScale / spacing.x, 1.0f, (hn - hf) * heightScale / spacing.y));
+    if (!(dot(normal, f32x3(0, 1, 0)) <= meshInfo.slopeThreshold)) { return; }
+
+    const toCamera = VegetationGenerateUniforms.CameraPosition.xz - worldPos;
+    const distanceSquared = dot(toCamera, toCamera);
+    var lod = meshInfo.numLods - 1;
+    for (var j = 0; j < meshInfo.numLods; j++)
+    {
+        if (meshInfo.lodDistances[j] > dot(distanceSquared, distanceSquared))
+        {
+            lod = j;
+            break;
+        }
+    }
+
+    const entry = atomicAdd(&DrawCount.NumMeshDraws[i / 4][i % 4], 1u, MemorySemantics.Release);
+    if (entry >= MAX_DRAWS_PER_MESH) { return; }
+
+    // Each mesh owns MAX_DRAWS_PER_MESH slots in the instance and draw buffers, so meshes don't overwrite each other
+    const slot = u32(i) * MAX_DRAWS_PER_MESH + entry;
+
+    var instanceUniform : VegetationInstance;
+    instanceUniform.position = position;
+    // stand up straight, follow the ground, or between
+    const rotation = QuatFromNormal(normalize(lerp(f32x3(0, 1, 0), normal, f32x3(meshInfo.normalAlignment))));
+    // a full turn, turnRandom.y is 0..1
+    const randomRotation = QuatFromAxisAngle(f32x3(0,1,0), turnRandom.y * 6.2831853f);
+    instanceUniform.rotation = QuatMul(randomRotation, rotation);
+    instanceUniform.random = turnRandom.x;
+    instanceUniform.materialIndex = meshInfo.materialIndex;
+    instanceUniform.lodFlags = meshInfo.lodFlags[lod];
+    instanceUniform.scale = lerp(meshInfo.minScale, meshInfo.maxScale, sizeRandom) * sizeFactor * lerp(1.0f, 1.3f, far * (1.0f - farShare));
+    bufferStore(InstanceMeshArguments, slot, instanceUniform);
+
+    var command : DrawIndexedCommand;
+    command.indexCount = u32(meshInfo.lodIndexCount[lod]);
+    command.instanceCount = 1u;
+    command.startIndex = u32(meshInfo.lodIndexOffsets[lod]);
+    command.offsetVertex = u32(meshInfo.lodVertexOffsets[lod]);
+    command.startInstance = slot;  // pretend to use instancing
+    bufferStore(IndirectMeshDrawBuffer, slot, command);
+}
+
+//------------------------------------------------------------------------------
+/**
     This shader outputs the draws to be consumed later
 */
 threads_x(32)
@@ -135,87 +228,87 @@ csGenerateDraws() void
 		return;
 	}
 
+    // Every thread has a square of its own in the quad (1 m with 32 m quads)
+    const cellSize = f32x2(VegetationGenerateUniforms.GenerateQuadSize) / 32.0f;
+    const thread = f32x2(computeGetLocalThreadIndices().xy);
+    const cell = f32x2(computeGetWorkgroupIndices().xy) * 32.0f + thread;
+
+    // meshes of up to 1 plant per square share one random spot in the quad per thread
     const random = hash32(computeGetWorkgroupIndices().xy + computeGetLocalThreadIndices().xy).xy;
-	const worldSpaceSamplePos = quadWorldStart + random * VegetationGenerateUniforms.GenerateQuadSize;
-	const worldSpaceSamplePosDist = dot(cameraPos - worldSpaceSamplePos, cameraPos - worldSpaceSamplePos);
+    const spot = quadWorldStart + random * VegetationGenerateUniforms.GenerateQuadSize;
+    const spotDistance = dot(cameraPos - spot, cameraPos - spot);
+    const spotSample = random * VegetationGenerateUniforms.GenerateQuadSize * VegetationGenerateUniforms.InvWorldSize
+        + f32x2(computeGetWorkgroupIndices().xy) * VegetationGenerateUniforms.GenerateQuadSize * VegetationGenerateUniforms.InvWorldSize;
 
-	// Abort if sample is too far away
-	if (worldSpaceSamplePosDist > VegetationGenerateUniforms.MaxRange)
-	{
-		return;
-	}
-
-	// Move world space pos back to (0.. WorldSize]
-	const quadLocalStart = computeGetWorkgroupIndices().xy * VegetationGenerateUniforms.GenerateQuadSize + random * VegetationGenerateUniforms.GenerateQuadSize;
-
-	// Normalize to (0..1)
-	const sampleSpacePos = quadLocalStart * VegetationGenerateUniforms.InvWorldSize;
-
-    // load height map
-    var height = textureSampleLod(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos, 0).r;
-    height = VegetationGenerateUniforms.MinHeight + height * (VegetationGenerateUniforms.MaxHeight - VegetationGenerateUniforms.MinHeight);
-
-    const pos = f32x3(worldSpaceSamplePos.x, height, worldSpaceSamplePos.y);
-
-    const pixel = sampleSpacePos * VegetationGenerateUniforms.HeightMapSize;
-    const invHeightMapSize = 1.0f / VegetationGenerateUniforms.HeightMapSize;
-
-    const offset = f32x3(-invHeightMapSize.x, invHeightMapSize.x, 0);
-    var normal = CalculateNormalFromHeight(Textures2D[VegetationGenerateUniforms.HeightMap], TextureSampler, sampleSpacePos, offset, VegetationGenerateUniforms.MinHeight, VegetationGenerateUniforms.MaxHeight);
-
-    // go through mesh types and generate uniforms and draws
     for (var i = 0; i < VegetationGenerateUniforms.NumMeshInfos; i++)
     {
         const meshInfo = bufferLoad(MeshInfos, i);
-
         if !meshInfo.used { continue; }
 
-		const draws = DrawCount.NumMeshDraws[i / 4][i%4];
-		if (draws >= MAX_DRAWS_PER_MESH) { continue; }
-
-		// TODO: Add view frustum culling
-
-        // calculate rules
-        const heightCutoff = height < meshInfo.heightThreshold;
-        const angleCutoff = dot(normal, f32x3(0, 1, 0)) <= meshInfo.slopeThreshold;
-
-        const mask = sampleMask(meshInfo.maskIndex, PointSampler, sampleSpacePos).r;
-        var lod = meshInfo.numLods - 1;
-        for (var j = 0; j < meshInfo.numLods; j++)
+        const meshOffset = f32x2(f32(i) * 0.6180339f, f32(i) * 0.4142135f);
+        if (meshInfo.density <= 1.0f)
         {
-            if (meshInfo.lodDistances[j] > dot(worldSpaceSamplePosDist, worldSpaceSamplePosDist))
+            if (spotDistance > VegetationGenerateUniforms.MaxRange) { continue; }
+            // offset per mesh, so meshes with the same density don't all grow at the same samples
+            const chanceRandom = hash12(spotSample + meshOffset);
+            // a size per plant, from its own hash so it doesn't follow the density test or the turn
+            const sizeRandom = hash12(spotSample * 1.7320508f + f32x2(f32(i) * 0.2360679f, 0.7071068f));
+            SpawnPlant(i, spot, meshInfo.density, chanceRandom, random, sizeRandom, 1.0f, 1.0f, 0.0f);
+        }
+        else
+        {
+            // denser meshes (ground cover) spread their plants evenly: the thread's square is split into
+            // side x side parts with one jittered plant each, at most 9 per square
+            const side = i32(min(ceil(sqrt(meshInfo.density)), 3.0f));
+            const chance = min(meshInfo.density / f32(side * side), 1.0f);
+            for (var y = 0; y < side; y++)
             {
-                lod = j;
-                break;
+                for (var x = 0; x < side; x++)
+                {
+                    const part = f32x2(f32(x), f32(y));
+                    const key = cell * f32(side) + part + meshOffset;
+                    const jitter = hash32(key);
+                    const other = hash32(key * 1.7320508f + f32x2(11.3f, 47.9f));
+                    // the jitter keeps off the edges of the part, so two plants never stand on the same spot
+                    const worldPos = quadWorldStart + (thread + (part + 0.1f + 0.8f * jitter.xy) / f32(side)) * cellSize;
+                    const toCamera = cameraPos - worldPos;
+                    const distanceSquared = dot(toCamera, toCamera);
+                    if (distanceSquared > VegetationGenerateUniforms.MaxRange) { continue; }
+
+                    // shrink away over the last fifth of the range, so the edge of the cover doesn't show
+                    const range = sqrt(VegetationGenerateUniforms.MaxRange);
+                    const fade = saturate((range - sqrt(distanceSquared)) / (range * 0.2f));
+                    const thinRandom = hash12(key * 0.7548777f + f32x2(5.1f, 23.7f));
+                    SpawnPlant(i, worldPos, chance, jitter.z, other.xy, other.z, fade, 1.0f / f32(side * side), thinRandom);
+                }
             }
         }
-
-		const instanceRandom = hash12(sampleSpacePos);
-
-        if (heightCutoff && angleCutoff && instanceRandom < mask * meshInfo.density)
-        {
-            const entry = atomicAdd(&DrawCount.NumMeshDraws[i / 4][i % 4], 1u, MemorySemantics.Release);
-
-            var instanceUniform : VegetationInstance;
-            instanceUniform.position.xz = worldSpaceSamplePos;
-            instanceUniform.position.y = height;
-			const rotation = QuatFromNormal(normal); 
-			const randomRotation = QuatFromAxisAngle(f32x3(0,1,0), random.y);
-			instanceUniform.rotation = QuatMul(randomRotation, rotation);
-            instanceUniform.random = random.x;
-            instanceUniform.materialIndex = meshInfo.materialIndex;
-            instanceUniform.lodFlags = meshInfo.lodFlags[lod];
-            bufferStore(InstanceMeshArguments, entry, instanceUniform);
-
-            var command : DrawIndexedCommand;
-            command.indexCount = u32(meshInfo.lodIndexCount[lod]);
-            command.instanceCount = 1u;
-            command.startIndex = u32(meshInfo.lodIndexOffsets[lod]);
-            command.offsetVertex = u32(meshInfo.lodVertexOffsets[lod]);
-            command.startInstance = entry;  // pretend to use instancing
-            bufferStore(IndirectMeshDrawBuffer, entry + i * MAX_MESH_INFOS, command);
-        }
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Wind, one sway per plant (GPU Gems chapter 7): every vertex of a plant gets the same direction and phase, scaled by
+    its height above the foot, so the foot stays put and the textures don't stretch. The depth and colour passes both
+    use this, the colour pass draws with an equal depth test.
+*/
+const WindDirectionXZ = f32x2(0.8f, 0.6f);     // unit length
+const WindSpeed = 1.8f;                         // radians per second of the main sway
+const WindWaveNumber = 0.35f;                   // radians per meter, gusts travel with the wind
+const WindBend = 0.2f;                          // meters of sway per meter of height, for tall plants
+
+WindOffset(plantPosition : f32x3, plantRandom : f32, height : f32) f32x3
+{
+    const time = ViewConstants.Time_Random_Luminance_X.x;
+    const travel = dot(plantPosition.xz, WindDirectionXZ) * WindWaveNumber;
+    const gust = sin(time * WindSpeed - travel);
+    const flutter = sin(time * WindSpeed * 2.7f + plantRandom * 6.2831853f);
+    // leans with the wind and swings around that
+    const sway = 0.4f + 0.6f * gust + 0.25f * flutter;
+    // grows with the square of the height near the ground, linearly further up
+    const h = max(height, 0.0f);
+    const bend = WindBend * h * h / (h + 0.5f);
+    return f32x3(WindDirectionXZ.x, 0.0f, WindDirectionXZ.y) * (sway * bend);
 }
 
 //------------------------------------------------------------------------------
@@ -234,12 +327,13 @@ vsDrawDepthWeighted(
 ) void
 {
     const instanceUniforms = bufferLoad(InstanceMeshArguments, vertexGetInstanceIndex());
-    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position);
+    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position * instanceUniforms.scale);
    
     UV = UnpackUV(uv);
 
     InstanceIndex = vertexGetInstanceIndex();
-    const worldSpacePos = instanceUniforms.position + rotatedPos;
+    const worldSpacePos = instanceUniforms.position + rotatedPos
+        + WindOffset(instanceUniforms.position, instanceUniforms.random, position.y * instanceUniforms.scale);
 
     if (instanceUniforms.lodFlags & LOD_BILLBOARD)
     {
@@ -266,12 +360,13 @@ vsDrawDepth(
 ) void
 {
     const instanceUniforms = bufferLoad(InstanceMeshArguments, vertexGetInstanceIndex());
-    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position);
+    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position * instanceUniforms.scale);
 
     UV = UnpackUV(uv);
 
     InstanceIndex = vertexGetInstanceIndex();
-    const worldSpacePos = instanceUniforms.position + rotatedPos;
+    const worldSpacePos = instanceUniforms.position + rotatedPos
+        + WindOffset(instanceUniforms.position, instanceUniforms.random, position.y * instanceUniforms.scale);
 
     if (instanceUniforms.lodFlags & LOD_BILLBOARD)
     {
@@ -304,7 +399,7 @@ vsDrawMeshWeighted(
 ) void
 {
     const instanceUniforms = bufferLoad(InstanceMeshArguments, vertexGetInstanceIndex());
-    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position);
+    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position * instanceUniforms.scale);
 
     UV = UnpackUV(uv);
     Normal = QuatRotateVector(instanceUniforms.rotation, normal);
@@ -312,7 +407,8 @@ vsDrawMeshWeighted(
     Sign = tangent.w;
 
     InstanceIndex = vertexGetInstanceIndex();
-    WorldSpacePos = instanceUniforms.position + rotatedPos;
+    WorldSpacePos = instanceUniforms.position + rotatedPos
+        + WindOffset(instanceUniforms.position, instanceUniforms.random, position.y * instanceUniforms.scale);
 
     if (instanceUniforms.lodFlags & LOD_BILLBOARD)
     {
@@ -342,14 +438,15 @@ vsDrawMesh(
 ) void
 {
     const instanceUniforms = bufferLoad(InstanceMeshArguments, vertexGetInstanceIndex());
-    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position);
+    const rotatedPos = QuatRotateVector(instanceUniforms.rotation, position * instanceUniforms.scale);
 
     UV = UnpackUV(uv);
     Normal = QuatRotateVector(instanceUniforms.rotation, normal);
     Tangent = QuatRotateVector(instanceUniforms.rotation, tangent.xyz);
     Sign = tangent.w;
     InstanceIndex = vertexGetInstanceIndex();
-    WorldSpacePos = instanceUniforms.position + rotatedPos;
+    WorldSpacePos = instanceUniforms.position + rotatedPos
+        + WindOffset(instanceUniforms.position, instanceUniforms.random, position.y * instanceUniforms.scale);
 
     if (instanceUniforms.lodFlags & LOD_BILLBOARD)
     {
