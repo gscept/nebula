@@ -94,7 +94,7 @@ TimeManager::OnBeginFrame()
     if (this->frameSyncTimerOwner)
         this->frameSyncTimer->UpdateTimePolling();
 
-    Time::BeginFrame(this->frameSyncTimer->GetFrameTicks());
+    Time::BeginFrame(this->frameSyncTimer->GetFrameTime());
 
     N_MARKER_END();
 }

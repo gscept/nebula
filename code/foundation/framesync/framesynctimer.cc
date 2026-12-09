@@ -137,9 +137,9 @@ FrameSyncTimer::Update(Time newTime)
 {
     this->frameTime = newTime - this->time; 
     this->scaledTime = this->scaledTime + this->frameTime * this->timeFactor;    
-    if (this->frameTime < 0.001)
+    if (this->frameTime < 0.0)
     {
-        this->frameTime = 0.001;
+        this->frameTime = 0.0;
     }
     this->time = newTime;
 

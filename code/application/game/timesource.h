@@ -58,9 +58,9 @@ struct TimeSource
 {
     /// delta time between this frame and last frame. Always fixedFrameTime for a fixed time source
     Timing::Time const frameTime;
-    /// total time this timesource has run for
+    /// total time this timesource has run for, in seconds.
     Timing::Time const time;
-    /// number of ticks that this time source has run for
+    /// the time this source has run for, as whole-millisecond ticks. Derived from `time`, read only
     Timing::Tick const ticks;
     /// the fixed step this source advances by, 0 when the source follows real frame time
     Timing::Time const fixedFrameTime;
@@ -117,8 +117,8 @@ namespace Time
     /// discard the time sources. Called by Game::TimeManager on deactivate
     void Discard();
 
-    /// advance every time source by the real frame time. A fixed source turns real time into available steps
-    void BeginFrame(Timing::Tick realFrameTicks);
+    /// advance every time source by the real frame time in seconds. A fixed source turns real time into available steps
+    void BeginFrame(Timing::Time realFrameSeconds);
 
     /// consume one fixed step from a fixed time source. Returns false when no steps are left
     bool ConsumeFixedStep(TimeSource* timeSource);

@@ -16,7 +16,7 @@
 #define TIMESOURCE_PHYSICS uint32_t('PHTS')
 
 // we aim for 60hz physics
-#define PHYSICS_RATE 0.016
+#define PHYSICS_RATE (1.0 / 60.0)
 
 //------------------------------------------------------------------------------
 namespace PhysicsFeature

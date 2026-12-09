@@ -44,10 +44,10 @@ namespace Time
     {
         /// global time factor
         float timeFactor = 1.0f;
-        /// global ticks
-        Timing::Tick time = 0.0f;
-        /// global delta frame time
-        Timing::Tick frameTime = 167; // start with dt = 1/60s
+        /// global time, seconds
+        Timing::Time time = 0.0;
+        /// global delta frame time, seconds. Kept as a double: a 16.667 ms frame is 16.667, not 16 or 17
+        Timing::Time frameTime = 1.0 / 60.0;
 
         TimeSourceState timeSources[32];
         uint32_t numTimeSources = 0;
@@ -116,7 +116,7 @@ Time::CreateTimeSource(TimeSourceCreateInfo const& info)
     state->timeSourceTable.Add(info.hash, state->numTimeSources);
     n_assert(state->numTimeSources + 1 < 32);
     TimeSourceState& timesource = state->timeSources[state->numTimeSources++];
-    timesource.frameTime = Timing::TicksToSeconds(state->frameTime);
+    timesource.frameTime = state->frameTime;
     timesource.fixedFrameTime = info.fixedFrameTime;
     timesource.maxStepsPerFrame = info.maxStepsPerFrame;
     timesource.hash = info.hash;
@@ -180,15 +180,19 @@ Time::GetGlobalTimeFactor()
 
 //------------------------------------------------------------------------------
 /**
+    Advances every source by the real frame time. The frame time stays a double
+    seconds value end to end: truncating it to whole milliseconds gave every frame
+    up to half a millisecond of error, which a fixed step turned into a stuttering
+    step count. `ticks` remains as a derived whole-millisecond view for readers
+    that want it, but nothing computes from it anymore.
 */
 void
-Time::BeginFrame(Timing::Tick realFrameTicks)
+Time::BeginFrame(Timing::Time realFrameSeconds)
 {
-    state->frameTime = (Timing::Tick)((float)realFrameTicks * state->timeFactor);
+    state->frameTime = realFrameSeconds * state->timeFactor;
     state->time = state->time + state->frameTime;
 
     // update all time sources
-    Timing::Time const frameTimeInSecs = Timing::TicksToSeconds(state->frameTime);
     for (uint32_t i = 0; i < state->numTimeSources; i++)
     {
         TimeSourceState& timesource = state->timeSources[i];
@@ -201,15 +205,15 @@ Time::BeginFrame(Timing::Tick realFrameTicks)
 
         if (timesource.fixedFrameTime > 0.0)
         {
-            timesource.accumulator += frameTimeInSecs * timesource.timeFactor;
+            timesource.accumulator += state->frameTime * timesource.timeFactor;
             timesource.frameTime = timesource.fixedFrameTime;
             RefreshSteps(timesource);
         }
         else
         {
-            timesource.frameTime = frameTimeInSecs * timesource.timeFactor;
-            timesource.ticks += (Timing::Tick)((float)state->frameTime * timesource.timeFactor);
-            timesource.time = Timing::TicksToSeconds(timesource.ticks);
+            timesource.frameTime = state->frameTime * timesource.timeFactor;
+            timesource.time = timesource.time + timesource.frameTime;
+            timesource.ticks = Timing::SecondsToTicks(timesource.time);
         }
     }
 }
