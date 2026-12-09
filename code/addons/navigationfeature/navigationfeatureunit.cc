@@ -125,7 +125,6 @@ NavigationFeatureUnit::OnBeginFrame()
         Game::TimeSource* time = Game::Time::GetTimeSource(TIMESOURCE_GAMEPLAY);
         Navigation::navMeshCache->UpdateTileCaches(time != nullptr ? (float)time->frameTime : 0.0f);
     }
-    OnRenderDebug();
 }
 
 //------------------------------------------------------------------------------
