@@ -37,6 +37,12 @@ NEBULA_EXPORT uint32_t Nav_AddBoxObstacle(const char* agentKind, Math::vec3 cent
 NEBULA_EXPORT uint32_t Nav_AddCylinderObstacle(const char* agentKind, Math::vec3 base, float radius, float height);
 /// give the surface under an obstacle back
 NEBULA_EXPORT bool Nav_RemoveObstacle(const char* agentKind, uint32_t obstacle);
+/// a door over the polygons of a baked area in a box turned by yRotation radians around the vertical axis, closed ones are left out of paths; 0 if it can't
+NEBULA_EXPORT uint32_t Nav_AddDoor(const char* agentKind, const char* area, Math::vec3 center, Math::vec3 halfExtents, float yRotation, bool open);
+/// open or close a door
+NEBULA_EXPORT bool Nav_SetDoorOpen(const char* agentKind, uint32_t door, bool open);
+/// remove a door, its polygons are open again
+NEBULA_EXPORT bool Nav_RemoveDoor(const char* agentKind, uint32_t door);
 /// a path on the navmesh of an agent kind: writes up to maxPoints corners as x, y, z floats and the PathStatus, returns the number of corners
 NEBULA_EXPORT int Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outPoints, int maxPoints, int* outStatus);
 /// walk along the navmesh from start towards end; true and the point where it stops (x, y, z floats) if an edge is in the way

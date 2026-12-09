@@ -110,6 +110,9 @@ namespace Nebula
             [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool HasComponent(UInt64 entityId, uint componentId);
 
+            [DllImport("__Internal", EntryPoint = "EntityRemoveComponent")]
+            public static extern void RemoveComponent(UInt64 entityId, uint componentId);
+
             [DllImport("__Internal", EntryPoint = "ComponentGetIdUtf8")]
             private static extern uint GetComponentIdUtf8(IntPtr name, uint length);
 

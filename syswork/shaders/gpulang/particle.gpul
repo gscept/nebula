@@ -194,15 +194,38 @@ psUnlit(in WorldSpacePos : f32x4,
     in no_interpolate AlphaPower : f32) void
 {
     const pixelCoord = pixelGetCoordinates();
-    const pixelSize = PassUniforms.RenderTargets[0].Dimensions.zw;
-    const screenUV = PixelToNormalized(pixelCoord.xy, pixelSize.xy);
     var diffColor = SampleFlipbook(UnlitConstants.AlbedoMap, ParticleSampler, UV, UV2, Blend);
     diffColor.a = pow(diffColor.a, AlphaPower);
     // the brightness takes a texture past 1, for emission baked into it
     var color = diffColor * f32x4(Color.rgb * UnlitConstants.Brightness, 0);
-    const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
+    // fetch by pixel: the frame textures can be larger than the viewport (PassUniforms Scale < 1), so viewport UVs would read the wrong texels
+    const depth = fetch2D(PerTickParams.DepthBufferCopy, i32x2(pixelCoord.xy), 0).r;
     const depthFade = SoftParticleFade(depth, pixelCoord.z);
     // a particle alpha past 1 makes more of the texture opaque, so it is clamped after the texture's alpha
+    color.a = saturate(diffColor.a * Color.a) * depthFade;
+
+    pixelExportColor(color, 0);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The particle colour added to the texture rather than multiplied with it, as some older games' particles did:
+    a dark texture with a bright colour makes fire. The alpha is the texture's times the particle's.
+*/
+entry_point
+psUnlitAddColor(in WorldSpacePos : f32x4,
+    in Color : f32x4,
+    in UV : f32x2,
+    in UV2 : f32x2,
+    in no_interpolate Blend : f32,
+    in no_interpolate AlphaPower : f32) void
+{
+    const pixelCoord = pixelGetCoordinates();
+    var diffColor = SampleFlipbook(UnlitConstants.AlbedoMap, ParticleSampler, UV, UV2, Blend);
+    diffColor.a = pow(diffColor.a, AlphaPower);
+    var color = f32x4((diffColor.rgb + Color.rgb) * UnlitConstants.Brightness, 0);
+    const depth = fetch2D(PerTickParams.DepthBufferCopy, i32x2(pixelCoord.xy), 0).r;
+    const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(diffColor.a * Color.a) * depthFade;
 
     pixelExportColor(color, 0);
@@ -217,13 +240,11 @@ psUnlit2Layers(in WorldSpacePos : f32x4,
     in UV : f32x2) void
 {
     const pixelCoord = pixelGetCoordinates();
-    const pixelSize = PassUniforms.RenderTargets[0].Dimensions.zw;
-    const screenUV = PixelToNormalized(pixelCoord.xy, pixelSize.xy);
     const layer1 = sample2D(BlendAddConstants.AlbedoMap, LayerSampler, UV + BlendAddConstants.UVAnim1 * ViewConstants.Time_Random_Luminance_X.x);
     const layer2 = sample2D(BlendAddConstants.Layer2, LayerSampler, UV + BlendAddConstants.UVAnim2 * ViewConstants.Time_Random_Luminance_X.x);
     
     var color = layer1 * layer2 * 2;
-    const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
+    const depth = fetch2D(PerTickParams.DepthBufferCopy, i32x2(pixelCoord.xy), 0).r;
     const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(color.a);
     color.rgb += Color.rgb * color.a;
@@ -240,14 +261,12 @@ psUnlit3Layers(in WorldSpacePos : f32x4,
     in UV : f32x2) void
 {
     const pixelCoord = pixelGetCoordinates();
-    const pixelSize = PassUniforms.RenderTargets[0].Dimensions.zw;
-    const screenUV = PixelToNormalized(pixelCoord.xy, pixelSize.xy);
     const layer1 = sample2D(BlendAddConstants.AlbedoMap, LayerSampler, UV + BlendAddConstants.UVAnim1 * ViewConstants.Time_Random_Luminance_X.x);
     const layer2 = sample2D(BlendAddConstants.Layer2, LayerSampler, UV + BlendAddConstants.UVAnim2 * ViewConstants.Time_Random_Luminance_X.x);
     const layer3 = sample2D(BlendAddConstants.Layer3, LayerSampler, UV + BlendAddConstants.UVAnim3 * ViewConstants.Time_Random_Luminance_X.x);
 
     var color = ((layer1 * layer2 * 2) * layer3 * 2);
-    const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
+    const depth = fetch2D(PerTickParams.DepthBufferCopy, i32x2(pixelCoord.xy), 0).r;
     const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(color.a);
     color.rgb += Color.rgb * color.a;
@@ -264,15 +283,13 @@ psUnlit4Layers(in WorldSpacePos : f32x4,
     in UV : f32x2) void
 {
     const pixelCoord = pixelGetCoordinates();
-    const pixelSize = PassUniforms.RenderTargets[0].Dimensions.zw;
-    const screenUV = PixelToNormalized(pixelCoord.xy, pixelSize.xy);
     const layer1 = sample2D(BlendAddConstants.AlbedoMap, LayerSampler, UV + BlendAddConstants.UVAnim1 * ViewConstants.Time_Random_Luminance_X.x);
     const layer2 = sample2D(BlendAddConstants.Layer2, LayerSampler, UV + BlendAddConstants.UVAnim2 * ViewConstants.Time_Random_Luminance_X.x);
     const layer3 = sample2D(BlendAddConstants.Layer3, LayerSampler, UV + BlendAddConstants.UVAnim3 * ViewConstants.Time_Random_Luminance_X.x);
     const layer4 = sample2D(BlendAddConstants.Layer4, LayerSampler, UV + BlendAddConstants.UVAnim4 * ViewConstants.Time_Random_Luminance_X.x);
 
     var color = ((layer1 * layer2 * 2) * layer3 * 2) * layer4;
-    const depth = sample2DLod(PerTickParams.DepthBufferCopy, ParticleSampler, screenUV, 0).r;
+    const depth = fetch2D(PerTickParams.DepthBufferCopy, i32x2(pixelCoord.xy), 0).r;
     const depthFade = SoftParticleFade(depth, pixelCoord.z);
     color.a = saturate(color.a);
     color.rgb += Color.rgb * color.a;
@@ -384,6 +401,14 @@ program UnlitBlendAdd4Layers
     VertexShader = vsUnlit;
     PixelShader = psUnlit4Layers;
     RenderState = UnlitParticleStateBlendAdd;
+};
+
+@Mask("Unlit|Alt5")
+program UnlitAddColor
+{
+    VertexShader = vsUnlit;
+    PixelShader = psUnlitAddColor;
+    RenderState = UnlitParticleState;
 };
 
 @Mask("Static")

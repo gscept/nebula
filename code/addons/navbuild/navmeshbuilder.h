@@ -58,6 +58,8 @@ static constexpr unsigned char DefaultWalkableArea = 63;
 enum PolyFlags : unsigned short
 {
     PolyFlag_Walk = 1 << 0,
+    /// NavAreaFlags::Disabled, set at runtime on the polygons of a closed door; the default query filter excludes it
+    PolyFlag_Disabled = 1 << 3,
 };
 
 /// triangle geometry placed in the world

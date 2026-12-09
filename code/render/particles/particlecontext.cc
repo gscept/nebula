@@ -565,7 +565,6 @@ ParticleContext::UpdateParticles(const Graphics::FrameContext& ctx)
     Util::Array<ParticleRuntime>& runtimes = particleContextAllocator.GetArray<Runtime>();
     Util::Array<Util::Array<ParticleSystemRuntime>>& allSystems = particleContextAllocator.GetArray<ParticleSystems>();
     const Models::ModelContext::ModelInstance::Renderable& renderables = ModelContext::GetModelRenderables();
-    const Models::ModelContext::ModelInstance::Transformable& transformables = ModelContext::GetModelTransformables();
     const Util::Array<Graphics::GraphicsEntityId>& graphicsEntities = particleContextAllocator.GetArray<ModelContextId>();
 
     n_assert(allSystemsCompleteCounter == 0);
@@ -596,7 +595,12 @@ ParticleContext::UpdateParticles(const Graphics::FrameContext& ctx)
         }
 
         const Models::NodeInstanceRange& stateRange = Models::ModelContext::GetModelRenderableRange(graphicsEntities[i]);
-        const Models::NodeInstanceRange& transformRange = Models::ModelContext::GetModelTransformableRange(graphicsEntities[i]);
+        // the emitter nodes are all roots of the effect's model, so they sit at the model's transform. It is read
+        // from the model context rather than from its node transforms: those are written by the transform job,
+        // which may still be running, and a new effect's nodes hold their local transforms until it has run,
+        // which put its first particles at the world origin. It is looked up by the graphics entity: the model
+        // context moves its last model into the slot of one that is removed, so a stored slot goes stale
+        const Math::mat4 effectTransform = Models::ModelContext::GetTransform(graphicsEntities[i]);
         const float stepTime = float(timeDiff) * runtime.speed;
         runtime.time += stepTime;
 
@@ -606,7 +610,7 @@ ParticleContext::UpdateParticles(const Graphics::FrameContext& ctx)
         for (ParticleSystemRuntime& system : systems)
         {
             renderables.nodeMeshes[stateRange.begin + system.renderableIndex] = system.meshPerFrame[frame];
-            system.transform = transformables.nodeTransforms[transformRange.begin + renderables.nodeTransformIndex[stateRange.begin + system.renderableIndex]] * system.localTransform;
+            system.transform = effectTransform * system.localTransform;
 
             Math::vec4 emitterVelocity(0.0f);
             const Math::vec4 position = system.transform.position();
@@ -1211,11 +1215,18 @@ ParticleContext::RunParticleStep(const ParticleRuntime& rt, ParticleSystemRuntim
 //------------------------------------------------------------------------------
 /**
     The prewarm is run in coarse steps on the calling thread, so the emitter is in full swing when
-    it is first drawn
+    it is first drawn. A one-shot emitter keeps its clock: the prewarm only adds particles, and the
+    whole emission still plays once it is seen, as the old Nebula's precalc time did. Otherwise a
+    prewarm as long as the emission would finish it before its first frame.
 */
 void
 ParticleContext::Prewarm(const ParticleRuntime& rt, ParticleSystemRuntime& srt)
 {
+    const float emitterTime = srt.emitterTime;
+    const uint loop = srt.loop;
+    const IndexT nextBurst = srt.nextBurst;
+    const float spawnAccumulator = srt.spawnAccumulator;
+
     float remaining = srt.desc->prewarm;
     const Math::vec4 still(0.0f);
     while (remaining > 0.0f)
@@ -1229,6 +1240,15 @@ ParticleContext::Prewarm(const ParticleRuntime& rt, ParticleSystemRuntime& srt)
             JobStep(&uniforms, step, srt.particles.Size(), srt.particles.GetBuffer(), srt.particles.GetBuffer(), srt.particlesToRender.Begin(), &srt.outputData);
         }
         remaining -= step;
+    }
+
+    if (!srt.desc->looping)
+    {
+        srt.emitterTime = emitterTime;
+        srt.loop = loop;
+        srt.nextBurst = nextBurst;
+        srt.spawnAccumulator = spawnAccumulator;
+        srt.finished = false;
     }
 }
 

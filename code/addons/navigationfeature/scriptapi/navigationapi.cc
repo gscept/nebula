@@ -151,6 +151,40 @@ Nav_RemoveObstacle(const char* agentKind, uint32_t obstacle)
 //------------------------------------------------------------------------------
 /**
 */
+uint32_t
+Nav_AddDoor(const char* agentKind, const char* area, Math::vec3 center, Math::vec3 halfExtents, float yRotation, bool open)
+{
+    Navigation::NavMeshId navMesh = NavMeshOf(agentKind);
+    if (navMesh == Navigation::InvalidNavMeshId || area == nullptr)
+    {
+        return 0;
+    }
+    return AddDoor(navMesh, area, Math::point(center), halfExtents, yRotation, open);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+Nav_SetDoorOpen(const char* agentKind, uint32_t door, bool open)
+{
+    Navigation::NavMeshId navMesh = NavMeshOf(agentKind);
+    return navMesh != Navigation::InvalidNavMeshId && door != 0 && SetDoorOpen(navMesh, door, open);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+Nav_RemoveDoor(const char* agentKind, uint32_t door)
+{
+    Navigation::NavMeshId navMesh = NavMeshOf(agentKind);
+    return navMesh != Navigation::InvalidNavMeshId && door != 0 && RemoveDoor(navMesh, door);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 int
 Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outPoints, int maxPoints, int* outStatus)
 {

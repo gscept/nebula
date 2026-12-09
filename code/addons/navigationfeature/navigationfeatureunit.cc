@@ -125,6 +125,7 @@ NavigationFeatureUnit::OnBeginFrame()
         Game::TimeSource* time = Game::Time::GetTimeSource(TIMESOURCE_GAMEPLAY);
         Navigation::navMeshCache->UpdateTileCaches(time != nullptr ? (float)time->frameTime : 0.0f);
     }
+    OnRenderDebug();
 }
 
 //------------------------------------------------------------------------------
@@ -165,7 +166,7 @@ DrawLoadedNavMeshes()
                     float bmin[3], bmax[3];
                     cache->getObstacleBounds(obstacle, bmin, bmax);
                     const unsigned int color = obstacle->state == DT_OBSTACLE_PROCESSED ? duRGBA(255, 200, 0, 255) : duRGBA(255, 40, 40, 255);
-                    duDebugDrawBoxWire(&dd, bmin[0], bmin[1], bmin[2], bmax[0], bmax[1], bmax[2], color, 2.0f);
+                    //duDebugDrawBoxWire(&dd, bmin[0], bmin[1], bmin[2], bmax[0], bmax[1], bmax[2], color, 2.0f);
                 }
             }
         }

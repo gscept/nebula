@@ -68,7 +68,6 @@ BaseMultiplayerServer::Open()
     n_assert(!this->isOpen);
     n_assert(this->clientConnections.IsEmpty());
 
-    const int NEBULA_DEFAULT_PORT = 61111;
     this->netInterface = SteamNetworkingSockets();
 
     if (this->netInterface == nullptr)
@@ -79,7 +78,7 @@ BaseMultiplayerServer::Open()
 
     SteamNetworkingIPAddr serverLocalAddr;
     serverLocalAddr.Clear();
-    serverLocalAddr.m_port = NEBULA_DEFAULT_PORT;
+    serverLocalAddr.m_port = this->port;
     
     SteamNetworkingConfigValue_t opt;
     // setup callback for changes in connections
@@ -88,7 +87,8 @@ BaseMultiplayerServer::Open()
     this->listenSock = this->netInterface->CreateListenSocketIP(serverLocalAddr, 1, &opt);
     if (this->listenSock == k_HSteamListenSocket_Invalid)
     {
-        n_error("Failed to listen on port %d\n", serverLocalAddr.m_port);
+        // the port may be taken, the application can say so
+        n_warning("Failed to listen on port %d\n", serverLocalAddr.m_port);
         return false;
     }
 
@@ -116,11 +116,14 @@ BaseMultiplayerServer::Close()
 {
     n_assert(this->isOpen);
     // disconnect client connections
-    IndexT clientIndex;
-    for (clientIndex = 0; clientIndex < this->clientConnections.Size(); clientIndex++)
+    // the table is keyed by connection handle, walk it with its iterator
+    auto it = this->clientConnections.Begin();
+    while (it != this->clientConnections.End())
     {
-        ClientConnection* curConnection = this->clientConnections[clientIndex];
+        ClientConnection* curConnection = *(it.val);
         curConnection->Shutdown();
+        delete curConnection;
+        it++;
     }
     this->clientConnections.Clear();
 
@@ -149,7 +152,7 @@ BaseMultiplayerServer::AddClientConnection(ClientConnection* conn)
 /**
 */
 void
-BaseMultiplayerServer::Broadcast(void* buf, int size)
+BaseMultiplayerServer::Broadcast(void* buf, int size, bool reliable)
 {
     const int numClients = this->clientConnections.Size();
     if (numClients == 0)
@@ -170,14 +173,32 @@ BaseMultiplayerServer::Broadcast(void* buf, int size)
         Memory::Copy(buf, netMsgs[i]->m_pData, size);
 
         netMsgs[i]->m_conn = (*(it.val))->GetConnectionId();
-        // HACK: Unreliable for now
-        netMsgs[i]->m_nFlags = 0; 
+        netMsgs[i]->m_nFlags = reliable ? k_nSteamNetworkingSend_Reliable : k_nSteamNetworkingSend_Unreliable;
         i++;
         it++;
     }
     
     int64* outMessageNumberOrResult = nullptr;
     this->netInterface->SendMessages(numClients, netMsgs, outMessageNumberOrResult);
+    delete[] netMsgs;
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+void
+BaseMultiplayerServer::SendTo(uint32_t connectionId, void* buf, int size, bool reliable)
+{
+    if (this->clientConnections.FindIndex(connectionId) == InvalidIndex)
+    {
+        return;
+    }
+    ISteamNetworkingMessage* netMsg = SteamNetworkingUtils()->AllocateMessage(size);
+    Memory::Copy(buf, netMsg->m_pData, size);
+    netMsg->m_conn = connectionId;
+    netMsg->m_nFlags = reliable ? k_nSteamNetworkingSend_Reliable : k_nSteamNetworkingSend_Unreliable;
+    int64* outMessageNumberOrResult = nullptr;
+    this->netInterface->SendMessages(1, &netMsg, outMessageNumberOrResult);
 }
 
 //------------------------------------------------------------------------------
@@ -289,9 +310,10 @@ BaseMultiplayerServer::OnNetConnectionStatusChanged(SteamNetConnectionStatusChan
                     info->m_info.m_szEndDebug
                 );
 
-                this->OnClientDisconnected(this->clientConnections[info->m_hConn]);
+                this->OnClientDisconnected(connection);
                 
                 this->clientConnections.EraseIndex(info->m_hConn, clientIndex);
+                delete connection;
 
                 // Send a message so everybody else knows what happened?
                 //Broadcast(temp);
@@ -434,7 +456,9 @@ BaseMultiplayerServer::PollIncomingMessages()
         int numMsgs = this->netInterface->ReceiveMessagesOnPollGroup(this->pollGroups[i], incomingMsg, this->maxMessagesPerFrame);
         if (numMsgs == 0)
         {
-            return;
+            // the other groups may have messages
+            delete[] incomingMsg;
+            continue;
         }
         if (numMsgs < 0)
         {

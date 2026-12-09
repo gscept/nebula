@@ -198,8 +198,73 @@ MultiplayerFeatureUnit::OnActivate()
     }
 
     RefreshConfigCVars(true);
+    this->active = true;
 
     FeatureUnit::OnActivate();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+MultiplayerFeatureUnit::StartServer(BaseMultiplayerServer* server)
+{
+    n_assert(this->active);
+    n_assert(this->server == nullptr);
+    if (!server->Open())
+    {
+        return false;
+    }
+    this->server = server;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+MultiplayerFeatureUnit::StopServer()
+{
+    if (this->server != nullptr)
+    {
+        if (this->server->IsOpen())
+        {
+            this->server->Close();
+        }
+        this->server = nullptr;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+MultiplayerFeatureUnit::StartClient(BaseMultiplayerClient* client)
+{
+    n_assert(this->active);
+    n_assert(this->client == nullptr);
+    if (!client->Open())
+    {
+        return false;
+    }
+    this->client = client;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+MultiplayerFeatureUnit::StopClient()
+{
+    if (this->client != nullptr)
+    {
+        if (this->client->IsOpen())
+        {
+            this->client->Close();
+        }
+        this->client = nullptr;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -209,12 +274,13 @@ void
 MultiplayerFeatureUnit::OnDeactivate()
 {
     FeatureUnit::OnDeactivate();
+    this->active = false;
 
-    if (this->server != nullptr)
+    if (this->server != nullptr && this->server->IsOpen())
     {
         this->server->Close();
     }
-    if (this->client != nullptr)
+    if (this->client != nullptr && this->client->IsOpen())
     {
         this->client->Close();
     }

@@ -34,7 +34,8 @@ void
 SyncPositions(Game::World* world,
               NetworkId const& netId,
               NetworkTransform& netTransform,
-              Game::Position& pos)
+              Game::Position& pos,
+              Game::Orientation const& rot)
 {
     context->builder.Clear();
     flatbuffers::Offset<StandardProtocol::MsgSyncPosition> msgPos;
@@ -45,7 +46,7 @@ SyncPositions(Game::World* world,
     Math::vec3 instantVelocity = (pos - netTransform.positionExtrapolator.lastPacketPos) * (1.0f / context->server->GetTickInterval());
     netTransform.positionExtrapolator.lastPacketPos = pos;
 
-    msgPos = StandardProtocol::CreateMsgSyncPosition(context->builder, netId.identifier, (Flat::Vec3*)&pos, (Flat::Vec3*)&instantVelocity, netTransform.tickNumber);
+    msgPos = StandardProtocol::CreateMsgSyncPosition(context->builder, netId.identifier, (Flat::Vec3*)&pos, (Flat::Vec3*)&instantVelocity, netTransform.tickNumber, (Flat::Quat*)&rot);
     message = StandardProtocol::CreateMessage(context->builder, StandardProtocol::MessageData_SyncPosition, msgPos.Union());
     
     context->builder.Finish(message);
@@ -81,6 +82,10 @@ SetupServerProcessors(BaseMultiplayerServer* server)
 void
 ShutdownServerProcessors()
 {
+    if (context == nullptr)
+    {
+        return;
+    }
     Game::World* world = Game::GetWorld(WORLD_DEFAULT);
     Game::FramePipeline& pipeline = world->GetFramePipeline();
     Game::FrameEvent* event = pipeline.GetFrameEvent(frameEvent);
@@ -89,6 +94,7 @@ ShutdownServerProcessors()
         event->RemoveProcessor(context->processors[i]);
     }
     delete context;
+    context = nullptr;
 }
 
 //--------------------------------------------------------------------------

@@ -32,8 +32,11 @@ InstantiatePrefab(Game::World* world, const IO::URI& path, const Math::vec3& pos
         return {};
     }
 
+    // the parser places the roots before their components are set up, so a model, light or particle effect
+    // starts where the prefab goes rather than at its file's origin
     Ptr<LevelParser> parser = LevelParser::Create();
     parser->SetWorld(world);
+    parser->SetRootTransform(position, orientation);
     Util::Array<Game::Entity> entities = parser->LoadJsonLevel(reader);
     reader->Close();
 
@@ -48,20 +51,6 @@ InstantiatePrefab(Game::World* world, const IO::URI& path, const Math::vec3& pos
             isChild = world->IsValid(h.parent);
         }
         (isChild ? children : roots).Append(entity);
-    }
-
-    for (Game::Entity root : roots)
-    {
-        if (world->HasComponent<Game::Position>(root))
-        {
-            Math::vec3 p = world->GetComponent<Game::Position>(root);
-            world->SetComponent<Game::Position>(root, position + Math::rotate(orientation, p));
-        }
-        if (world->HasComponent<Game::Orientation>(root))
-        {
-            Math::quat q = world->GetComponent<Game::Orientation>(root);
-            world->SetComponent<Game::Orientation>(root, orientation * q);
-        }
     }
 
     roots.AppendArray(children);

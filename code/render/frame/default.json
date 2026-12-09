@@ -411,9 +411,11 @@
                     {
                         "render": {
                             "name": "Opaque Prepass",
+                            "_comment": "resolved here so Depth Extract below copies this frame's depth, not the previous frame's resolve from the alpha pass; ZBuffer is resolved again after the alpha pass",
                             "depth": {
                                 "name": "ZBufferMS",
-                                "flags": "Store|StoreStencil|Load|LoadStencil"
+                                "flags": "Store|StoreStencil|Load|LoadStencil",
+                                "resolve": "ZBuffer"
                             },
                             "ops": [
                                 {

@@ -47,11 +47,42 @@ public:
     /// Set the client that should be used (if any). You must set this before activating the feature unit.
     void SetClient(BaseMultiplayerClient* client);
 
+    /// start serving while the feature is active, the unit doesn't own the server; false if it can't listen
+    bool StartServer(BaseMultiplayerServer* server);
+    /// close the server started with StartServer
+    void StopServer();
+    /// start connecting while the feature is active, the unit doesn't own the client
+    bool StartClient(BaseMultiplayerClient* client);
+    /// close the client started with StartClient
+    void StopClient();
+    /// the server, if any
+    BaseMultiplayerServer* GetServer() const;
+    /// the client, if any
+    BaseMultiplayerClient* GetClient() const;
+
 private:
     BaseMultiplayerServer* server = nullptr;
     BaseMultiplayerClient* client = nullptr;
-
+    bool active = false;
 };
+
+//--------------------------------------------------------------------------
+/**
+*/
+inline BaseMultiplayerServer*
+MultiplayerFeatureUnit::GetServer() const
+{
+    return this->server;
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+inline BaseMultiplayerClient*
+MultiplayerFeatureUnit::GetClient() const
+{
+    return this->client;
+}
 
 //--------------------------------------------------------------------------
 /**

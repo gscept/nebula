@@ -152,6 +152,47 @@ RemoveObstacle(Navigation::NavMeshId navMesh, ObstacleId obstacle)
 //------------------------------------------------------------------------------
 /**
 */
+DoorId
+AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::point& center, const Math::vec3& halfExtents, float yRotation, bool open)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    if (tileCache == nullptr)
+    {
+        n_warning("AddDoor: the navmesh has no tile cache, bake it with tile_cache set\n");
+        return 0;
+    }
+    const Navigation::Build::AreaDefinition* definition = GetAreaTable().Find(area);
+    if (definition == nullptr)
+    {
+        n_warning("AddDoor: there is no area '%s' in the area table\n", area.AsCharPtr());
+        return 0;
+    }
+    return tileCache->AddDoor(Math::vec3(center.x, center.y, center.z), halfExtents, yRotation, definition->id, open);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+SetDoorOpen(Navigation::NavMeshId navMesh, DoorId door, bool open)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    return tileCache != nullptr && tileCache->SetDoorOpen(door, open);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+RemoveDoor(Navigation::NavMeshId navMesh, DoorId door)
+{
+    Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
+    return tileCache != nullptr && tileCache->RemoveDoor(door);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 bool
 ObstaclesUpToDate(Navigation::NavMeshId navMesh)
 {
@@ -294,6 +335,7 @@ FindPath(Navigation::NavMeshId navMesh, const Math::point& start, const Math::po
         }
     }
     path.status = partial ? PathStatus::Partial : PathStatus::Found;
+    path.polygons = polyCount;
     return path;
 }
 

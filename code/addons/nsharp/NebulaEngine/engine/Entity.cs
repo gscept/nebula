@@ -58,6 +58,30 @@ namespace Nebula
             }
 
             /// <summary>
+            /// Check if entity has a native component by its name, for components without a C# type
+            /// </summary>
+            public bool HasComponent(string componentName)
+            {
+                return Api.HasComponent(this.id, Api.GetComponentId(componentName));
+            }
+
+            /// <summary>
+            /// Remove a native component; it goes at the end of the frame
+            /// </summary>
+            public void RemoveComponent<T>() where T : struct, NativeComponent
+            {
+                Api.RemoveComponent(this.id, ComponentManager.Instance.GetComponentId<T>());
+            }
+
+            /// <summary>
+            /// Remove a native component by its name, for components without a C# type; it goes at the end of the frame
+            /// </summary>
+            public void RemoveComponent(string componentName)
+            {
+                Api.RemoveComponent(this.id, Api.GetComponentId(componentName));
+            }
+
+            /// <summary>
             /// Set the value of a native, unmanaged component.
             /// </summary>
             /// <remarks>
@@ -394,6 +418,9 @@ namespace Nebula
                     return; // Already destroyed
                 }
 
+                // the properties go first, while the entity is still valid: their OnDeactivate runs only for a
+                // valid entity, and may read its components
+                entity.ClearProperties();
                 Api.DeleteEntity(entity.id);
                 entity.Detach();
             }

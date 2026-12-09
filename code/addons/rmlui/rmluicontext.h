@@ -55,6 +55,9 @@ public:
     /// get the RmlUi context, for data models, events and direct element access
     static Rml::Context* GetContext();
 
+    /// set the pixels (premultiplied RGBA8) of an image the application draws, shown with src="image:name"
+    static void SetImage(const Util::String& name, SizeT width, SizeT height, const void* premultipliedRGBA);
+
     /// show or hide the RmlUi visual debugger
     static void SetDebuggerVisible(bool visible);
     /// check if the debugger is visible

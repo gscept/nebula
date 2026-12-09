@@ -58,6 +58,8 @@ public:
     ClipId LoadClip(Resources::ResourceName const& name);
     /// Unload a soundfile
     void UnloadClip(ClipId const id);
+    /// free a clip whose last user went
+    void FreeClip(ClipId const id);
 
     /// Play non-spatial audio clip. Returns the playing clip instance.
     ClipInstanceId Play(ClipId clip, float volume, float pan, bool loop = false, float clock = 0.0f);
@@ -80,6 +82,13 @@ public:
     void Stop(ClipId id);
     /// Check if an instance is valid
     bool IsValid(ClipInstanceId id);
+
+    /// Set the volume of a playing instance
+    void SetVolume(ClipInstanceId id, float volume);
+    /// Set how a playing spatial instance fades with distance between its min and max distance (the AttenuationModel values: 0 none, 1 inverse, 2 linear, 3 exponential)
+    void SetAttenuation(ClipInstanceId id, uint model, float rolloff);
+    /// Set the volume everything is mixed at
+    void SetGlobalVolume(float volume);
 
     /// Update the spatial position of a sound instance in world space.
     void UpdatePosition(ClipInstanceId id, Math::point const& pos);
@@ -143,7 +152,8 @@ private:
         refcount will automatically unload wav if it
         is no longer in use by any emitters
     */
-    Ids::IdAllocator<SoLoud::Wav, uint> wavs;
+    // pointers: a voice holds its source's address, and a growing allocator would move (and free) the clips
+    Ids::IdAllocator<SoLoud::Wav*, uint> wavs;
 
     /// resource -> clipid table
     Util::Dictionary<Resources::ResourceName, ClipId> clipMap;

@@ -46,6 +46,12 @@ NEBULA_EXPORT bool EntityHasComponent(uint64_t entity, uint32_t componentId);
 
 //------------------------------------------------------------------------------
 /**
+    Removes a component, at the end of the frame like the world's other component commands
+*/
+NEBULA_EXPORT void EntityRemoveComponent(uint64_t entity, uint32_t componentId);
+
+//------------------------------------------------------------------------------
+/**
 */
 NEBULA_EXPORT Math::float4 EntityGetPosition(uint64_t entity);
 

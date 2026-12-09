@@ -129,12 +129,25 @@ StandardMultiplayerClient::OnMessageReceived(SteamNetworkingMessage_t* msg)
                 break;
 
             Game::Entity entity = this->networkEntities.ValueAtIndex(syncPosMsg->network_id(), hashIndex);
+            // an entity the application registered may be gone or not have its components yet
+            if (!world->IsValid(entity) || !world->HasComponent<NetworkTransform>(entity))
+                break;
             NetworkTransform netTransform = world->GetComponent<NetworkTransform>(entity);
             Math::vec3 newPos = { syncPosMsg->pos()->x(), syncPosMsg->pos()->y(), syncPosMsg->pos()->z() };
             Math::vec3 newVel = { syncPosMsg->vel()->x(), syncPosMsg->vel()->y(), syncPosMsg->vel()->z() };
             if (syncPosMsg->tick() > netTransform.tickNumber)
             {
+                if (netTransform.tickNumber == 0)
+                {
+                    // the first sample, nothing to extrapolate from yet
+                    netTransform.positionExtrapolator.Reset(timeSource->time, timeSource->time, newPos);
+                }
                 netTransform.tickNumber = syncPosMsg->tick();
+                if (syncPosMsg->rot() != nullptr && world->HasComponent<Game::Orientation>(entity))
+                {
+                    Flat::Quat const* rot = syncPosMsg->rot();
+                    world->SetComponent<Game::Orientation>(entity, Math::quat(rot->x(), rot->y(), rot->z(), rot->w()));
+                }
                 netTransform.positionExtrapolator.AddSample(timeSource->time - (this->GetCurrentPing() / 2.0), timeSource->time, newPos, newVel);
             }
             world->SetComponent<NetworkTransform>(entity, netTransform);
@@ -154,9 +167,58 @@ StandardMultiplayerClient::OnMessageReceived(SteamNetworkingMessage_t* msg)
             n_printf("eid = %i, netid = %i\n", ent.HashCode(), netId.identifier);
             break;
         }
+        case StandardProtocol::MessageData::MessageData_User:
+        {
+            StandardProtocol::MsgUser const* userMsg = protocolMessage->data_as_User();
+            if (userMsg->data() != nullptr)
+            {
+                this->OnUserMessage(userMsg->data()->data(), userMsg->data()->size());
+            }
+            break;
+        }
         default:
             break;
     }
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+void
+StandardMultiplayerClient::OnUserMessage(const void* data, size_t size)
+{
+    // override in a subclass
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+void
+StandardMultiplayerClient::RegisterEntity(uint networkId, Game::Entity entity)
+{
+    this->UnregisterEntity(networkId);
+    this->networkEntities.Add(networkId, entity);
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+void
+StandardMultiplayerClient::UnregisterEntity(uint networkId)
+{
+    if (this->networkEntities.Contains(networkId))
+    {
+        this->networkEntities.Erase(networkId);
+    }
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+void
+StandardMultiplayerClient::ClearEntities()
+{
+    this->networkEntities.Clear();
 }
 
 } // namespace Multiplayer

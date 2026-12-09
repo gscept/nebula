@@ -623,6 +623,20 @@
                 ]
             },
             {
+                "name": "ParticleUnlitAddColor",
+                "vertexType": "VertexLayoutType::Particle",
+                "inherits": "DefaultUnlit",
+                "desc": "Unlit particle whose colour is added to the texture instead of multiplied with it, alpha blended.",
+                "group": "Particles",
+                "passes": [
+                    {
+                        "batch": "ParticleUnlit",
+                        "shader": "system_shaders/particle",
+                        "variation": "Unlit|Alt5"
+                    }
+                ]
+            },
+            {
                 "name": "ParticleUnlitBlendAdd",
                 "vertexType": "VertexLayoutType::Particle",
                 "inherits": "DefaultUnlit",

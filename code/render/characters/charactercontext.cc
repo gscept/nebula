@@ -397,6 +397,7 @@ CharacterContext::PlayClip(
     runtime.curveSampleIndices.Resize(clip.numCurves);
     runtime.curveSampleIndices.Fill(0, clip.numCurves, 0x0);
     runtime.mask = mask;
+    runtime.name = clip.name;
 
     runtime.baseTime = 0;
     runtime.duration = 0;
@@ -981,7 +982,7 @@ EvalCharacter(SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocat
                         if (next.enqueueMode == Characters::Append)
                         {
 #if NEBULA_DEBUG
-                            n_error("CharacterContext: Can't insert anim job '%s' because track is blocked by an infinite clip\n", playing.name.AsCharPtr());
+                            n_warning("CharacterContext: Can't insert anim job '%s' because track is blocked by infinite clip %s\n", next.name.c_str(), playing.name.c_str());
 #endif
                             break;
                         }

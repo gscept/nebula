@@ -18,6 +18,12 @@
     overflow the batch first rebuilds every tile that is waiting, which can take a while for a
     burst of big obstacles but never leaves an obstacle out of the navmesh.
 
+    Doors close a part of the navmesh without rebuilding it: a door is a box, and its polygons
+    of one area, the ones whose centre is in the box, get the Disabled flag while it is closed.
+    The area has to be marked when the navmesh is baked, so the door's polygons are apart from
+    the ones around them. Opening and closing a door is queued like an obstacle and applied by
+    Update; tiles which are rebuilt later get the flags of the doors as they are then.
+
     The layers are compressed with zlib.
 
     @copyright
@@ -56,6 +62,8 @@ class TileCacheNavMesh
 public:
     /// an obstacle, 0 is none
     typedef dtObstacleRef ObstacleId;
+    /// a door, 0 is none
+    typedef uint32_t DoorId;
     /// obstacle requests a tile cache takes between two updates
     static constexpr int MaxRequests = 64;
 
@@ -78,9 +86,16 @@ public:
     ObstacleId AddBox(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians);
     /// remove an obstacle, false if it doesn't exist or the request queue is full
     bool Remove(ObstacleId obstacle);
-    /// rebuild tiles where obstacles changed, at most maxTiles of them. Returns true when the navmesh is up to date
+    /// add a door over the polygons of an area whose centre is in a box turned by yRadians around the vertical axis, returns 0 for an invalid area
+    DoorId AddDoor(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians, unsigned char area, bool open);
+    /// open or close a door, false if it doesn't exist
+    bool SetDoorOpen(DoorId door, bool open);
+    /// remove a door, which opens its polygons, false if it doesn't exist
+    bool RemoveDoor(DoorId door);
+
+    /// rebuild tiles where obstacles changed, at most maxTiles of them, and apply door changes. Returns true when the navmesh is up to date
     bool Update(float dt, int maxTiles);
-    /// true when every obstacle request is in the tiles
+    /// true when every obstacle request is in the tiles and every door change is applied
     bool IsUpToDate() const;
 
 private:
@@ -97,12 +112,37 @@ private:
     /// rebuild until every request is in the tiles
     void Flush();
 
-    /// gives the polygons of built tiles the flags of their area
+    struct Door
+    {
+        DoorId id;
+        float center[3];
+        float halfExtents[3];
+        float cosYaw, sinYaw;
+        unsigned char area;
+        bool open;
+        /// the polygons don't have the flags of open yet
+        bool dirty;
+        /// removed once its polygons are open
+        bool removing;
+    };
+    /// true if a point is in a door's box
+    static bool InDoor(const Door& door, const float* point);
+    /// give the polygons of a door in the built tiles the flags of its state, returns how many there are
+    int ApplyDoor(const Door& door);
+    /// apply the door changes
+    void ApplyDoors();
+
+    /// gives the polygons of built tiles the flags of their area, and of the closed doors they are in
     struct MeshProcess : public dtTileCacheMeshProcess
     {
         unsigned short areaFlags[64];
+        const Util::Array<Door>* doors = nullptr;
         void process(struct dtNavMeshCreateParams* params, unsigned char* polyAreas, unsigned short* polyFlags) override;
     };
+
+    Util::Array<Door> doors;
+    DoorId nextDoor;
+    bool doorsDirty;
 
     dtNavMesh* navMesh;
     dtTileCache* tileCache;
@@ -145,7 +185,7 @@ TileCacheNavMesh::GetTileCache() const
 inline bool
 TileCacheNavMesh::IsUpToDate() const
 {
-    return this->upToDate;
+    return this->upToDate && !this->doorsDirty;
 }
 
 } // namespace Build

@@ -31,8 +31,14 @@ public:
     bool IsOpen() const;
     /// draw imgui network debug information
     void DrawNetworkDebugInfo();
-    /// broadcast message to all clients
-    void Broadcast(void* buf, int size);
+    /// broadcast message to all clients, unreliable unless asked
+    void Broadcast(void* buf, int size, bool reliable = false);
+    /// send a message to one client, unreliable unless asked
+    void SendTo(uint32_t connectionId, void* buf, int size, bool reliable = false);
+    /// the number of connected clients
+    SizeT GetNumClients() const;
+    /// set the port to listen on, before Open (default 61111)
+    void SetPort(uint16_t port);
 
     /// Called when client is trying to connect. Override and return true if the connection should be accepted.
     virtual bool OnClientIsConnecting(ClientConnection* connection);
@@ -77,6 +83,7 @@ protected:
     
 	ISteamNetworkingSockets* netInterface;
     HSteamListenSocket listenSock;
+    uint16_t port = 61111;
 	HSteamNetPollGroup pollGroups[(int)ClientGroup::NumClientGroups];
     Timing::Timer pollGroupTimers[(int)ClientGroup::NumClientGroups];
     Timing::Time pollGroupIntervals[(int)ClientGroup::NumClientGroups];
@@ -110,6 +117,24 @@ inline void
 BaseMultiplayerServer::SetTickInterval(Timing::Time interval)
 {
     this->tickInterval = interval;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline SizeT
+BaseMultiplayerServer::GetNumClients() const
+{
+    return this->clientConnections.Size();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+BaseMultiplayerServer::SetPort(uint16_t port)
+{
+    this->port = port;
 }
 
 } // namespace Multiplayer

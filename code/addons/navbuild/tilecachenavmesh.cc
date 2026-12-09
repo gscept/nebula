@@ -6,6 +6,7 @@
 #include "navbuild/tilecachenavmesh.h"
 #include "DetourAlloc.h"
 #include "DetourNavMeshBuilder.h"
+#include "navbuild/navmeshbuilder.h"
 #include "zlib/zlib.h"
 
 namespace Navigation
@@ -62,6 +63,42 @@ TileCacheNavMesh::MeshProcess::process(struct dtNavMeshCreateParams* params, uns
     {
         polyFlags[i] = this->areaFlags[polyAreas[i] & DT_TILECACHE_WALKABLE_AREA];
     }
+    if (this->doors == nullptr || this->doors->IsEmpty())
+    {
+        return;
+    }
+
+    // the vertices are in cells from the tile's corner, a polygon lists nvp of them and then its neighbours
+    const int nvp = params->nvp;
+    for (int i = 0; i < params->polyCount; i++)
+    {
+        const unsigned char area = polyAreas[i] & DT_TILECACHE_WALKABLE_AREA;
+        const unsigned short* poly = &params->polys[i * nvp * 2];
+        float centre[3] = { 0.0f, 0.0f, 0.0f };
+        int count = 0;
+        for (int j = 0; j < nvp && poly[j] != 0xffff; j++, count++)
+        {
+            const unsigned short* v = &params->verts[poly[j] * 3];
+            centre[0] += params->bmin[0] + v[0] * params->cs;
+            centre[1] += params->bmin[1] + v[1] * params->ch;
+            centre[2] += params->bmin[2] + v[2] * params->cs;
+        }
+        if (count == 0)
+        {
+            continue;
+        }
+        centre[0] /= count;
+        centre[1] /= count;
+        centre[2] /= count;
+        for (const Door& door : *this->doors)
+        {
+            if (!door.open && door.area == area && InDoor(door, centre))
+            {
+                polyFlags[i] |= PolyFlag_Disabled;
+                break;
+            }
+        }
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -73,9 +110,12 @@ TileCacheNavMesh::TileCacheNavMesh() :
     agentRadius(0.0f),
     upToDate(true),
     batchRequests(0),
-    waitingTiles(0)
+    waitingTiles(0),
+    nextDoor(1),
+    doorsDirty(false)
 {
     memset(this->meshProcess.areaFlags, 0, sizeof(this->meshProcess.areaFlags));
+    this->meshProcess.doors = &this->doors;
 }
 
 //------------------------------------------------------------------------------
@@ -294,6 +334,11 @@ bool
 TileCacheNavMesh::Update(float dt, int maxTiles)
 {
     n_assert(this->tileCache != nullptr);
+    // tiles rebuilt from here on get the doors as they are now
+    if (this->doorsDirty)
+    {
+        this->ApplyDoors();
+    }
     if (this->upToDate)
     {
         return true;
@@ -306,6 +351,177 @@ TileCacheNavMesh::Update(float dt, int maxTiles)
         }
     }
     return this->upToDate;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+TileCacheNavMesh::DoorId
+TileCacheNavMesh::AddDoor(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians, unsigned char area, bool open)
+{
+    if (area == DT_TILECACHE_NULL_AREA || area > DT_TILECACHE_WALKABLE_AREA)
+    {
+        n_warning("TileCacheNavMesh: a door needs a walkable area, %d isn't one\n", area);
+        return 0;
+    }
+    Door door;
+    door.id = this->nextDoor++;
+    door.center[0] = center.x;
+    door.center[1] = center.y;
+    door.center[2] = center.z;
+    door.halfExtents[0] = Math::abs(halfExtents.x);
+    door.halfExtents[1] = Math::abs(halfExtents.y);
+    door.halfExtents[2] = Math::abs(halfExtents.z);
+    // like an obstacle box: local x turns to (cos, 0, -sin)
+    door.cosYaw = Math::cos(yRadians);
+    door.sinYaw = Math::sin(yRadians);
+    door.area = area;
+    door.open = open;
+    door.dirty = !open;
+    door.removing = false;
+    this->doors.Append(door);
+    this->doorsDirty |= door.dirty;
+    return door.id;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+TileCacheNavMesh::SetDoorOpen(DoorId id, bool open)
+{
+    for (Door& door : this->doors)
+    {
+        if (door.id == id && !door.removing)
+        {
+            if (door.open != open)
+            {
+                door.open = open;
+                door.dirty = true;
+                this->doorsDirty = true;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+TileCacheNavMesh::RemoveDoor(DoorId id)
+{
+    for (Door& door : this->doors)
+    {
+        if (door.id == id && !door.removing)
+        {
+            door.removing = true;
+            door.dirty = !door.open;
+            door.open = true;
+            this->doorsDirty = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+TileCacheNavMesh::InDoor(const Door& door, const float* point)
+{
+    const float dx = point[0] - door.center[0];
+    const float dz = point[2] - door.center[2];
+    // into the box's frame: the inverse of the turn that takes local x to (cos, 0, -sin)
+    const float lx = dx * door.cosYaw - dz * door.sinYaw;
+    const float lz = dx * door.sinYaw + dz * door.cosYaw;
+    return Math::abs(lx) <= door.halfExtents[0] && Math::abs(lz) <= door.halfExtents[2]
+        && Math::abs(point[1] - door.center[1]) <= door.halfExtents[1];
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+int
+TileCacheNavMesh::ApplyDoor(const Door& door)
+{
+    // the tiles under the box's bounds seen from above
+    const float reach = Math::sqrt(door.halfExtents[0] * door.halfExtents[0] + door.halfExtents[2] * door.halfExtents[2]);
+    const float bmin[3] = { door.center[0] - reach, door.center[1] - door.halfExtents[1], door.center[2] - reach };
+    const float bmax[3] = { door.center[0] + reach, door.center[1] + door.halfExtents[1], door.center[2] + reach };
+    int minX, minY, maxX, maxY;
+    this->navMesh->calcTileLoc(bmin, &minX, &minY);
+    this->navMesh->calcTileLoc(bmax, &maxX, &maxY);
+    static constexpr int MaxLayers = 32;
+    const dtMeshTile* tiles[MaxLayers];
+    int found = 0;
+    for (int ty = minY; ty <= maxY; ty++)
+    {
+        for (int tx = minX; tx <= maxX; tx++)
+        {
+            const int count = this->navMesh->getTilesAt(tx, ty, tiles, MaxLayers);
+            for (int t = 0; t < count; t++)
+            {
+                const dtMeshTile* tile = tiles[t];
+                const dtPolyRef base = this->navMesh->getPolyRefBase(tile);
+                for (int i = 0; i < tile->header->polyCount; i++)
+                {
+                    const dtPoly& poly = tile->polys[i];
+                    if (poly.getType() != DT_POLYTYPE_GROUND || poly.getArea() != door.area || poly.vertCount == 0)
+                    {
+                        continue;
+                    }
+                    float centre[3] = { 0.0f, 0.0f, 0.0f };
+                    for (int j = 0; j < poly.vertCount; j++)
+                    {
+                        const float* v = &tile->verts[poly.verts[j] * 3];
+                        centre[0] += v[0];
+                        centre[1] += v[1];
+                        centre[2] += v[2];
+                    }
+                    centre[0] /= poly.vertCount;
+                    centre[1] /= poly.vertCount;
+                    centre[2] /= poly.vertCount;
+                    if (!InDoor(door, centre))
+                    {
+                        continue;
+                    }
+                    const unsigned short flags = door.open ? (poly.flags & ~PolyFlag_Disabled) : (poly.flags | PolyFlag_Disabled);
+                    this->navMesh->setPolyFlags(base | (dtPolyRef)i, flags);
+                    found++;
+                }
+            }
+        }
+    }
+    return found;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TileCacheNavMesh::ApplyDoors()
+{
+    for (IndexT i = this->doors.Size() - 1; i >= 0; i--)
+    {
+        Door& door = this->doors[i];
+        if (door.dirty)
+        {
+            if (this->ApplyDoor(door) == 0)
+            {
+                n_warning("TileCacheNavMesh: door %u at (%.1f, %.1f, %.1f) has no polygons of area %d, was the navmesh baked with it?\n",
+                    door.id, door.center[0], door.center[1], door.center[2], door.area);
+            }
+            door.dirty = false;
+        }
+        if (door.removing)
+        {
+            this->doors.EraseIndex(i);
+        }
+    }
+    this->doorsDirty = false;
 }
 
 //------------------------------------------------------------------------------

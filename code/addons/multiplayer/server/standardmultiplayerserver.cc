@@ -27,7 +27,12 @@ bool
 StandardMultiplayerServer::Open()
 {
     SetupServerProcessors(this);
-    return BaseMultiplayerServer::Open();
+    if (!BaseMultiplayerServer::Open())
+    {
+        ShutdownServerProcessors();
+        return false;
+    }
+    return true;
 }
 
 //--------------------------------------------------------------------------

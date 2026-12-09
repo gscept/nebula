@@ -63,6 +63,9 @@ namespace Nebula
             [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool IsActive();
 
+            [DllImport("__Internal", EntryPoint = "RmlUiSetImage")]
+            public static extern void SetImage([MarshalAs(UnmanagedType.LPUTF8Str)] string name, int width, int height, byte* rgba);
+
             [DllImport("__Internal", EntryPoint = "RmlUiSetDebuggerVisible")]
             public static extern void SetDebuggerVisible([MarshalAs(UnmanagedType.I1)] bool visible);
 
@@ -390,7 +393,7 @@ namespace Nebula
         /// <summary>
         /// Entry points of the UI
         /// </summary>
-        public static class Ui
+        public static unsafe class Ui
         {
             /// <summary>Load a font face (ttf, otf...), fallback faces are used for glyphs other faces lack</summary>
             public static bool LoadFontFace(string path, bool fallback = false) => Native.LoadFontFace(path, fallback);
@@ -410,6 +413,23 @@ namespace Nebula
             }
 
             public static void SetDebuggerVisible(bool visible) => Native.SetDebuggerVisible(visible);
+
+            /// <summary>
+            /// Sets the pixels of an image the game draws, which an element shows with src="image:name" (or
+            /// decorator: image(image:name)). The pixels are RGBA8 rows from the top, with premultiplied alpha,
+            /// width * height * 4 bytes. Setting it again with the same size updates the texture in place.
+            /// </summary>
+            public static void SetImage(string name, int width, int height, byte[] rgba)
+            {
+                if (rgba.Length < width * height * 4)
+                {
+                    throw new ArgumentException("SetImage needs width * height * 4 bytes", nameof(rgba));
+                }
+                fixed (byte* pixels = rgba)
+                {
+                    Native.SetImage(name, width, height, pixels);
+                }
+            }
 
             /// <summary>
             /// Whether the UI is running. At shutdown it stops before plugins unload, then documents, listeners

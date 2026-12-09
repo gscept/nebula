@@ -36,6 +36,8 @@
 #include "math/mat4.h"
 #include "math/rectangle.h"
 #include "util/fixedarray.h"
+#include "util/dictionary.h"
+#include "util/string.h"
 
 namespace Rmlui
 {
@@ -98,6 +100,9 @@ public:
     void RenderShader(Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle texture) override;
     void ReleaseShader(Rml::CompiledShaderHandle shader) override;
 
+    /// set the pixels of an image the application draws, shown by sources of the form image:name
+    void SetImage(const Util::String& name, SizeT width, SizeT height, const void* premultipliedRGBA);
+
 private:
     enum Program
     {
@@ -124,6 +129,14 @@ private:
         Util::Array<int> indices;
     };
 
+    /// an image the application draws (SetImage), it can change size and contents at any time
+    struct Image
+    {
+        CoreGraphics::TextureId texture = CoreGraphics::InvalidTextureId;
+        SizeT width = 0;
+        SizeT height = 0;
+    };
+
     struct Texture
     {
         CoreGraphics::TextureId texture;
@@ -131,6 +144,8 @@ private:
         bool owned;
         /// sampled as linear with straight alpha (sRGB format resources)
         bool linear;
+        /// an application image, its texture is looked up when drawn
+        Image* image = nullptr;
     };
 
     struct RenderTarget
@@ -209,6 +224,8 @@ private:
     CoreGraphics::ShaderProgramId programs[Program_NumPrograms];
     CoreGraphics::ShaderProgramId presentProgram;
     CoreGraphics::PipelineId presentPipeline;
+    /// the application images by name, they live until Discard
+    Util::Dictionary<Util::String, Image*> images;
     CoreGraphics::VertexLayoutId vertexLayout;
     Util::FixedArray<FrameBuffers> frames;
 

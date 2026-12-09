@@ -42,3 +42,17 @@ fips_dir(.)
 
 nebula_flatc(SYSTEM addons/multiplayer/standardprotocol.fbs)
 nebula_end_module()
+
+IF (USE_DOTNET)
+	# The script api is an object library the app puts into its executable, like the audio feature's (see its
+	# CMakeLists). The app also compiles scriptapi/Net.cs into its managed project
+	add_library(multiplayer-scriptapi OBJECT
+		scriptapi/netapi.cc
+	)
+	target_link_libraries(multiplayer-scriptapi PRIVATE foundation application multiplayer GameNetworkingSockets)
+	target_include_directories(multiplayer-scriptapi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CODE_ROOT}/addons)
+	set_target_properties(multiplayer-scriptapi PROPERTIES CXX_VISIBILITY_PRESET hidden)
+	add_dependencies(multiplayer-scriptapi multiplayer)
+	set(MULTIPLAYER_SCRIPTAPI_TARGET multiplayer-scriptapi CACHE INTERNAL "")
+	set(MULTIPLAYER_MANAGED_CS_FILES ${CMAKE_CURRENT_SOURCE_DIR}/scriptapi/Net.cs CACHE INTERNAL "")
+ENDIF()

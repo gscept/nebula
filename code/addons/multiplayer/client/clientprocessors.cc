@@ -62,7 +62,7 @@ SetupClientProcessors(BaseMultiplayerClient* client)
 void
 ShutdownClientProcessors()
 {
-    if (!frameEvent.IsValid())
+    if (!frameEvent.IsValid() || context == nullptr)
     {
         return;
     }
@@ -75,6 +75,7 @@ ShutdownClientProcessors()
         event->RemoveProcessor(context->processors[i]);
     }
     delete context;
+    context = nullptr;
 }
 
 } // namespace Multiplayer

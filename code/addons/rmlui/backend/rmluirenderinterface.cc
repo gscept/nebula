@@ -216,6 +216,13 @@ void
 RmlUiRenderInterface::Discard()
 {
     this->DestroyTargets();
+    for (IndexT i = 0; i < this->images.Size(); i++)
+    {
+        Image* image = this->images.ValueAtIndex(i);
+        CoreGraphics::DestroyTexture(image->texture);
+        delete image;
+    }
+    this->images.Clear();
     for (FrameBuffers& frame : this->frames)
     {
         CoreGraphics::BufferUnmap(frame.vbo);
@@ -750,7 +757,7 @@ RmlUiRenderInterface::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml::Ve
     if (textureHandle != 0)
     {
         const Texture* tex = reinterpret_cast<const Texture*>(textureHandle);
-        params.texture = tex->texture;
+        params.texture = tex->image != nullptr ? tex->image->texture : tex->texture;
         params.flags = tex->linear ? FlagLinearTexture : 0;
     }
     if (this->clipMaskEnabled)
@@ -778,6 +785,22 @@ Rml::TextureHandle
 RmlUiRenderInterface::LoadTexture(Rml::Vector2i& textureDimensions, const Rml::String& source)
 {
     const Util::String path(source.c_str());
+
+    // an image the application draws, made empty here if it hasn't set one yet
+    if (path.BeginsWithString("image:"))
+    {
+        const Util::String name = path.ExtractRange(6, path.Length() - 6);
+        IndexT index = this->images.FindIndex(name);
+        if (index == InvalidIndex)
+        {
+            const uint clear = 0;
+            this->SetImage(name, 1, 1, &clear);
+            index = this->images.FindIndex(name);
+        }
+        Image* image = this->images.ValueAtIndex(index);
+        textureDimensions = { image->width, image->height };
+        return reinterpret_cast<Rml::TextureHandle>(new Texture{ CoreGraphics::InvalidTextureId, false, false, image });
+    }
 
     IO::Path urn = IO::Path::Parse(path);
     if (urn.IsFile() && urn.GetType() == "tex")
@@ -855,12 +878,77 @@ RmlUiRenderInterface::GenerateTexture(Rml::Span<const Rml::byte> source, Rml::Ve
 
 //------------------------------------------------------------------------------
 /**
+    The pixels are premultiplied RGBA8, like GenerateTexture's. A new size
+    makes a new texture, otherwise the texture is updated in place on the
+    setup command buffer, which runs before this frame's UI is drawn.
+*/
+void
+RmlUiRenderInterface::SetImage(const Util::String& name, SizeT width, SizeT height, const void* premultipliedRGBA)
+{
+    n_assert(width > 0 && height > 0);
+    const SizeT dataSize = width * height * 4;
+    IndexT index = this->images.FindIndex(name);
+    Image* image;
+    if (index == InvalidIndex)
+    {
+        image = new Image;
+        this->images.Add(name, image);
+    }
+    else
+    {
+        image = this->images.ValueAtIndex(index);
+    }
+
+    if (image->texture == CoreGraphics::InvalidTextureId || image->width != width || image->height != height)
+    {
+        if (image->texture != CoreGraphics::InvalidTextureId)
+        {
+            CoreGraphics::DestroyTexture(image->texture);
+        }
+        CoreGraphics::TextureCreateInfo texInfo;
+        texInfo.name = "RmlUi Image"_atm;
+        texInfo.tag = "rmlui"_atm;
+        texInfo.usage = CoreGraphics::TextureUsage::Sample | CoreGraphics::TextureUsage::TransferDestination;
+        texInfo.type = CoreGraphics::TextureType::Texture2D;
+        texInfo.format = CoreGraphics::PixelFormat::R8G8B8A8;
+        texInfo.width = width;
+        texInfo.height = height;
+        texInfo.data = premultipliedRGBA;
+        texInfo.dataSize = dataSize;
+        image->texture = CoreGraphics::CreateTexture(texInfo);
+        image->width = width;
+        image->height = height;
+        return;
+    }
+
+    const CoreGraphics::TextureSubresourceInfo subresource(CoreGraphics::ImageBits::ColorBits, 0, 1, 0, 1);
+    CoreGraphics::CmdBufferId cmdBuf = CoreGraphics::LockGraphicsSetupCommandBuffer("RmlUi image upload");
+    CoreGraphics::CmdBarrier(cmdBuf,
+        CoreGraphics::PipelineStage::GraphicsShadersRead,
+        CoreGraphics::PipelineStage::TransferWrite,
+        CoreGraphics::BarrierDomain::Global,
+        { CoreGraphics::TextureBarrierInfo{ image->texture, subresource } });
+    CoreGraphics::TextureUpdate(cmdBuf, image->texture, width, height, 0, 0, premultipliedRGBA, dataSize);
+    CoreGraphics::CmdBarrier(cmdBuf,
+        CoreGraphics::PipelineStage::TransferWrite,
+        CoreGraphics::PipelineStage::GraphicsShadersRead,
+        CoreGraphics::BarrierDomain::Global,
+        { CoreGraphics::TextureBarrierInfo{ image->texture, subresource } });
+    CoreGraphics::UnlockGraphicsSetupCommandBuffer(cmdBuf);
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 RmlUiRenderInterface::ReleaseTexture(Rml::TextureHandle handle)
 {
     Texture* tex = reinterpret_cast<Texture*>(handle);
-    if (tex->owned)
+    if (tex->image != nullptr)
+    {
+        // the image stays, SetImage may still update it and another element may show it again
+    }
+    else if (tex->owned)
     {
         CoreGraphics::DestroyTexture(tex->texture);
     }

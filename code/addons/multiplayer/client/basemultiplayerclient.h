@@ -36,7 +36,10 @@ public:
     /// return true if client is open
     bool IsOpen() const;
     ///
-    void Send(void* buf, int size);
+    /// send a message to the host, unreliable unless asked
+    void Send(void* buf, int size, bool reliable = false);
+    /// set the host's IPv4 address ("192.168.1.2") and port, before connecting; false if it doesn't parse
+    bool SetHostAddress(const char* address, uint16_t port);
 
     bool TryConnect();
 
@@ -67,6 +70,7 @@ protected:
     void PushPendingMessages();
 
     uint32_t hostIp;
+    uint16_t hostPort = 61111;
 
     double ping;
 

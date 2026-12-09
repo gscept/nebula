@@ -47,6 +47,8 @@
 #include "game/entity.h"
 #include "util/guid.h"
 #include "util/hashtable.h"
+#include "math/vec3.h"
+#include "math/quat.h"
 
 namespace Game
 {
@@ -70,6 +72,9 @@ public:
 
     /// Loads a level from a json file in work:levels.
     Util::Array<Game::Entity> LoadJsonLevel(const Ptr<IO::JsonReader>& reader);
+    /// Places the entities nothing parents: their Position and Orientation are taken as relative to this, and
+    /// are set so before any component is set up (a prefab instantiated somewhere)
+    void SetRootTransform(const Math::vec3& position, const Math::quat& orientation);
 
 protected:
     /// parse a single object
@@ -103,6 +108,9 @@ private:
     Util::Array<Util::String> invalidAttrs;
     Util::HashTable<Util::Guid, Game::Entity> guidToEntity;
     Game::World* world = nullptr;
+    bool hasRootTransform = false;
+    Math::vec3 rootPosition;
+    Math::quat rootOrientation;
 };
 
 } // namespace BaseGameFeature

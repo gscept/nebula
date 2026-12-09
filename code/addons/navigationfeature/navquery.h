@@ -27,6 +27,8 @@
 #include "math/point.h"
 #include "math/vec3.h"
 #include "util/array.h"
+#include "util/string.h"
+#include "navbuild/navmeshbuilder.h"
 #include "navigationfeature/streamnavmeshcache.h"
 
 namespace NavigationFeature
@@ -34,6 +36,8 @@ namespace NavigationFeature
 
 /// an obstacle on a tile cache navmesh, 0 is none
 typedef uint32_t ObstacleId;
+/// a door on a tile cache navmesh, 0 is none
+typedef uint32_t DoorId;
 
 struct QueryFilter
 {
@@ -41,8 +45,8 @@ struct QueryFilter
     float areaCost[64];
     /// a polygon is used if it has one of these flags
     uint16_t includeFlags = 0xffff;
-    /// and none of these
-    uint16_t excludeFlags = 0;
+    /// and none of these, the polygons of closed doors are left out
+    uint16_t excludeFlags = Navigation::Build::PolyFlag_Disabled;
 };
 
 enum class PathStatus
@@ -70,6 +74,8 @@ struct NavPath
     float length = 0.0f;
     /// the length of every segment times the cost of its area
     float cost = 0.0f;
+    /// how many polygons the path crosses, agents follow at most 256 of them before they plan again
+    int polygons = 0;
 };
 
 /// a filter with the area costs of the area table, every flag included
@@ -97,6 +103,14 @@ ObstacleId AddBoxObstacle(Navigation::NavMeshId navMesh, const Math::point& cent
 bool RemoveObstacle(Navigation::NavMeshId navMesh, ObstacleId obstacle);
 /// true when the surface has every obstacle change, false while tiles wait to be rebuilt
 bool ObstaclesUpToDate(Navigation::NavMeshId navMesh);
+/// a door over the polygons of an area whose centre is in a box turned by yRotation radians around the vertical axis.
+/// While it is closed they get the Disabled flag, which the default filter leaves out, without a tile rebuild. The area
+/// has to be baked in, so the door's polygons are apart. Returns 0 if the navmesh has no tile cache or there is no such area
+DoorId AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::point& center, const Math::vec3& halfExtents, float yRotation, bool open);
+/// open or close a door, false if there is no such door
+bool SetDoorOpen(Navigation::NavMeshId navMesh, DoorId door, bool open);
+/// remove a door, its polygons are open again
+bool RemoveDoor(Navigation::NavMeshId navMesh, DoorId door);
 
 /// a random point on the surface which is connected to the center, on a polygon the circle touches, so it may be up to a polygon outside the radius. Returns false if there is none
 bool RandomPointAround(Navigation::NavMeshId navMesh, const Math::point& center, float radius, Math::point& outPoint, const QueryFilter* filter = nullptr);

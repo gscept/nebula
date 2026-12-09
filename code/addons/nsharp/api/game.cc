@@ -99,6 +99,20 @@ EntityHasComponent(uint64_t entity, uint32_t componentId)
 //------------------------------------------------------------------------------
 /**
 */
+void
+EntityRemoveComponent(uint64_t entity, uint32_t componentId)
+{
+    Game::Entity e = Game::Entity::FromId(entity);
+    Game::World* world = Game::GetWorld(e.world);
+    if (world == nullptr || !world->IsValid(e) || !world->HasComponent(e, componentId))
+        return;
+
+    world->RemoveComponent(e, componentId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 Math::float4
 EntityGetPosition(uint64_t entity)
 {

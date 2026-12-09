@@ -263,6 +263,18 @@ RmlUiIsActive()
 /**
 */
 void
+RmlUiSetImage(const char* name, int width, int height, const uint8_t* rgba)
+{
+    if (RmlUiContext::IsActive())
+    {
+        RmlUiContext::SetImage(name, width, height, rgba);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 RmlUiSetDebuggerVisible(bool visible)
 {
     RmlUiContext::SetDebuggerVisible(visible);

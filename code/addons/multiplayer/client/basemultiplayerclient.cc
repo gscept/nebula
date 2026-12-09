@@ -81,14 +81,18 @@ BaseMultiplayerClient::Close()
 {
     n_assert(this->isOpen);
 
-    ShutdownClientProcessors();
     const char* reason = nullptr;
 #if NEBULA_DEBUG
     reason = "Client closed the connection willingly.";
 #endif
 
     n_printf("Closing!\n");
-    this->netInterface->CloseConnection(this->connectionId, 0, reason, true);
+    if (this->connectionId != k_HSteamNetConnection_Invalid)
+    {
+        this->netInterface->CloseConnection(this->connectionId, 0, reason, true);
+    }
+    this->connectionId = k_HSteamNetConnection_Invalid;
+    this->connectionStatus = ConnectionStatus::Disconnected;
     this->isOpen = false;
 }
 
@@ -96,7 +100,7 @@ BaseMultiplayerClient::Close()
 /**
 */
 void
-BaseMultiplayerClient::Send(void* buf, int size)
+BaseMultiplayerClient::Send(void* buf, int size, bool reliable)
 {
     ISteamNetworkingMessage** netMsgs = new ISteamNetworkingMessage*[1];
     netMsgs[0] = SteamNetworkingUtils()->AllocateMessage(size);
@@ -105,10 +109,28 @@ BaseMultiplayerClient::Send(void* buf, int size)
     Memory::Copy(buf, netMsgs[0]->m_pData, size);
 
     netMsgs[0]->m_conn = this->connectionId;
-    netMsgs[0]->m_nFlags = 0; 
+    netMsgs[0]->m_nFlags = reliable ? k_nSteamNetworkingSend_Reliable : k_nSteamNetworkingSend_Unreliable;
     
     int64* outMessageNumberOrResult = nullptr;
     this->netInterface->SendMessages(1, netMsgs, outMessageNumberOrResult);
+    delete[] netMsgs;
+}
+
+//--------------------------------------------------------------------------
+/**
+*/
+bool
+BaseMultiplayerClient::SetHostAddress(const char* address, uint16_t port)
+{
+    SteamNetworkingIPAddr addr;
+    addr.Clear();
+    if (!addr.ParseString(address) || !addr.IsIPv4())
+    {
+        return false;
+    }
+    this->hostIp = addr.GetIPv4();
+    this->hostPort = port;
+    return true;
 }
 
 //--------------------------------------------------------------------------
@@ -129,13 +151,11 @@ BaseMultiplayerClient::TryConnect()
         return false;
     }
     
-    const int NEBULA_DEFAULT_PORT = 61111;
-
     SteamNetworkingIPAddr serverAddr;
     serverAddr.Clear();
     // TODO: Implement support for casting ip to uint32_t address and uint16_t port
     //Net::IpAddress ipAddress = Net::IpAddress();
-    serverAddr.SetIPv4(this->hostIp, NEBULA_DEFAULT_PORT);
+    serverAddr.SetIPv4(this->hostIp, this->hostPort);
 
     // Start connecting
     char address[SteamNetworkingIPAddr::k_cchMaxString];

@@ -539,8 +539,8 @@ NavigationPanel::CommandNav(const Util::Array<Util::String>& args)
         SetPathTestPoint(true, end);
         const NavPath& path = PathTestPath();
         static const char* statusText[] = { "found", "partial", "no start", "no end", "failed" };
-        this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Path on %s: %s, %d corners, length %.2f, cost %.2f",
-            NavMeshLabel(PathTestNavMesh()).AsCharPtr(), statusText[(int)path.status], path.points.Size(), path.length, path.cost));
+        this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Path on %s: %s, %d corners, length %.2f, cost %.2f, %d polygons",
+            NavMeshLabel(PathTestNavMesh()).AsCharPtr(), statusText[(int)path.status], path.points.Size(), path.length, path.cost, path.polygons));
     }
     else if (verb == "obstacle")
     {

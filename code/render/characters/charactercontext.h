@@ -206,7 +206,7 @@ private:
         /// the base time is set once the clip starts playing, a clip replacing the playing one starts on the next update
         bool started;
 #if NEBULA_DEBUG
-        Util::String name;
+        Util::StringAtom name;
 #endif
     };
 

@@ -6,7 +6,12 @@
 #include "levelparser.h"
 #include "game/world.h"
 #include "game/levelextension.h"
+#include "util/tupleutility.h"
+#include "util/blob.h"
 #include "basegamefeature/managers/transformhierarchy.h"
+#include "basegamefeature/components/basegamefeature.h"
+#include "basegamefeature/components/position.h"
+#include "basegamefeature/components/orientation.h"
 
 using namespace Util;
 using namespace Math;
@@ -189,12 +194,28 @@ LevelParser::LoadEntity(const Ptr<IO::JsonReader> & reader)
 /**
 */
 void
+LevelParser::SetRootTransform(const Math::vec3& position, const Math::quat& orientation)
+{
+    this->hasRootTransform = true;
+    this->rootPosition = position;
+    this->rootOrientation = orientation;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The components are read first and added together, so a root transform can be applied to the entity's
+    Position and Orientation before the world sets any of them up: a model, light or particle effect then starts
+    where the entity stands instead of at the file's origin.
+*/
+void
 LevelParser::LoadComponents(const Ptr<IO::JsonReader>& reader, Game::Entity entity)
 {
     Util::String entityName = reader->GetOptString("name", "unnamed_entity");
 
     if (reader->SetToFirstChild("components"))
     {
+        Util::Array<Util::Tuple<Game::ComponentId, Util::Blob>> components;
+        bool isRoot = true;
         uint numChildren = reader->CurrentSize();
         for (uint childIndex = 0; childIndex < numChildren; childIndex++)
         {
@@ -211,12 +232,39 @@ LevelParser::LoadComponents(const Ptr<IO::JsonReader>& reader, Game::Entity enti
             {
                 Util::Blob componentData(MemDb::AttributeRegistry::DefaultValue(componentId), typeSize);
                 Game::ComponentSerialization::Deserialize(reader, componentId, componentData.GetPtr());
-                world->AddComponent(entity, componentId, componentData.GetPtr());
+                if (componentId == Game::GetComponentId<Game::HTransform>())
+                {
+                    isRoot = !world->IsValid(((Game::HTransform*)componentData.GetPtr())->parent);
+                }
+                components.Append(Util::MakeTuple(componentId, componentData));
             }
             else
             {
-                world->AddComponent(entity, componentId);
+                components.Append(Util::MakeTuple(componentId, Util::Blob()));
             }
+        }
+
+        for (auto& [componentId, componentData] : components)
+        {
+            if (componentData.Size() == 0)
+            {
+                world->AddComponent(entity, componentId);
+                continue;
+            }
+            if (this->hasRootTransform && isRoot)
+            {
+                if (componentId == Game::GetComponentId<Game::Position>())
+                {
+                    Math::vec3& p = *(Math::vec3*)componentData.GetPtr();
+                    p = this->rootPosition + Math::rotate(this->rootOrientation, p);
+                }
+                else if (componentId == Game::GetComponentId<Game::Orientation>())
+                {
+                    Math::quat& q = *(Math::quat*)componentData.GetPtr();
+                    q = this->rootOrientation * q;
+                }
+            }
+            world->AddComponent(entity, componentId, componentData.GetPtr());
         }
 
         reader->SetToParent();

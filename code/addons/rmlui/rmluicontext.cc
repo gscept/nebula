@@ -298,6 +298,16 @@ RmlUiContext::GetContext()
 /**
 */
 void
+RmlUiContext::SetImage(const Util::String& name, SizeT width, SizeT height, const void* premultipliedRGBA)
+{
+    n_assert(state != nullptr);
+    state->renderInterface.SetImage(name, width, height, premultipliedRGBA);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 RmlUiContext::SetDebuggerVisible(bool visible)
 {
     n_assert(state != nullptr);

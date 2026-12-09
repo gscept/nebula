@@ -48,6 +48,8 @@ NEBULA_EXPORT void RmlUiDocumentHide(uint64_t document);
 NEBULA_EXPORT void RmlUiDocumentClose(uint64_t document);
 /// check if RmlUi is running. At shutdown it stops before scripts unload
 NEBULA_EXPORT bool RmlUiIsActive();
+/// set the pixels of an image the application draws (premultiplied RGBA8, width * height * 4 bytes), shown with src="image:name"
+NEBULA_EXPORT void RmlUiSetImage(const char* name, int width, int height, const uint8_t* rgba);
 /// show or hide the RmlUi debugger
 NEBULA_EXPORT void RmlUiSetDebuggerVisible(bool visible);
 

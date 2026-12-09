@@ -101,9 +101,13 @@ AudioDevice::LoadClip(Resources::ResourceName const& name)
     {
         clip = this->wavs.Alloc();
         IO::URI uri(name.Value());
-        auto result = this->wavs.Get<WavAllocator::WAV>(clip.id).load(uri.LocalPath().AsCharPtr());
+        SoLoud::Wav* wav = new SoLoud::Wav();
+        this->wavs.Get<WavAllocator::WAV>(clip.id) = wav;
+        auto result = wav->load(uri.LocalPath().AsCharPtr());
         if (result != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
         {
+            delete wav;
+            this->wavs.Get<WavAllocator::WAV>(clip.id) = nullptr;
             this->wavs.Dealloc(clip.id);
             return ClipId::Invalid();
         }
@@ -113,9 +117,34 @@ AudioDevice::LoadClip(Resources::ResourceName const& name)
     }
 
     this->wavs.Get<WavAllocator::REFCOUNT>(clip.id)++;
-    this->wavs.Get<WavAllocator::WAV>(clip.id).set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
+    this->wavs.Get<WavAllocator::WAV>(clip.id)->set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
 
     return clip;
+}
+
+//------------------------------------------------------------------------------
+/**
+    A clip nothing uses anymore: stopped, freed, and forgotten by name
+*/
+void
+AudioDevice::FreeClip(ClipId const clip)
+{
+    SoLoud::Wav*& wav = this->wavs.Get<WavAllocator::WAV>(clip.id);
+    if (wav != nullptr)
+    {
+        soloud->stopAudioSource(*wav);
+        delete wav;
+        wav = nullptr;
+    }
+    for (IndexT i = 0; i < this->clipMap.Size(); i++)
+    {
+        if (this->clipMap.ValueAtIndex(i) == clip)
+        {
+            this->clipMap.EraseAtIndex(i);
+            break;
+        }
+    }
+    this->wavs.Dealloc(clip.id);
 }
 
 //------------------------------------------------------------------------------
@@ -131,8 +160,7 @@ AudioDevice::UnloadClip(ClipId const clip)
     refCount--;
     if (refCount == 0)
     {
-        this->wavs.Get<WavAllocator::WAV>(clip.id).~Wav();
-        this->wavs.Dealloc(clip.id);
+        this->FreeClip(clip);
     }
 }
 
@@ -159,9 +187,13 @@ AudioDevice::CreateAudioEmitter(Resources::ResourceName const& name)
     {
         clip = this->wavs.Alloc();
         IO::URI uri(name.Value());
-        auto result = this->wavs.Get<WavAllocator::WAV>(clip.id).load(uri.LocalPath().AsCharPtr());
+        SoLoud::Wav* wav = new SoLoud::Wav();
+        this->wavs.Get<WavAllocator::WAV>(clip.id) = wav;
+        auto result = wav->load(uri.LocalPath().AsCharPtr());
         if (result != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
         {
+            delete wav;
+            this->wavs.Get<WavAllocator::WAV>(clip.id) = nullptr;
             this->wavs.Dealloc(clip.id);
             return AudioEmitterId::Invalid();
         }
@@ -172,7 +204,7 @@ AudioDevice::CreateAudioEmitter(Resources::ResourceName const& name)
 
     AudioEmitterId aeid = this->emitterAllocator.Alloc();
     this->wavs.Get<WavAllocator::REFCOUNT>(clip.id)++;
-    this->wavs.Get<WavAllocator::WAV>(clip.id).set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
+    this->wavs.Get<WavAllocator::WAV>(clip.id)->set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
     this->emitterAllocator.Get<EmitterSlot::CLIPID>(aeid.id) = clip;
     this->emitterAllocator.Get<EmitterSlot::VOLUME>(aeid.id) = 1.0f;
     this->emitterAllocator.Get<EmitterSlot::MINDISTANCE>(aeid.id) = 1.0f;
@@ -195,7 +227,7 @@ AudioDevice::DestroyAudioEmitter(AudioEmitterId const id)
     refCount--;
     if (refCount == 0)
     {
-        this->wavs.Dealloc(clip.id);
+        this->FreeClip(clip);
     }
 
     this->emitterAllocator.Dealloc(id.id);
@@ -208,7 +240,7 @@ ClipInstanceId
 AudioDevice::Play(ClipId clip, float volume, float pan, bool loop, float clock)
 {
     ClipInstanceId instance;
-    auto& wav = this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::Wav& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
 
     if (clock == 0.0f)
     {
@@ -239,7 +271,7 @@ AudioDevice::PlaySpatial(
 )
 {
     ClipInstanceId instance;
-    auto& wav = this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::Wav& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
 
     if (clock > 0)
     {
@@ -265,7 +297,7 @@ AudioDevice::Play(AudioEmitterId id, bool loop)
     auto& vol = this->emitterAllocator.Get<EmitterSlot::VOLUME>(id.id);
     auto& spatialize = this->emitterAllocator.Get<EmitterSlot::SPATIALIZE>(id.id);
     auto& clock = this->emitterAllocator.Get<EmitterSlot::CLOCK>(id.id);
-    auto& wav = this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::Wav& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
 
     ClipInstanceId instance;
     if (spatialize)
@@ -317,7 +349,7 @@ AudioDevice::StopInstance(ClipInstanceId id)
 void
 AudioDevice::Stop(ClipId id)
 {
-    soloud->stopAudioSource(this->wavs.Get<WavAllocator::WAV>(id.id));
+    soloud->stopAudioSource(*this->wavs.Get<WavAllocator::WAV>(id.id));
 }
 
 //------------------------------------------------------------------------------
@@ -390,6 +422,33 @@ void
 AudioDevice::UpdatePosition(ClipInstanceId id, Math::point const& pos)
 {
     soloud->set3dSourcePosition(id.id, pos.x, pos.y, pos.z);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+AudioDevice::SetVolume(ClipInstanceId id, float volume)
+{
+    soloud->setVolume(id.id, volume);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+AudioDevice::SetAttenuation(ClipInstanceId id, uint model, float rolloff)
+{
+    soloud->set3dSourceAttenuation(id.id, model, rolloff);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+AudioDevice::SetGlobalVolume(float volume)
+{
+    soloud->setGlobalVolume(volume);
 }
 
 //------------------------------------------------------------------------------

@@ -2114,6 +2114,15 @@ World::GetComponent(Entity entity)
     );
 #endif
 
+    // A value still staged is newer than the row, which holds the default until the queue runs: an Init run
+    // while its entity's components are staged, a particle effect's or a physics actor's, reads where the
+    // entity is placed rather than the origin
+    const void* staged = this->FindStagedComponent(entity, Game::GetComponentId<Game::Position>());
+    if (staged != nullptr)
+    {
+        return *(const Game::Position*)staged;
+    }
+
     EntityMapping mapping = this->GetEntityMapping(entity);
 
     // This is a bit hacky, but we currently assume that position is always in column 1
@@ -2136,6 +2145,15 @@ World::GetComponent(Entity entity)
         "Getting components from entities while executing an async processor is currently not supported!"
     );
 #endif
+
+    // A value still staged is newer than the row, which holds the default until the queue runs: an Init run
+    // while its entity's components are staged, a particle effect's or a physics actor's, reads where the
+    // entity is placed rather than the origin
+    const void* staged = this->FindStagedComponent(entity, Game::GetComponentId<Game::Orientation>());
+    if (staged != nullptr)
+    {
+        return *(const Game::Orientation*)staged;
+    }
 
     EntityMapping mapping = this->GetEntityMapping(entity);
 
@@ -2160,6 +2178,15 @@ World::GetComponent(Entity entity)
     );
 #endif
 
+    // A value still staged is newer than the row, which holds the default until the queue runs: an Init run
+    // while its entity's components are staged, a particle effect's or a physics actor's, reads where the
+    // entity is placed rather than the origin
+    const void* staged = this->FindStagedComponent(entity, Game::GetComponentId<Game::Scale>());
+    if (staged != nullptr)
+    {
+        return *(const Game::Scale*)staged;
+    }
+
     EntityMapping mapping = this->GetEntityMapping(entity);
 
     // This is a bit hacky, but we currently assume that scale is always in column 3
@@ -2182,6 +2209,14 @@ World::SetComponent(Entity entity, Game::Position const& value)
         "Settings components in arbitrary entities while executing an async processor is currently not supported!"
     );
 #endif
+
+    // A value still staged is copied over the row when the queue runs, so it is set as well, or this write
+    // would be lost and GetComponent, which reads the staged value first, would not see it
+    void* staged = this->FindStagedComponent(entity, Game::GetComponentId<Game::Position>());
+    if (staged != nullptr)
+    {
+        *(Game::Position*)staged = value;
+    }
 
     EntityMapping mapping = this->GetEntityMapping(entity);
 
@@ -2211,6 +2246,14 @@ World::SetComponent(Entity entity, Game::Orientation const& value)
     );
 #endif
 
+    // A value still staged is copied over the row when the queue runs, so it is set as well, or this write
+    // would be lost and GetComponent, which reads the staged value first, would not see it
+    void* staged = this->FindStagedComponent(entity, Game::GetComponentId<Game::Orientation>());
+    if (staged != nullptr)
+    {
+        *(Game::Orientation*)staged = value;
+    }
+
     EntityMapping mapping = this->GetEntityMapping(entity);
 
     // This is a bit hacky, but we currently assume that orientation is always in column 2
@@ -2238,6 +2281,14 @@ World::SetComponent(Entity entity, Game::Scale const& value)
         "Settings components in arbitrary entities while executing an async processor is currently not supported!"
     );
 #endif
+
+    // A value still staged is copied over the row when the queue runs, so it is set as well, or this write
+    // would be lost and GetComponent, which reads the staged value first, would not see it
+    void* staged = this->FindStagedComponent(entity, Game::GetComponentId<Game::Scale>());
+    if (staged != nullptr)
+    {
+        *(Game::Scale*)staged = value;
+    }
 
     EntityMapping mapping = this->GetEntityMapping(entity);
 

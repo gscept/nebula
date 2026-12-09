@@ -98,6 +98,21 @@ namespace NavigationFeature
         /// <summary>Gives the surface under an obstacle back.</summary>
         public static bool RemoveObstacle(string agentKind, uint obstacle) => Native.RemoveObstacle(agentKind, obstacle);
 
+        /// <summary>
+        /// A door on the navmesh of an agent kind (baked with a tile cache): the polygons of an area whose centre is in a
+        /// box turned by yRotation radians around the up axis like an entity is. A closed door leaves them out of paths
+        /// and agents walk around it, without rebuilding the navmesh, so it is cheap to open and close often. The area
+        /// has to be marked over the box when the navmesh is baked. Takes effect from the next frame. Returns the door, 0 if it can't.
+        /// </summary>
+        public static uint AddDoor(string agentKind, string area, Vector3 center, Vector3 halfExtents, float yRotation, bool open)
+            => Native.AddDoor(agentKind, area, center, halfExtents, yRotation, open);
+
+        /// <summary>Opens or closes a door.</summary>
+        public static bool SetDoorOpen(string agentKind, uint door, bool open) => Native.SetDoorOpen(agentKind, door, open);
+
+        /// <summary>Removes a door, its polygons are open again.</summary>
+        public static bool RemoveDoor(string agentKind, uint door) => Native.RemoveDoor(agentKind, door);
+
         private static class Native
         {
             [DllImport("__Internal", EntryPoint = "Nav_SetMoveTarget")]
@@ -128,6 +143,18 @@ namespace NavigationFeature
             [DllImport("__Internal", EntryPoint = "Nav_Raycast")]
             [return: MarshalAs(UnmanagedType.U1)]
             public static extern bool Raycast([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 start, Vector3 end, [Out] float[] hit);
+
+            [DllImport("__Internal", EntryPoint = "Nav_AddDoor")]
+            public static extern uint AddDoor([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, [MarshalAs(UnmanagedType.LPUTF8Str)] string area,
+                Vector3 center, Vector3 halfExtents, float yRotation, [MarshalAs(UnmanagedType.U1)] bool open);
+
+            [DllImport("__Internal", EntryPoint = "Nav_SetDoorOpen")]
+            [return: MarshalAs(UnmanagedType.U1)]
+            public static extern bool SetDoorOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, uint door, [MarshalAs(UnmanagedType.U1)] bool open);
+
+            [DllImport("__Internal", EntryPoint = "Nav_RemoveDoor")]
+            [return: MarshalAs(UnmanagedType.U1)]
+            public static extern bool RemoveDoor([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, uint door);
 
             [DllImport("__Internal", EntryPoint = "Nav_RemoveObstacle")]
             [return: MarshalAs(UnmanagedType.U1)]

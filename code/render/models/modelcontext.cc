@@ -692,10 +692,11 @@ ModelContext::ChangeMaterial(const Graphics::GraphicsEntityId id, IndexT node, c
     NodeInstances.renderable.nodeMaterials[index] = material;
     NodeInstances.renderable.nodeMaterialTemplates[index] = MaterialGetTemplate(material);
 
+    // The bits below the sort code identify the node, keep them so a node's instances still sort together
     auto sortCode = Materials::MaterialGetSortCode(material);
     n_assert(sortCode < 0xFFF0000000000000);
-    uint64_t sortId = ((uint64_t)sortCode << 52);
-    NodeInstances.renderable.nodeSortId[index] = sortId;
+    const uint64_t nodeBits = NodeInstances.renderable.nodeSortId[index] & ((1ull << 52) - 1);
+    NodeInstances.renderable.nodeSortId[index] = ((uint64_t)sortCode << 52) | nodeBits;
 }
 
 #if WITH_NEBULA_EDITOR
