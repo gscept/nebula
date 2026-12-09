@@ -44,11 +44,10 @@ namespace Nebula
 
                 if (newField.IsInitOnly)
                 {
-                    if (!this.MigrateIntoReadonlyContainer(oldField.GetValue(null), newField.GetValue(null)))
-                    {
-                        throw new InvalidOperationException("Static readonly field '" + oldType.FullName + "." + oldField.Name + "' cannot be replaced during hot reload.");
-                    }
-
+                    // A readonly field cannot be assigned, so only a container or a plugin object is filled in
+                    // place. Anything else (a Vector3, a Random, a constant that was edited) keeps the value the
+                    // static constructor of the new assembly gave it, which is what the field is meant to hold
+                    this.MigrateIntoReadonlyContainer(oldField.GetValue(null), newField.GetValue(null));
                     continue;
                 }
                 newField.SetValue(null, this.MigrateValue(oldField.GetValue(null), newField.FieldType));

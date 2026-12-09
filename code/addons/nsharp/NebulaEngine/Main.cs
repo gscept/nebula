@@ -1,6 +1,7 @@
 #define NEBULA_HOTRELOAD
 
 using System;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -207,6 +208,7 @@ namespace NebulaEngine
                 consoleWriter.WriteEvent += ConsoleEvents.WriteFunc;
                 consoleWriter.WriteLineEvent += ConsoleEvents.WriteLineFunc;
                 Console.SetOut(consoleWriter);
+                Console.SetError(TextWriter.Synchronized(new ErrorWriter()));
 
 #if NEBULA_HOTRELOAD
                 string path = Marshal.PtrToStringUTF8(pluginPath, pluginPathLength);

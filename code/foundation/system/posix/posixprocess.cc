@@ -117,12 +117,13 @@ UpdateStreams(PosixProcess& process)
 void
 CloseStreams(PosixProcess& process)
 {
-    if (process.stdoutCaptureStream.isvalid())
+    // IsProcessRunning() closes them when it sees the process end, and WaitForProcess() closes them again
+    if (process.stdoutCaptureStream.isvalid() && process.stdoutCaptureStream->IsOpen())
     {
         process.stdoutCaptureStream->Close();
     }
 
-    if (process.stderrCaptureStream.isvalid())
+    if (process.stderrCaptureStream.isvalid() && process.stderrCaptureStream->IsOpen())
     {
         process.stderrCaptureStream->Close();
     }

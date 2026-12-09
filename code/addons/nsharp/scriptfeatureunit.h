@@ -12,6 +12,9 @@
 #include "threading/safequeue.h"
 #include "util/array.h"
 #include "util/dictionary.h"
+#include "system/process.h"
+#include "timing/timer.h"
+#include "io/memorystream.h"
 
 //------------------------------------------------------------------------------
 namespace Scripting
@@ -58,6 +61,27 @@ private:
     Threading::SafeQueue<Util::String> reloadQueue;
     Util::Array<Util::String> reloads;
     Util::String reloadWatchPath;
+
+    /// Read <assembly>.build.json next to the plugin and watch the source folders it lists
+    void SetupCompileOnSave(Util::String const& pluginPath);
+    /// Start a build once the sources have been quiet for a moment, and report a build that finished
+    void UpdateCompileOnSave();
+    /// Report the result of the build that just ended
+    void FinishCompile();
+
+    // Compile on save. The watcher thread queues the names of changed sources, the main thread runs the
+    // build as a child process and polls it, so a build never stalls a frame. A change while a build runs
+    // starts another one after it
+    Threading::SafeQueue<Util::String> changedSources;
+    Util::Array<Util::String> changedSourceNames;
+    Util::Array<Util::String> sourceWatchPaths;
+    Util::String compileExe;
+    Util::String compileArgs;
+    Util::String compileName;
+    bool compilePending;
+    Timing::Timer compileQuietTimer;
+    System::ProcessId compileProcess;
+    Ptr<IO::MemoryStream> compileOutput;
 
     /// Register a world with the managed mirror. Sets the entity callback, seeds the queue with the
     /// entities that already exist in the world, and remembers the entity count for the next decay sweep.

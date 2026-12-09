@@ -71,6 +71,7 @@ StartProcess(const ProcessStartInfo& createInfo)
     HANDLE& stderrWrite = processIdAllocator.Get<Process_StderrWrite>(id);
     processIdAllocator.Set<Process_StdoutStream>(id, createInfo.outputStream);
     processIdAllocator.Set<Process_StderrStream>(id, createInfo.errorStream);
+    processIdAllocator.Set<Process_ExitCode>(id, 0);
     Util::String& asyncBuffer = processIdAllocator.Get<Process_AsyncBuffer>(id);
     if (asyncBuffer.Length() < 4096)
     {
@@ -266,10 +267,17 @@ IsProcessRunning(ProcessId processId)
     }
     PROCESS_INFORMATION& processInfo = processIdAllocator.Get<Process_LaunchInfo>(processId.id);
 
+    // A process this has seen end has had its handles closed. WaitForProcess() still returns its exit code
+    if (processInfo.hProcess == NULL)
+    {
+        return false;
+    }
+
     DWORD exitCode = 0;
     GetExitCodeProcess(processInfo.hProcess, &exitCode);
     if (exitCode != STILL_ACTIVE)
     {
+        processIdAllocator.Set<Process_ExitCode>(processId.id, exitCode);
         UpdateProcessStreams(processId);
 
         HANDLE& stdoutRead = processIdAllocator.Get<Process_StdoutRead>(processId.id);
@@ -293,6 +301,7 @@ IsProcessRunning(ProcessId processId)
             CloseHandle(stderrWrite);
         }
         CloseHandle(processInfo.hProcess);
+        processInfo.hProcess = NULL;
 
         return false;
     }
@@ -311,6 +320,15 @@ WaitForProcess(ProcessId processId)
         return 0;
     }
     PROCESS_INFORMATION& processInfo = processIdAllocator.Get<Process_LaunchInfo>(processId.id);
+
+    // IsProcessRunning() has seen it end and cleaned up already
+    if (processInfo.hProcess == NULL)
+    {
+        DWORD finishedExitCode = processIdAllocator.Get<Process_ExitCode>(processId.id);
+        processIdAllocator.Get<Process_AsyncBuffer>(processId.id).Clear();
+        processIdAllocator.Dealloc(processId.id);
+        return finishedExitCode;
+    }
 
     // wait until process exits
     WaitForSingleObject(processInfo.hProcess, INFINITE);

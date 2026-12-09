@@ -242,6 +242,30 @@ namespace Nebula
                 return Object.Equals(source, destination);
             }
 
+            // An array is fixed size, so it is filled element by element rather than through IList.Add. One
+            // whose shape changed keeps the new array, as the code that sized it has changed too
+            if (destination is Array destinationArray && source is Array sourceArray)
+            {
+                if (!HaveSameShape(sourceArray, destinationArray))
+                {
+                    return false;
+                }
+
+                int rank = sourceArray.Rank;
+                int[] lengths = new int[rank];
+                int[] lowerBounds = new int[rank];
+                for (int i = 0; i < rank; i++)
+                {
+                    lengths[i] = sourceArray.GetLength(i);
+                    lowerBounds[i] = sourceArray.GetLowerBound(i);
+                }
+
+                Type elementType = destinationArray.GetType().GetElementType();
+                int[] indices = (int[])lowerBounds.Clone();
+                this.replacements[source] = destination;
+                this.work.Enqueue(() => this.PopulateArray(sourceArray, destinationArray, elementType, lengths, lowerBounds, indices));
+                return true;
+            }
             if (destination is IList destinationList && source is IList sourceList)
             {
                 destinationList.Clear();
@@ -264,6 +288,23 @@ namespace Nebula
                 return true;
             }
             return false;
+        }
+
+        private static bool HaveSameShape(Array source, Array destination)
+        {
+            if (source.Rank != destination.Rank)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < source.Rank; i++)
+            {
+                if (source.GetLength(i) != destination.GetLength(i) || source.GetLowerBound(i) != destination.GetLowerBound(i))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private object ConstructCollection(Type type, object comparer)

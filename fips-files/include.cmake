@@ -586,6 +586,33 @@ ${project_references}  </ItemGroup>\n\
   }\n\
 }\n")
 
+    # What a running game needs to rebuild the assembly when a source changes (compile on save): the folders
+    # the hand-written sources live in, and the command that builds the project. It sits next to the assembly
+    # as <name>.build.json. Generated sources are left out, they are rebuilt by the build that generates them
+    set(source_dirs "")
+    foreach(csfile IN LISTS DOTNET_PROJECT_SOURCES)
+        get_filename_component(source_dir "${csfile}" DIRECTORY)
+        get_filename_component(source_dir "${source_dir}" ABSOLUTE)
+        list(APPEND source_dirs "${source_dir}")
+    endforeach()
+    list(REMOVE_DUPLICATES source_dirs)
+    set(source_dirs_json "")
+    foreach(source_dir IN LISTS source_dirs)
+        if(source_dirs_json)
+            string(APPEND source_dirs_json ",\n")
+        endif()
+        string(APPEND source_dirs_json "    \"${source_dir}\"")
+    endforeach()
+    file(GENERATE OUTPUT "${DOTNET_PROJECT_OUTPUT_DIR}/${DOTNET_PROJECT_NAME}.build.json" CONTENT
+"{\n\
+  \"dotnet\": \"${DOTNET_EXE}\",\n\
+  \"project\": \"${project_file}\",\n\
+  \"configuration\": \"${CMAKE_BUILD_TYPE}\",\n\
+  \"sources\": [\n\
+${source_dirs_json}\n\
+  ]\n\
+}\n")
+
     add_custom_target(${managed_target} ALL
         COMMAND ${DOTNET_EXE} build "${project_file}" --configuration ${CMAKE_BUILD_TYPE} --nologo
         DEPENDS ${DOTNET_PROJECT_DEPENDS}

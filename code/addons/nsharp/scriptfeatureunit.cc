@@ -11,6 +11,9 @@
 #include "coreclr_delegates.h"
 #include "propertyextension.h"
 #include "memoryprofile.h"
+#include "io/ioserver.h"
+#include "io/jsonreader.h"
+#include "io/textreader.h"
 #if WITH_NEBULA_EDITOR
 #include "editor/scripteditor.h"
 #endif
@@ -43,7 +46,8 @@ ScriptFeatureUnit::ScriptFeatureUnit() :
     clearWorldEntry("NebulaEngine.AppEntry::ClearWorld()"),
     flushEntityCreates(nullptr),
     collectGarbage(nullptr),
-    clearWorld(nullptr)
+    clearWorld(nullptr),
+    compilePending(false)
 {
     __ConstructSingleton;
 }
@@ -171,6 +175,10 @@ ScriptFeatureUnit::OnActivate()
                 watchFlags,
                 reloadFileFunc
             );
+
+#if !PUBLIC_BUILD
+            this->SetupCompileOnSave(pluginPath);
+#endif
         }
 
         this->flushEntityCreates = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->flushEntityCreateQueueEntry);
@@ -220,6 +228,194 @@ ScriptFeatureUnit::OnActivate()
 
 //------------------------------------------------------------------------------
 /**
+    The build writes <assembly>.build.json next to the assembly: the dotnet executable, the project, the
+    configuration and the folders the sources are in. A packaged game has no such file, and then nothing
+    is watched. The build is run with --no-dependencies, so the engine assemblies the running game has
+    loaded are never written to, and with --no-restore, as the build that made the file has restored.
+*/
+void
+ScriptFeatureUnit::SetupCompileOnSave(Util::String const& pluginPath)
+{
+    Util::String buildFile = pluginPath;
+    buildFile.StripFileExtension();
+    buildFile.Append(".build.json");
+    if (!IO::FileExists(buildFile))
+    {
+        return;
+    }
+
+    Ptr<IO::JsonReader> reader = IO::JsonReader::Create();
+    reader->SetStream(IO::CreateStream(buildFile));
+    if (!reader->Open())
+    {
+        n_warning("[NSharp] Could not read '%s', C# sources are not compiled on save\n", buildFile.AsCharPtr());
+        return;
+    }
+
+    Util::String project;
+    Util::String configuration;
+    Util::Array<Util::String> sources;
+    reader->Get(this->compileExe, "dotnet");
+    reader->Get(project, "project");
+    reader->Get(configuration, "configuration");
+    reader->Get(sources, "sources");
+    reader->Close();
+
+    if (this->compileExe.IsEmpty() || project.IsEmpty() || sources.IsEmpty())
+    {
+        n_warning("[NSharp] '%s' is incomplete, C# sources are not compiled on save\n", buildFile.AsCharPtr());
+        return;
+    }
+
+    this->compileName = pluginPath.ExtractFileName();
+    this->compileName.StripFileExtension();
+    this->compileArgs = Util::String::Sprintf(
+        "build \"%s\" --nologo --no-restore --no-dependencies -v:quiet -clp:NoSummary", project.AsCharPtr());
+    if (configuration.IsValid())
+    {
+        this->compileArgs.Append(Util::String::Sprintf(" --configuration %s", configuration.AsCharPtr()));
+    }
+
+    auto sourceChanged = [this](IO::WatchEvent const& event)
+    {
+        if (event.file.CheckFileExtension("cs"))
+        {
+            this->changedSources.Enqueue(event.file);
+        }
+    };
+
+    // An editor saves in place, or writes a new file and renames it over the old one
+    Util::BitField<8> watchFlags;
+    watchFlags.SetBit(IO::WatchFlags::NameChanged);
+    watchFlags.SetBit(IO::WatchFlags::Write);
+    watchFlags.SetBit(IO::WatchFlags::Creation);
+
+    for (IndexT i = 0; i < sources.Size(); i++)
+    {
+        // The watcher keeps one watch per folder, and the folder of the assembly is watched for the reload
+        if (sources[i] == this->reloadWatchPath || IO::FileWatcher::Instance()->IsWatched(sources[i]))
+        {
+            continue;
+        }
+        IO::FileWatcher::Instance()->Watch(sources[i], false, watchFlags, sourceChanged);
+        this->sourceWatchPaths.Append(sources[i]);
+    }
+    this->compileQuietTimer.Start();
+    n_printf("[NSharp] Compiling %s when its C# sources change\n", this->compileName.AsCharPtr());
+}
+
+//------------------------------------------------------------------------------
+/**
+    A save comes as several events, and saving many files at once as many more, so the build starts once
+    nothing has changed for a moment. A build that succeeds writes the assembly, which the reload picks up.
+*/
+void
+ScriptFeatureUnit::UpdateCompileOnSave()
+{
+    if (this->sourceWatchPaths.IsEmpty())
+    {
+        return;
+    }
+
+    this->changedSources.DequeueAll(this->changedSourceNames);
+    if (!this->changedSourceNames.IsEmpty())
+    {
+        this->compilePending = true;
+        this->compileQuietTimer.Reset();
+        this->changedSourceNames.Clear();
+    }
+
+    if (this->compileProcess != System::InvalidProcessId)
+    {
+        if (System::IsProcessRunning(this->compileProcess))
+        {
+            return;
+        }
+        this->FinishCompile();
+    }
+
+    const Timing::Time quietTime = 0.3;
+    if (!this->compilePending || this->compileQuietTimer.GetTime() < quietTime)
+    {
+        return;
+    }
+
+    this->compilePending = false;
+    this->compileOutput = IO::MemoryStream::Create();
+
+    System::ProcessStartInfo startInfo;
+    startInfo.exePath = this->compileExe;
+    startInfo.args = this->compileArgs;
+    startInfo.consoleWindow = false;
+    startInfo.outputStream = this->compileOutput;
+    this->compileProcess = System::StartProcess(startInfo);
+    if (this->compileProcess == System::InvalidProcessId)
+    {
+        n_warning("[NSharp] Could not start '%s' to compile %s\n", this->compileExe.AsCharPtr(), this->compileName.AsCharPtr());
+        this->compileOutput = nullptr;
+        return;
+    }
+    n_printf("[NSharp] Compiling %s\n", this->compileName.AsCharPtr());
+}
+
+//------------------------------------------------------------------------------
+/**
+    MSBuild writes errors and warnings to its standard output. Only the errors are passed on: the warnings
+    are the same ones every build prints, and would bury the error that stopped this one.
+*/
+void
+ScriptFeatureUnit::FinishCompile()
+{
+    uint exitCode = System::WaitForProcess(this->compileProcess);
+    this->compileProcess = System::InvalidProcessId;
+
+    Util::String errors;
+    SizeT numErrors = 0;
+    if (this->compileOutput.isvalid() && this->compileOutput->GetSize() > 0)
+    {
+        this->compileOutput->SetAccessMode(IO::Stream::ReadAccess);
+        Ptr<IO::TextReader> reader = IO::TextReader::Create();
+        reader->SetStream(this->compileOutput);
+        if (reader->Open())
+        {
+            while (!reader->Eof())
+            {
+                Util::String line = reader->ReadLine();
+                if (line.FindStringIndex(": error ") != InvalidIndex)
+                {
+                    // MSBuild ends a line with the project it came from, which is always this one
+                    IndexT projectIndex = line.FindStringIndex(" [");
+                    if (projectIndex != InvalidIndex && line.EndsWithString("]"))
+                    {
+                        line.TerminateAtIndex(projectIndex);
+                    }
+                    line.Trim(" \r\t");
+                    errors.Append("\n    ");
+                    errors.Append(line);
+                    numErrors++;
+                }
+            }
+            reader->Close();
+        }
+    }
+    this->compileOutput = nullptr;
+
+    if (exitCode == 0)
+    {
+        n_printf("[NSharp] Compiled %s\n", this->compileName.AsCharPtr());
+    }
+    else if (numErrors > 0)
+    {
+        n_warning("[NSharp] %s did not compile, %d error(s):%s\n", this->compileName.AsCharPtr(), numErrors, errors.AsCharPtr());
+    }
+    else
+    {
+        n_warning("[NSharp] Compiling %s failed with exit code %d\n", this->compileName.AsCharPtr(), exitCode);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 ScriptFeatureUnit::OnDeactivate()
@@ -232,6 +428,21 @@ ScriptFeatureUnit::OnDeactivate()
     if (IO::FileWatcher::HasInstance() && !this->reloadWatchPath.IsEmpty())
     {
         IO::FileWatcher::Instance()->Unwatch(this->reloadWatchPath);
+    }
+    if (IO::FileWatcher::HasInstance())
+    {
+        for (IndexT i = 0; i < this->sourceWatchPaths.Size(); i++)
+        {
+            IO::FileWatcher::Instance()->Unwatch(this->sourceWatchPaths[i]);
+        }
+    }
+    this->sourceWatchPaths.Clear();
+
+    // A build still running is waited for, so it does not outlive the game. Its result is dropped
+    if (this->compileProcess != System::InvalidProcessId)
+    {
+        System::WaitForProcess(this->compileProcess);
+        this->compileProcess = System::InvalidProcessId;
     }
 
     for (IndexT i = 0; i < this->worldEntityCounts.Size(); i++)
@@ -313,6 +524,8 @@ ScriptFeatureUnit::OnBeginFrame()
 {
     if (this->engineAssemblyId == Scripting::AssemblyId::Invalid())
         return;
+
+    this->UpdateCompileOnSave();
 
     this->reloadQueue.DequeueAll(this->reloads);
 

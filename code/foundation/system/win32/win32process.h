@@ -28,7 +28,8 @@ enum
     Process_NumAsyncBytesAvailable,
     Process_StdoutStream,
     Process_StderrStream,
-    Process_AsyncBuffer
+    Process_AsyncBuffer,
+    Process_ExitCode
 };
 
 typedef Ids::IdAllocator<
@@ -41,7 +42,8 @@ typedef Ids::IdAllocator<
     DWORD,
     Ptr<IO::Stream>,
     Ptr<IO::Stream>,
-    Util::String
+    Util::String,
+    DWORD
 > ProcessIdAllocator;
 extern ProcessIdAllocator processIdAllocator;
 
