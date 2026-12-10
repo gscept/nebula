@@ -69,6 +69,16 @@
 				"description": "Three plain numbers: a curve over time that gives a value."
 			}
 		},
+		"TestRefHolder": {
+			"target": {
+				"type": "entity",
+				"description": "References an entity that is part of the same level."
+			},
+			"outside": {
+				"type": "entity",
+				"description": "References an entity that is not part of the level."
+			}
+		},
 		"MyFlag": {},
 		"TestEmptyStruct": {}
 	}

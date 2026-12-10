@@ -15,7 +15,6 @@
 #include "core/ptr.h"
 #include "core/refcounted.h"
 #include "neweditor/model/editcommand.h"
-#include "neweditor/model/scenedocument.h"
 #include "neweditor/model/scene.h"
 #include "game/componentid.h"
 #include "game/entity.h"

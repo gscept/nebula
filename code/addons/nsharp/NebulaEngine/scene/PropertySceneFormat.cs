@@ -12,23 +12,23 @@ using Nebula.Game;
 namespace Nebula
 {
     /// <summary>
-    /// The level format's contribution for managed properties.
+    /// The scene format's contribution for managed properties.
     ///
     /// The native side treats what this produces as text it does not interpret: it writes the text as a
     /// node under the entity, and it hands the text it read back here. That is what lets a property hold
-    /// anything the json writer can express, and what lets a level written with this extension still be
+    /// anything the json writer can express, and what lets a scene written with this extension still be
     /// saved by a build that does not have it.
     ///
     /// Entity references inside a property are written as the guid the file names the target by, and read
-    /// back through the map the file gives. The level format cannot resolve them on its own, because it does
+    /// back through the map the file gives. The scene format cannot resolve them on its own, because it does
     /// not read this text, so it hands the map here before the call that needs it. Without a map a reference
     /// writes as null, which is what a build that has no file to resolve against gets.
     /// </summary>
-    public static class PropertyLevelFormat
+    public static class PropertySceneFormat
     {
         private static readonly Dictionary<string, Type> propertyTypes = [];
 
-        // The file's guid map, both ways. Built from the pairs the level format hands over, because the
+        // The file's guid map, both ways. Built from the pairs the scene format hands over, because the
         // format's container is not something this side can read
         private static readonly Dictionary<string, UInt64> refByGuid = [];
         private static readonly Dictionary<UInt64, string> guidByRef = [];
@@ -84,7 +84,7 @@ namespace Nebula
         [DllImport("__Internal", EntryPoint = "PropertyExtension_ClearNames")]
         private static extern void ClearNamesCall();
 
-        static PropertyLevelFormat()
+        static PropertySceneFormat()
         {
             jsonOptions.Converters.Add(new Vector2Converter());
             jsonOptions.Converters.Add(new Vector3Converter());
@@ -95,7 +95,7 @@ namespace Nebula
         }
 
         /// <summary>
-        /// The file's guid map, as "guid:entityId" pairs. This is the only way the level format can give it
+        /// The file's guid map, as "guid:entityId" pairs. This is the only way the scene format can give it
         /// here, because it does not read this text and cannot know which parts of it name entities. It is
         /// only valid for the duration of the call that sets it.
         /// </summary>
@@ -176,7 +176,7 @@ namespace Nebula
         }
 
         /// <summary>
-        /// The keys one text carries, as "property.field" paths. The level format cannot see inside the text,
+        /// The keys one text carries, as "property.field" paths. The scene format cannot see inside the text,
         /// so this is how it knows which part of it an entity authored.
         /// </summary>
         public static List<string> CollectKeys(string text)
@@ -207,7 +207,7 @@ namespace Nebula
                 }
             }
 
-            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // Sorted, because every writer here produces the same order and the scene format compares texts as
             // bytes. An order that differed between the writers would read as a change no value made
             keys.Sort((left, right) => string.CompareOrdinal(left, right));
 
@@ -220,7 +220,7 @@ namespace Nebula
         }
 
         /// <summary>
-        /// The entity references one text carries, as "path\tguid" lines. The level format cannot see inside
+        /// The entity references one text carries, as "path\tguid" lines. The scene format cannot see inside
         /// the text, so this is how it knows which parts of it name entities, and it is what lets it put its
         /// own file's guids back into the text.
         ///
@@ -283,7 +283,7 @@ namespace Nebula
                 }
             }
 
-            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // Sorted, because every writer here produces the same order and the scene format compares texts as
             // bytes. An order that differed between the writers would read as a change no value made
             lines.Sort((left, right) => string.CompareOrdinal(left, right));
 
@@ -341,7 +341,7 @@ namespace Nebula
                 return text;
             }
 
-            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // Sorted, because every writer here produces the same order and the scene format compares texts as
             // bytes. A property is written with its fields in name order, and the properties in name order
             List<string> names = [];
             foreach (KeyValuePair<string, JsonNode> entry in obj)
@@ -415,7 +415,7 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not remap refs: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not remap refs: " + exception);
                 return 0;
             }
         }
@@ -488,7 +488,7 @@ namespace Nebula
                 byProperty[propertyName].Add(key.Substring(split + 1));
             }
 
-            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // Sorted, because every writer here produces the same order and the scene format compares texts as
             // bytes. A property is written with its fields in name order, and the properties in name order
             List<string> names = [];
             foreach (KeyValuePair<string, List<string>> entry in byProperty)
@@ -596,7 +596,7 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not resolve keys: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not resolve keys: " + exception);
                 return 0;
             }
         }
@@ -624,7 +624,7 @@ namespace Nebula
                 return;
             }
 
-            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // Sorted, because every writer here produces the same order and the scene format compares texts as
             // bytes. An order that differed between the writers would read as a change no value made
             List<string> names = [];
             foreach (KeyValuePair<string, JsonNode> entry in baseObj)
@@ -713,7 +713,7 @@ namespace Nebula
         }
 
         /// <summary>
-        /// The property types of an assembly, by the name the level file carries them under.
+        /// The property types of an assembly, by the name the scene file carries them under.
         /// </summary>
         public static void RegisterAssembly(Assembly assembly)
         {
@@ -802,13 +802,13 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not write entity: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not write entity: " + exception);
                 return 0;
             }
         }
 
         /// <summary>
-        /// The entity's text with only the keys it authored, as the newline separated paths the level format
+        /// The entity's text with only the keys it authored, as the newline separated paths the scene format
         /// holds for it. This is what a linked entity writes: the rest of it is what its prefab chain gives,
         /// and writing the whole value here would make the instance stop following the prefab.
         /// </summary>
@@ -838,7 +838,7 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not write entity keys: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not write entity keys: " + exception);
                 return 0;
             }
         }
@@ -919,7 +919,7 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not read entity: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not read entity: " + exception);
                 return 0;
             }
         }
@@ -962,7 +962,7 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not record change: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not record change: " + exception);
             }
         }
 
@@ -1038,7 +1038,7 @@ namespace Nebula
             }
             catch (Exception exception)
             {
-                Console.Error.WriteLine("[NSharp] Property level format could not draw properties: " + exception);
+                Console.Error.WriteLine("[NSharp] Property scene format could not draw properties: " + exception);
             }
         }
 
@@ -1418,7 +1418,7 @@ namespace Nebula
             Type type = GetPropertyType(propertyName);
             if (type == null)
             {
-                Console.Error.WriteLine("[NSharp] Property level format does not know property '" + propertyName + "'");
+                Console.Error.WriteLine("[NSharp] Property scene format does not know property '" + propertyName + "'");
                 return 0;
             }
 
@@ -1482,7 +1482,7 @@ namespace Nebula
             return type;
         }
 
-        // The same text as a string. The level format writes into a buffer the native side owns, which is
+        // The same text as a string. The scene format writes into a buffer the native side owns, which is
         // what the byte array is for, and this is the shape the test reads
         public static string BuildJsonText(Nebula.Game.Entity entity, HashSet<string> keys)
         {
@@ -1490,7 +1490,7 @@ namespace Nebula
         }
 
         // The properties in name order. Sorted rather than left in the order they were added, because every
-        // writer here produces the same order and the level format compares texts as bytes. An order that
+        // writer here produces the same order and the scene format compares texts as bytes. An order that
         // differed between the writers would read as a change no value made
         private static List<Nebula.Game.Property> SortedProperties(Nebula.Game.Entity entity)
         {
@@ -1543,7 +1543,7 @@ namespace Nebula
             {
                 writer.WriteStartObject();
 
-                // Sorted, because every writer here produces the same order and the level format compares
+                // Sorted, because every writer here produces the same order and the scene format compares
                 // texts as bytes. An absent node has no property to read its name from, so it joins the
                 // order by its name
                 int absentIndex = 0;
@@ -1709,7 +1709,7 @@ namespace Nebula
             return fields;
         }
 
-        // An entity reference, as the guid the file names the target by. Written through the map the level
+        // An entity reference, as the guid the file names the target by. Written through the map the scene
         // format set, because a reference is only something the file can carry when the file has a record for
         // the target, and read back through the same map.
         private sealed class EntityConverter : JsonConverter<Nebula.Game.Entity>

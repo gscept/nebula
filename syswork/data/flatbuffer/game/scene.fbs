@@ -1,0 +1,78 @@
+//------------------------------------------------------------------------------
+//
+//    Scene format
+//
+//    (C) 2024 Individual contributors, see AUTHORS file
+
+namespace Game.Serialization;
+
+enum ComponentFieldFeature : byte 
+{ 
+    Undefined = 0, // This just means: treat it as nothing special
+    EntityId = 1,
+    StringAtom
+}
+
+table ComponentField
+{
+    name : string; 
+    feature : ComponentFieldFeature;
+    // The reflected type name and byte offset of the field. The loader checks these against the
+    // component it has, so a component that changed since the file was made is caught instead of
+    // its bytes being read as the new layout.
+    type_name : string;
+    byte_offset : uint;
+}
+
+table ComponentDescription
+{
+    name : string;
+    size : uint;
+    fields : [ComponentField];
+}
+
+table Column
+{
+    bytes : [ubyte];
+}
+
+// One entity's data for one scene extension. The text is opaque to the format: it is exactly what
+// the extension captured when the file was made, and it is handed back to the extension as it is.
+table EntityExtension
+{
+    row : uint; // row within this entity group
+    name : uint; // index into Scene.strings
+    text : [ubyte]; // the captured payload, with its terminating zero
+}
+
+// A guid the authored file named an entity by, and where that entity sits in this scene. Extension
+// texts name entities by guid, and this is how a runtime resolves which instantiated entity each
+// guid stands for.
+table GuidRef
+{
+    guid : string;
+    entity : uint; // flat entity index: rows of the earlier tables, plus the row in its own table
+}
+
+table EntityGroup
+{
+    components : [uint]; // index in Scene.components
+    num_rows : uint;
+    columns : [Column];
+    extensions : [EntityExtension];
+}
+
+table Scene
+{
+    // Format version. Files made before versions existed read back as 0 and are rejected, so the
+    // loader only ever sees the layout it knows.
+    version : uint;
+    component_descriptions : [ComponentDescription];
+    tables : [EntityGroup];
+    strings : [string]; // all strings used in components
+    extension_refs : [GuidRef];
+}
+
+root_type Scene;
+file_identifier "NSCN";
+file_extension "nscn";

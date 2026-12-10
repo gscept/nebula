@@ -19,7 +19,7 @@
 //------------------------------------------------------------------------------
 #include "core/ptr.h"
 #include "core/refcounted.h"
-#include "neweditor/model/scenedocument.h"
+#include "neweditor/model/scene.h"
 #include "game/entity.h"
 #include "util/array.h"
 #include "util/guid.h"

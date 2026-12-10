@@ -5,10 +5,12 @@
 #include "stdneb.h"
 #include "scenedocumenttest.h"
 #include "game/componentserialization.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
+#include "memdb/attributeregistry.h"
 #include "io/jsonreader.h"
+#include "io/jsonwriter.h"
 #include "io/memorystream.h"
-#include "neweditor/model/scenedocument.h"
+#include "basegamefeature/scenedocument.h"
 #include "util/guid.h"
 #include "util/string.h"
 
@@ -16,7 +18,67 @@ namespace Test
 {
 __ImplementClass(Test::SceneDocumentRefTest, 'SDRF', Test::TestCase);
 
-using namespace Editor;
+using namespace BaseGameFeature;
+
+// Stand-ins for three registered components. A component's attribute id comes from its C++
+// type, so components that share one type would share one id. Each of these gets a name the
+// component name lookup test can ask for: one short name the registry has one answer for, and
+// one short name it has two answers for.
+struct DocAlphaVal
+{
+    float value;
+};
+struct DocAmb1Val
+{
+    float value;
+};
+struct DocAmb2Val
+{
+    float value;
+};
+
+} // namespace Test
+
+// The json form of the stand-in components: one number, read and written by the name the
+// serialization registry is given
+namespace IO
+{
+template<> void
+JsonReader::Get<Test::DocAlphaVal>(Test::DocAlphaVal& ret, const char* attr)
+{
+    Get<float>(ret.value, attr);
+}
+template<> void
+JsonReader::Get<Test::DocAmb1Val>(Test::DocAmb1Val& ret, const char* attr)
+{
+    Get<float>(ret.value, attr);
+}
+template<> void
+JsonReader::Get<Test::DocAmb2Val>(Test::DocAmb2Val& ret, const char* attr)
+{
+    Get<float>(ret.value, attr);
+}
+template<> void
+JsonWriter::Add<Test::DocAlphaVal>(Test::DocAlphaVal const& value, Util::String const& attr)
+{
+    Add<float>(value.value, attr);
+}
+template<> void
+JsonWriter::Add<Test::DocAmb1Val>(Test::DocAmb1Val const& value, Util::String const& attr)
+{
+    Add<float>(value.value, attr);
+}
+template<> void
+JsonWriter::Add<Test::DocAmb2Val>(Test::DocAmb2Val const& value, Util::String const& attr)
+{
+    Add<float>(value.value, attr);
+}
+} // namespace IO
+
+namespace Test
+{
+
+using namespace BaseGameFeature;
 
 // The test extension. The document cannot read an extension's text, so the two reference hooks are
 // all it has, and an extension has to answer for its own text. This is the smallest one that can:
@@ -151,11 +213,11 @@ SceneDocumentRefTest::Run()
     // whoever opens the game server. There is no game server here, so the test makes it
     Game::ComponentSerialization::Instance();
 
-    Game::LevelExtension extension;
+    Game::SceneExtension extension;
     extension.name = Util::StringAtom(TestExtensionName);
     extension.refs = &TestRefs;
     extension.remap = &TestRemap;
-    Game::LevelExtensionRegistry::Register(extension);
+    Game::SceneExtensionRegistry::Register(extension);
 
     const Util::String guidA = "11111111-1111-1111-1111-111111111111";
     const Util::String guidB = "22222222-2222-2222-2222-222222222222";
@@ -232,6 +294,58 @@ SceneDocumentRefTest::Run()
 
     VERIFY(unknown->entityRefs.IsEmpty());
     VERIFY(WrittenExtensionText(unknown->ToJson(own), guidA, "otherext") == "{\"target\":\"" + guidB + "\"}");
+
+    // How a file's component name finds its component. Files made before names were kept whole ask
+    // by the short name alone: the one registered name ending in it is found, a short name two
+    // components share answers nothing rather than guessing, and the value is read from the node
+    // the file used instead of the node the registry's name would point at
+    const Game::ComponentId alpha =
+        MemDb::AttributeRegistry::Register<Test::DocAlphaVal>(Util::StringAtom("DocAlpha.TestAlpha"), Test::DocAlphaVal{0});
+    const Game::ComponentId ambFirst =
+        MemDb::AttributeRegistry::Register<Test::DocAmb1Val>(Util::StringAtom("DocAmb1.TestAmbiguous"), Test::DocAmb1Val{0});
+    const Game::ComponentId ambSecond =
+        MemDb::AttributeRegistry::Register<Test::DocAmb2Val>(Util::StringAtom("DocAmb2.TestAmbiguous"), Test::DocAmb2Val{0});
+    Game::ComponentSerialization::Register<Test::DocAlphaVal>(alpha);
+    Game::ComponentSerialization::Register<Test::DocAmb1Val>(ambFirst);
+    Game::ComponentSerialization::Register<Test::DocAmb2Val>(ambSecond);
+
+    Ptr<SceneDocument> named = SceneDocument::FromJson(
+        "{\"level\":{\"version\":101,\"entities\":{\"" + guidA +
+        "\":{\"name\":\"a\",\"components\":{\"TestAlpha\":1.5,\"TestAmbiguous\":2.5}},\"" + guidB +
+        "\":{\"name\":\"b\",\"components\":{\"DocAlpha.TestAlpha\":3.5}}}}}");
+    VERIFY(named.isvalid());
+    if (!named.isvalid())
+        return;
+
+    VERIFY(named->entities.Size() == 2);
+
+    const Util::Guid shortGuid = Util::Guid::FromString(guidA);
+    float shortNameValue = 0, qualifiedNameValue = 0;
+    IndexT alphaCount = 0, ambiguousCount = 0;
+    for (IndexT e = 0; e < named->entities.Size(); e++)
+    {
+        const DocumentEntity& entity = named->entities[e];
+        for (IndexT c = 0; c < entity.components.Size(); c++)
+        {
+            const DocumentComponent& component = entity.components[c];
+            if (component.component == ambFirst || component.component == ambSecond)
+                ambiguousCount++;
+            if (component.component == alpha)
+            {
+                const float value = ((const Test::DocAlphaVal*)component.value.GetPtr())->value;
+                if (entity.guid == shortGuid)
+                    shortNameValue = value;
+                else
+                    qualifiedNameValue = value;
+                alphaCount++;
+            }
+        }
+    }
+
+    VERIFY(alphaCount == 2);      // the same component found by short name and by full name
+    VERIFY(shortNameValue == 1.5f);
+    VERIFY(qualifiedNameValue == 3.5f);
+    VERIFY(ambiguousCount == 0);  // a shared short name is skipped, not guessed
 }
 
 } // namespace Test

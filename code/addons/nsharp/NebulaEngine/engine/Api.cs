@@ -144,6 +144,22 @@ namespace Nebula
             [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool IsSimulating(uint worldId);
 
+            // Preloading a compiled scene gives back a native handle that owns one reference to
+            // the loaded scene; PackedScene.cs wraps it, and the reference is given back by the
+            // handle's release. The returned handle is an opaque pointer, 0 when there is no
+            // compiled scene
+            [DllImport("__Internal", EntryPoint = "WorldPreloadScene")]
+            public static extern UInt64 PreloadScene(uint worldId, string path);
+
+            [DllImport("__Internal", EntryPoint = "PackedSceneInstantiate")]
+            public static extern UInt64 PackedSceneInstantiate(UInt64 scene, Vector3 position, Quaternion orientation);
+
+            [DllImport("__Internal", EntryPoint = "PackedSceneRelease")]
+            public static extern void PackedSceneRelease(UInt64 scene);
+
+            [DllImport("__Internal", EntryPoint = "WorldUnloadScene")]
+            public static extern void UnloadScene(uint worldId, UInt64 scene);
+
             [DllImport("__Internal", EntryPoint = "TimeSourceSync")]
             public static extern int SyncTimeSources(IntPtr buffer, int maxEntries);
 

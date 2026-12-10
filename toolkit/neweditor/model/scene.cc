@@ -16,7 +16,7 @@
 #include "game/dataset.h"
 #include "game/filter.h"
 #include "game/gameserver.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "memdb/attributeregistry.h"
 #include "memdb/database.h"
 #include "memdb/table.h"
@@ -318,7 +318,7 @@ Scene::AllocateEntityId()
 //------------------------------------------------------------------------------
 /**
     The records are indexed by entity, so they grow with every new id. The capacity grows by at
-    least what it has, because an exact fit moves every record for every entity a level load makes.
+    least what it has, because an exact fit moves every record for every entity a scene load makes.
 */
 void
 Scene::GrowEditables(SizeT size)
@@ -698,7 +698,7 @@ Scene::RestoreComponent(Game::Entity entity, Game::ComponentId component)
     by the mirror that follows.
 */
 bool
-Scene::ApplyExtension(Game::Entity entity, const Game::LevelExtension* extension, const Util::String& text)
+Scene::ApplyExtension(Game::Entity entity, const Game::SceneExtension* extension, const Util::String& text)
 {
     if (!this->HasInstance(entity) || extension == nullptr || extension->apply == nullptr)
         return false;
@@ -1001,7 +1001,7 @@ Scene::SetParent(Game::Entity entity, Game::Entity parent)
     // Membership follows the parent, and with no parent the collection decides it. An entity with a
     // record stands where its file puts it, so only the root of an instantiation can be placed by
     // the
-    // level.
+    // scene.
     if (this->IsPrefabInstanceEntity(entity) && editable.prefabEntity.IsValid() && !this->IsPrefabInstanceRoot(entity))
     {
         const IndexT instanceIndex = editable.prefabInstance;
@@ -1053,7 +1053,7 @@ Scene::ClearParent(Game::Entity entity)
         return false;
 
     // The same rule as setting a parent: an entity inside an instantiation has the parent its file
-    // gives it. An addition has no record, so the level places it, and clearing its parent puts it
+    // gives it. An addition has no record, so the scene places it, and clearing its parent puts it
     // back in its collection.
     const Editable& cleared = this->GetEditable(entity);
     if (this->IsPrefabInstanceEntity(entity) && cleared.prefabEntity.IsValid() && !this->IsPrefabInstanceRoot(entity))
@@ -1576,7 +1576,7 @@ Scene::MergeChainExtensions(const DocumentEntity& record, const Util::Array<Chai
         for (IndexT e = 0; e < rec.extensions.Size(); e++)
         {
             const DocumentExtension& entry = rec.extensions[e];
-            const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(entry.name);
+            const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(entry.name);
             if (extension == nullptr || extension->merge == nullptr || entry.json.IsEmpty())
                 continue;
 
@@ -1612,7 +1612,7 @@ Scene::MergeChainExtensions(const DocumentEntity& record, const Util::Array<Chai
     extension writes as nothing.
 */
 Util::String
-Scene::RemapTextRefs(const Game::LevelExtension* extension, const Util::String& text,
+Scene::RemapTextRefs(const Game::SceneExtension* extension, const Util::String& text,
     const Util::HashTable<Util::Guid, Game::Entity>& fromMap,
     const Util::Dictionary<Game::Entity, Util::Guid>& toGuids)
 {
@@ -1831,7 +1831,7 @@ Scene::RecordDocumentRefs(const Ptr<SceneDocument>& doc, IndexT docEntity, Util:
             doc->entityRefs.EraseIndex(i);
     }
 
-    const Game::LevelExtension* extensionHook = Game::LevelExtensionRegistry::GetExtension(extension);
+    const Game::SceneExtension* extensionHook = Game::SceneExtensionRegistry::GetExtension(extension);
     if (extensionHook == nullptr || extensionHook->refs == nullptr || text.IsEmpty())
         return;
 
@@ -1858,7 +1858,7 @@ Scene::ApplyExtensions(const Util::String& entityName, const Util::Array<Documen
     Util::HashTable<Util::Guid, Game::Entity>& map)
 {
     // The context is the whole map as text, so it is only worth building for a record that has
-    // something to apply against it. Built for every record, a large level's load is quadratic
+    // something to apply against it. Built for every record, a large scene's load is quadratic
     if (extensions.IsEmpty())
     {
         return;
@@ -1873,7 +1873,7 @@ Scene::ApplyExtensions(const Util::String& entityName, const Util::Array<Documen
     {
         const DocumentExtension& entry = extensions[i];
 
-        const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(entry.name);
+        const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(entry.name);
         if (extension == nullptr)
         {
             n_warning("Scene file entity '%s' has extension data for '%s', which no feature registered\n",
@@ -1913,7 +1913,7 @@ Scene::BuildSceneMap(Util::HashTable<Util::Guid, Game::Entity>& outMap) const
 void
 Scene::SetRefContext(Util::HashTable<Util::Guid, Game::Entity>& map)
 {
-    const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+    const Util::Array<Game::SceneExtension>& extensions = Game::SceneExtensionRegistry::GetAllExtensions();
 
     bool any = false;
     for (IndexT i = 0; i < extensions.Size(); i++)
@@ -2060,10 +2060,10 @@ Scene::CaptureExtensions(Game::Entity entity, Util::Array<DocumentExtension>& ou
 {
     this->SetRefContext(map);
 
-    const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+    const Util::Array<Game::SceneExtension>& extensions = Game::SceneExtensionRegistry::GetAllExtensions();
     for (IndexT i = 0; i < extensions.Size(); i++)
     {
-        const Game::LevelExtension& extension = extensions[i];
+        const Game::SceneExtension& extension = extensions[i];
         if (extension.capture == nullptr)
             continue;
 
@@ -2090,7 +2090,7 @@ void
 Scene::CaptureExtensionKeys(Game::Entity entity, Util::StringAtom extensionName, const Util::Array<Util::String>& keys,
     Util::String& out)
 {
-    const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(extensionName);
+    const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(extensionName);
     if (extension == nullptr || extension->captureKeys == nullptr || keys.IsEmpty())
         return;
 
@@ -2152,7 +2152,7 @@ Scene::PrepareDocumentForWrite(const Ptr<SceneDocument>& doc, Util::Array<Util::
 /**
     The record the file has for an entity takes the fields the entity wrote. Plain fields go in as
     bytes, a reference goes in as the record the same file has for the target, and a reference to an
-    entity the file has no record for stays out and remains the level's.
+    entity the file has no record for stays out and remains the scene's.
 */
 bool
 Scene::ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, const Ptr<SceneDocument>& doc)
@@ -2320,7 +2320,7 @@ Scene::ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, con
         if (state.extension == Util::StringAtom())
             continue;
 
-        const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(state.extension);
+        const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(state.extension);
         if (extension == nullptr || extension->captureKeys == nullptr)
             continue;
 
@@ -2357,8 +2357,8 @@ Scene::ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, con
 /**
     What the instance wrote goes back into its file, the way Unity's Apply works: each record takes
     the fields its entity changed, and the override state is then recomputed against the chain,
-    which drops what the file took and keeps what it could not. The values do not move, so the level
-    reads as the same level with a fuller prefab.
+    which drops what the file took and keeps what it could not. The values do not move, so the scene
+    reads as the same scene with a fuller prefab.
 */
 bool
 Scene::ApplyInstanceToPrefab(Game::Entity entity)
@@ -2529,7 +2529,7 @@ Scene::ApplyInstanceToPrefab(Game::Entity entity)
     // off
     // what the entity holds. The file answers for those fields now. A reference to an entity
     // outside
-    // the instance is not the file's to answer, and stays the level's.
+    // the instance is not the file's to answer, and stays the scene's.
     for (IndexT i = 0; i < instance.entities.Size(); i++)
     {
         const Game::Entity instanceEntity = instance.entities[i];
@@ -2662,7 +2662,7 @@ Scene::MaterializeRecord(const DocumentEntity& record, IndexT recordIndex, const
     // merge, because the merge puts each text against it.
     //
     // A record with no chain needs only the file's own map, and copying that for every record made
-    // a large level's load quadratic in its entity count.
+    // a large scene's load quadratic in its entity count.
     Util::HashTable<Util::Guid, Game::Entity> chainMap;
     Util::HashTable<Util::Guid, Game::Entity>* mapPtr = &fileMap;
     if (!hops.IsEmpty())
@@ -2759,7 +2759,7 @@ Scene::AddRecordToDocument(Editable& editable, IndexT instanceIndex, const Ptr<S
                     continue;
 
                 // The file can only name its own records, so a reference to an entity outside the
-                // instance stays out and remains the level's. An entity with a record names that
+                // instance stays out and remains the scene's. An entity with a record names that
                 // record, and an addition names the record this write gives it.
                 if (target.index >= this->editables.Size())
                     continue;
@@ -3025,8 +3025,8 @@ Scene::IsPrefabInstanceEntity(Game::Entity entity) const
 
 //------------------------------------------------------------------------------
 /**
-    The root is the entity the level placed. It is the only entity of an instantiation whose parent
-    the level decides; the others are where the file puts them.
+    The root is the entity the scene placed. It is the only entity of an instantiation whose parent
+    the scene decides; the others are where the file puts them.
 */
 bool
 Scene::IsPrefabInstanceRoot(Game::Entity entity) const
@@ -3642,7 +3642,7 @@ Scene::Save(const Util::String& path)
         {
             this->SetRefContext(sceneMap);
 
-            const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+            const Util::Array<Game::SceneExtension>& extensions = Game::SceneExtensionRegistry::GetAllExtensions();
             for (IndexT e = 0; e < extensions.Size(); e++)
             {
                 const PrefabOverride& override = this->FindExtensionOverride(editable.entity, extensions[e].name);
@@ -3713,7 +3713,7 @@ Scene::Load(const Util::String& path)
     if (this->authoringWorld == nullptr)
         return false;
 
-    // The phases of a load are timed, because a large level spends minutes here and the log is
+    // The phases of a load are timed, because a large scene spends minutes here and the log is
     // where it shows which part
     Timing::Timer phaseTimer;
     phaseTimer.Start();
@@ -4137,10 +4137,10 @@ Scene::UpdatePrefabInstances(const Util::String& path)
 
         this->SetRefContext(map);
 
-        const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+        const Util::Array<Game::SceneExtension>& extensions = Game::SceneExtensionRegistry::GetAllExtensions();
         for (IndexT e = 0; e < extensions.Size(); e++)
         {
-            const Game::LevelExtension& extension = extensions[e];
+            const Game::SceneExtension& extension = extensions[e];
             if (extension.merge == nullptr || extension.capture == nullptr || extension.apply == nullptr)
                 continue;
 
@@ -4695,7 +4695,7 @@ Scene::RebuildSimWorld()
     // runs their properties against the content that is there now, and the ids are the same, because a
     // world that is emptied starts from index 0 again. The mirror is otherwise only dropped when the
     // world itself goes, which a rebuild is not.
-    const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+    const Util::Array<Game::SceneExtension>& extensions = Game::SceneExtensionRegistry::GetAllExtensions();
     for (IndexT e = 0; e < extensions.Size(); e++)
     {
         if (extensions[e].clearMirror != nullptr)
@@ -4925,7 +4925,7 @@ Scene::AppendInstanceEntity(IndexT instanceIndex, Game::Entity entity)
 
 //------------------------------------------------------------------------------
 /**
-    Put an entity into an instance as its own addition. This is what an entity the level created
+    Put an entity into an instance as its own addition. This is what an entity the scene created
     under an instance entity becomes. It has no record, which is what makes it an addition rather
     than a copy.
 */
@@ -4969,9 +4969,9 @@ Scene::LeaveInstance(Game::Entity entity)
 
 //------------------------------------------------------------------------------
 /**
-    Decide which instance an entity the level created belongs to. Membership follows the parent, and
+    Decide which instance an entity the scene created belongs to. Membership follows the parent, and
     with no parent the collection decides it: an entity created inside one of the instance's
-    collections is inside the instance. An entity with a record is not placed by the level, so it is
+    collections is inside the instance. An entity with a record is not placed by the scene, so it is
     not resolved here.
 */
 void

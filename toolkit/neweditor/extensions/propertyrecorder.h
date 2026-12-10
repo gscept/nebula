@@ -3,7 +3,7 @@
 /**
     @class Editor::PropertyRecorder
 
-    The editor's undo half of a level extension's data. A feature that holds data the editor cannot
+    The editor's undo half of a scene extension's data. A feature that holds data the editor cannot
     read reports its changes here, and the command is built from them. The recorder does not know
     what a property is or what its fields are. It resolves the extension by name and uses the hooks
     the extension registered.
@@ -15,7 +15,7 @@
     entity, so a drag that reports every frame becomes one command.
 
     @see
-    Game::LevelExtension
+    Game::SceneExtension
 
     @copyright
     (C) 2026 Individual contributors, see AUTHORS file
@@ -43,7 +43,7 @@ struct PendingPropertyChange
     /// the whole
     /// extension
     Util::String path;
-    /// the entity's text before and after, which is what the command applies and what the level
+    /// the entity's text before and after, which is what the command applies and what the scene
     /// format writes
     Util::String oldText;
     Util::String newText;

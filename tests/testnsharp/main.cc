@@ -38,6 +38,7 @@ private:
         scriptFeature->RegisterComponentType<Test::TestHealth>();
         scriptFeature->RegisterComponentType<Test::TestFlags>();
         scriptFeature->RegisterComponentType<Test::TestAtom>();
+        scriptFeature->RegisterComponentType<Test::TestCurve>();
         scriptFeature->RegisterComponentType<Test::MyFlag>();
         scriptFeature->RegisterComponentType<Test::TestEmptyStruct>();
 

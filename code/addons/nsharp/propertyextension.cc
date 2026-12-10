@@ -26,85 +26,85 @@ typedef int(CORECLR_DELEGATE_CALLTYPE* TextRefsFn)(const char*, int, void*, int)
 typedef int(CORECLR_DELEGATE_CALLTYPE* RemapRefsFn)(const char*, int, const char*, int, void*, int);
 typedef int(CORECLR_DELEGATE_CALLTYPE* ClearWorldMirrorFn)(uint32_t);
 
-void* PropertyLevelExtension::serializeProperties = nullptr;
-void* PropertyLevelExtension::applyProperties = nullptr;
-void* PropertyLevelExtension::drawProperties = nullptr;
-void* PropertyLevelExtension::hasProperty = nullptr;
-void* PropertyLevelExtension::defaultPropertyJson = nullptr;
-void* PropertyLevelExtension::serializeKeys = nullptr;
-void* PropertyLevelExtension::jsonKeys = nullptr;
-void* PropertyLevelExtension::mergeJson = nullptr;
-void* PropertyLevelExtension::resolveJson = nullptr;
-void* PropertyLevelExtension::setRefContext = nullptr;
-void* PropertyLevelExtension::textRefs = nullptr;
-void* PropertyLevelExtension::remapRefs = nullptr;
-void* PropertyLevelExtension::clearWorldMirror = nullptr;
-PropertyLevelExtension::ChangeFunc PropertyLevelExtension::changeCallback = nullptr;
-PropertyLevelExtension::RevertFunc PropertyLevelExtension::revertCallback = nullptr;
-PropertyLevelExtension::AuthoredFunc PropertyLevelExtension::authoredCallback = nullptr;
-bool PropertyLevelExtension::registered = false;
-Util::StringAtom PropertyLevelExtension::extensionName;
-Util::Array<char> PropertyLevelExtension::buffer;
-Util::Array<Util::String> PropertyLevelExtension::names;
+void* PropertySceneExtension::serializeProperties = nullptr;
+void* PropertySceneExtension::applyProperties = nullptr;
+void* PropertySceneExtension::drawProperties = nullptr;
+void* PropertySceneExtension::hasProperty = nullptr;
+void* PropertySceneExtension::defaultPropertyJson = nullptr;
+void* PropertySceneExtension::serializeKeys = nullptr;
+void* PropertySceneExtension::jsonKeys = nullptr;
+void* PropertySceneExtension::mergeJson = nullptr;
+void* PropertySceneExtension::resolveJson = nullptr;
+void* PropertySceneExtension::setRefContext = nullptr;
+void* PropertySceneExtension::textRefs = nullptr;
+void* PropertySceneExtension::remapRefs = nullptr;
+void* PropertySceneExtension::clearWorldMirror = nullptr;
+PropertySceneExtension::ChangeFunc PropertySceneExtension::changeCallback = nullptr;
+PropertySceneExtension::RevertFunc PropertySceneExtension::revertCallback = nullptr;
+PropertySceneExtension::AuthoredFunc PropertySceneExtension::authoredCallback = nullptr;
+bool PropertySceneExtension::registered = false;
+Util::StringAtom PropertySceneExtension::extensionName;
+Util::Array<char> PropertySceneExtension::buffer;
+Util::Array<Util::String> PropertySceneExtension::names;
 
 //------------------------------------------------------------------------------
 /**
     The extension is registered by the feature unit, which is what puts the hook in place before the
-    plugin loads and what keeps the level formats from knowing anything about scripting.
+    plugin loads and what keeps the scene formats from knowing anything about scripting.
 */
 void
-PropertyLevelExtension::Register(Scripting::NSharpServer* server, Scripting::AssemblyId assemblyId)
+PropertySceneExtension::Register(Scripting::NSharpServer* server, Scripting::AssemblyId assemblyId)
 {
     if (server == nullptr || assemblyId == Scripting::AssemblyId::Invalid())
         return;
 
-    PropertyLevelExtension::serializeProperties =
+    PropertySceneExtension::serializeProperties =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::SerializeProperties()");
-    PropertyLevelExtension::applyProperties =
+    PropertySceneExtension::applyProperties =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::ApplyProperties()");
 
-    PropertyLevelExtension::drawProperties =
+    PropertySceneExtension::drawProperties =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::DrawProperties()");
-    PropertyLevelExtension::hasProperty =
+    PropertySceneExtension::hasProperty =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::HasProperty()");
-    PropertyLevelExtension::defaultPropertyJson =
+    PropertySceneExtension::defaultPropertyJson =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::DefaultPropertyJson()");
-    PropertyLevelExtension::serializeKeys =
+    PropertySceneExtension::serializeKeys =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::SerializeKeys()");
-    PropertyLevelExtension::jsonKeys =
+    PropertySceneExtension::jsonKeys =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::JsonKeys()");
-    PropertyLevelExtension::mergeJson =
+    PropertySceneExtension::mergeJson =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::MergeJson()");
-    PropertyLevelExtension::resolveJson =
+    PropertySceneExtension::resolveJson =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::ResolveJson()");
-    PropertyLevelExtension::setRefContext =
+    PropertySceneExtension::setRefContext =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::SetRefContext()");
-    PropertyLevelExtension::textRefs =
+    PropertySceneExtension::textRefs =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::TextRefs()");
-    PropertyLevelExtension::remapRefs =
+    PropertySceneExtension::remapRefs =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::RemapRefs()");
-    PropertyLevelExtension::clearWorldMirror =
+    PropertySceneExtension::clearWorldMirror =
         server->GetUnmanagedFuncPointer(assemblyId, "NebulaEngine.AppEntry::ClearWorldMirror()");
 
-    if (PropertyLevelExtension::registered)
+    if (PropertySceneExtension::registered)
         return;
 
-    Game::LevelExtension extension;
+    Game::SceneExtension extension;
     extension.name = Util::StringAtom("properties");
-    PropertyLevelExtension::extensionName = extension.name;
-    extension.capture = &PropertyLevelExtension::Capture;
-    extension.apply = &PropertyLevelExtension::Apply;
-    extension.captureKeys = &PropertyLevelExtension::CaptureKeys;
-    extension.keys = &PropertyLevelExtension::TextKeys;
-    extension.merge = &PropertyLevelExtension::Merge;
-    extension.resolve = &PropertyLevelExtension::Resolve;
-    extension.refContext = &PropertyLevelExtension::SetRefContext;
-    extension.refs = &PropertyLevelExtension::TextRefs;
-    extension.remap = &PropertyLevelExtension::Remap;
-    extension.clearMirror = &PropertyLevelExtension::ClearMirror;
+    PropertySceneExtension::extensionName = extension.name;
+    extension.capture = &PropertySceneExtension::Capture;
+    extension.apply = &PropertySceneExtension::Apply;
+    extension.captureKeys = &PropertySceneExtension::CaptureKeys;
+    extension.keys = &PropertySceneExtension::TextKeys;
+    extension.merge = &PropertySceneExtension::Merge;
+    extension.resolve = &PropertySceneExtension::Resolve;
+    extension.refContext = &PropertySceneExtension::SetRefContext;
+    extension.refs = &PropertySceneExtension::TextRefs;
+    extension.remap = &PropertySceneExtension::Remap;
+    extension.clearMirror = &PropertySceneExtension::ClearMirror;
 
-    Game::LevelExtensionRegistry::Register(extension);
-    PropertyLevelExtension::registered = true;
+    Game::SceneExtensionRegistry::Register(extension);
+    PropertySceneExtension::registered = true;
 }
 
 //------------------------------------------------------------------------------
@@ -113,9 +113,9 @@ PropertyLevelExtension::Register(Scripting::NSharpServer* server, Scripting::Ass
     write path is a no-op for that build.
 */
 void
-PropertyLevelExtension::SetChangeCallback(ChangeFunc func)
+PropertySceneExtension::SetChangeCallback(ChangeFunc func)
 {
-    PropertyLevelExtension::changeCallback = func;
+    PropertySceneExtension::changeCallback = func;
 }
 
 //------------------------------------------------------------------------------
@@ -124,9 +124,9 @@ PropertyLevelExtension::SetChangeCallback(ChangeFunc func)
     press is a no-op for that build.
 */
 void
-PropertyLevelExtension::SetRevertCallback(RevertFunc func)
+PropertySceneExtension::SetRevertCallback(RevertFunc func)
 {
-    PropertyLevelExtension::revertCallback = func;
+    PropertySceneExtension::revertCallback = func;
 }
 
 //------------------------------------------------------------------------------
@@ -135,18 +135,18 @@ PropertyLevelExtension::SetRevertCallback(RevertFunc func)
     row is a no-op for that build.
 */
 void
-PropertyLevelExtension::SetAuthoredCallback(AuthoredFunc func)
+PropertySceneExtension::SetAuthoredCallback(AuthoredFunc func)
 {
-    PropertyLevelExtension::authoredCallback = func;
+    PropertySceneExtension::authoredCallback = func;
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 Util::StringAtom
-PropertyLevelExtension::ExtensionName()
+PropertySceneExtension::ExtensionName()
 {
-    return PropertyLevelExtension::extensionName;
+    return PropertySceneExtension::extensionName;
 }
 
 //------------------------------------------------------------------------------
@@ -156,29 +156,29 @@ PropertyLevelExtension::ExtensionName()
     bigger one.
 */
 void
-PropertyLevelExtension::Capture(Game::Entity entity, Util::String& out)
+PropertySceneExtension::Capture(Game::Entity entity, Util::String& out)
 {
-    if (PropertyLevelExtension::serializeProperties == nullptr)
+    if (PropertySceneExtension::serializeProperties == nullptr)
         return;
 
-    SerializePropertiesFn fn = (SerializePropertiesFn)PropertyLevelExtension::serializeProperties;
+    SerializePropertiesFn fn = (SerializePropertiesFn)PropertySceneExtension::serializeProperties;
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     for (;;)
     {
-        int written = fn(uint64_t(entity), PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+        int written = fn(uint64_t(entity), PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            out.Set(PropertyLevelExtension::buffer.Begin(), (SizeT)written);
+            out.Set(PropertySceneExtension::buffer.Begin(), (SizeT)written);
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
@@ -187,12 +187,12 @@ PropertyLevelExtension::Capture(Game::Entity entity, Util::String& out)
     One entity, put back from the json the file carried for it.
 */
 void
-PropertyLevelExtension::Apply(Game::Entity entity, const char* json)
+PropertySceneExtension::Apply(Game::Entity entity, const char* json)
 {
-    if (PropertyLevelExtension::applyProperties == nullptr || json == nullptr)
+    if (PropertySceneExtension::applyProperties == nullptr || json == nullptr)
         return;
 
-    ApplyPropertiesFn fn = (ApplyPropertiesFn)PropertyLevelExtension::applyProperties;
+    ApplyPropertiesFn fn = (ApplyPropertiesFn)PropertySceneExtension::applyProperties;
     fn(uint64_t(entity), json, (int)Util::String::StrLen(json));
 }
 
@@ -203,12 +203,12 @@ PropertyLevelExtension::Apply(Game::Entity entity, const char* json)
     entity capture is what makes the length come back right when the buffer was too small.
 */
 void
-PropertyLevelExtension::CaptureKeys(Game::Entity entity, const Util::Array<Util::String>& keys, Util::String& out)
+PropertySceneExtension::CaptureKeys(Game::Entity entity, const Util::Array<Util::String>& keys, Util::String& out)
 {
-    if (PropertyLevelExtension::serializeKeys == nullptr)
+    if (PropertySceneExtension::serializeKeys == nullptr)
         return;
 
-    SerializeKeysFn fn = (SerializeKeysFn)PropertyLevelExtension::serializeKeys;
+    SerializeKeysFn fn = (SerializeKeysFn)PropertySceneExtension::serializeKeys;
 
     Util::String joined;
     for (IndexT i = 0; i < keys.Size(); i++)
@@ -218,56 +218,56 @@ PropertyLevelExtension::CaptureKeys(Game::Entity entity, const Util::Array<Util:
         joined += keys[i];
     }
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     for (;;)
     {
         int written = fn(uint64_t(entity), joined.AsCharPtr(), (int)Util::String::StrLen(joined.AsCharPtr()),
-            PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+            PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            out.Set(PropertyLevelExtension::buffer.Begin(), (SizeT)written);
+            out.Set(PropertySceneExtension::buffer.Begin(), (SizeT)written);
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
 //------------------------------------------------------------------------------
 /**
-    The keys a text carries, as the paths this extension names them by. This is the only thing the level
+    The keys a text carries, as the paths this extension names them by. This is the only thing the scene
     formats can know about a text they cannot read, and it is what tells an authored field from one the
     entity accepts from its prefab.
 */
 void
-PropertyLevelExtension::TextKeys(const char* text, Util::Array<Util::String>& out)
+PropertySceneExtension::TextKeys(const char* text, Util::Array<Util::String>& out)
 {
-    if (PropertyLevelExtension::jsonKeys == nullptr || text == nullptr)
+    if (PropertySceneExtension::jsonKeys == nullptr || text == nullptr)
         return;
 
-    JsonKeysFn fn = (JsonKeysFn)PropertyLevelExtension::jsonKeys;
+    JsonKeysFn fn = (JsonKeysFn)PropertySceneExtension::jsonKeys;
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     int textLen = (int)Util::String::StrLen(text);
 
     for (;;)
     {
-        int written = fn(text, textLen, PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+        int written = fn(text, textLen, PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
             // The names come back as one block, separated by a newline. The buffer is this side's own, so
             // the strings have to be copied out of it before it is used for anything else
-            const char* begin = PropertyLevelExtension::buffer.Begin();
+            const char* begin = PropertySceneExtension::buffer.Begin();
             const char* end = begin + written;
             const char* pos = begin;
             while (pos < end)
@@ -286,7 +286,7 @@ PropertyLevelExtension::TextKeys(const char* text, Util::Array<Util::String>& ou
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
@@ -296,15 +296,15 @@ PropertyLevelExtension::TextKeys(const char* text, Util::Array<Util::String>& ou
     text without reading it, which is what keeps a merge from needing to know what a managed property is.
 */
 void
-PropertyLevelExtension::Merge(const char* base, const char* over, Util::String& out)
+PropertySceneExtension::Merge(const char* base, const char* over, Util::String& out)
 {
-    if (PropertyLevelExtension::mergeJson == nullptr)
+    if (PropertySceneExtension::mergeJson == nullptr)
         return;
 
-    MergeJsonFn fn = (MergeJsonFn)PropertyLevelExtension::mergeJson;
+    MergeJsonFn fn = (MergeJsonFn)PropertySceneExtension::mergeJson;
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     int baseLen = base == nullptr ? 0 : (int)Util::String::StrLen(base);
     int overLen = over == nullptr ? 0 : (int)Util::String::StrLen(over);
@@ -312,17 +312,17 @@ PropertyLevelExtension::Merge(const char* base, const char* over, Util::String& 
     for (;;)
     {
         int written = fn(base, baseLen, over, overLen,
-            PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+            PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            out.Set(PropertyLevelExtension::buffer.Begin(), (SizeT)written);
+            out.Set(PropertySceneExtension::buffer.Begin(), (SizeT)written);
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
@@ -333,12 +333,12 @@ PropertyLevelExtension::Merge(const char* base, const char* over, Util::String& 
     the length come back right when the buffer was too small.
 */
 void
-PropertyLevelExtension::Resolve(const char* base, const Util::Array<Util::String>& keys, Util::String& out)
+PropertySceneExtension::Resolve(const char* base, const Util::Array<Util::String>& keys, Util::String& out)
 {
-    if (PropertyLevelExtension::resolveJson == nullptr || keys.IsEmpty())
+    if (PropertySceneExtension::resolveJson == nullptr || keys.IsEmpty())
         return;
 
-    ResolveJsonFn fn = (ResolveJsonFn)PropertyLevelExtension::resolveJson;
+    ResolveJsonFn fn = (ResolveJsonFn)PropertySceneExtension::resolveJson;
 
     Util::String joined;
     for (IndexT i = 0; i < keys.Size(); i++)
@@ -348,8 +348,8 @@ PropertyLevelExtension::Resolve(const char* base, const Util::Array<Util::String
         joined += keys[i];
     }
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     int baseLen = base == nullptr ? 0 : (int)Util::String::StrLen(base);
     int keysLen = (int)Util::String::StrLen(joined.AsCharPtr());
@@ -357,17 +357,17 @@ PropertyLevelExtension::Resolve(const char* base, const Util::Array<Util::String
     for (;;)
     {
         int written = fn(base, baseLen, joined.AsCharPtr(), keysLen,
-            PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+            PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            out.Set(PropertyLevelExtension::buffer.Begin(), (SizeT)written);
+            out.Set(PropertySceneExtension::buffer.Begin(), (SizeT)written);
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
@@ -378,12 +378,12 @@ PropertyLevelExtension::Resolve(const char* base, const Util::Array<Util::String
     the call that sets it.
 */
 void
-PropertyLevelExtension::SetRefContext(const char* pairs)
+PropertySceneExtension::SetRefContext(const char* pairs)
 {
-    if (PropertyLevelExtension::setRefContext == nullptr)
+    if (PropertySceneExtension::setRefContext == nullptr)
         return;
 
-    SetRefContextFn fn = (SetRefContextFn)PropertyLevelExtension::setRefContext;
+    SetRefContextFn fn = (SetRefContextFn)PropertySceneExtension::setRefContext;
     fn(pairs, pairs == nullptr ? 0 : (int)Util::String::StrLen(pairs));
 }
 
@@ -394,27 +394,27 @@ PropertyLevelExtension::SetRefContext(const char* pairs)
     have to be copied out of the buffer before it is used for anything else.
 */
 void
-PropertyLevelExtension::TextRefs(const char* text, Util::Array<Game::TextRef>& out)
+PropertySceneExtension::TextRefs(const char* text, Util::Array<Game::TextRef>& out)
 {
-    if (PropertyLevelExtension::textRefs == nullptr)
+    if (PropertySceneExtension::textRefs == nullptr)
         return;
 
-    TextRefsFn fn = (TextRefsFn)PropertyLevelExtension::textRefs;
+    TextRefsFn fn = (TextRefsFn)PropertySceneExtension::textRefs;
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     int textLen = text == nullptr ? 0 : (int)Util::String::StrLen(text);
 
     for (;;)
     {
-        int written = fn(text, textLen, PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+        int written = fn(text, textLen, PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            const char* begin = PropertyLevelExtension::buffer.Begin();
+            const char* begin = PropertySceneExtension::buffer.Begin();
             const char* end = begin + written;
             const char* pos = begin;
             while (pos < end)
@@ -452,7 +452,7 @@ PropertyLevelExtension::TextRefs(const char* text, Util::Array<Game::TextRef>& o
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
@@ -462,15 +462,15 @@ PropertyLevelExtension::TextRefs(const char* text, Util::Array<Game::TextRef>& o
     what makes the length come back right when the buffer was too small.
 */
 void
-PropertyLevelExtension::Remap(const char* text, const char* pairs, Util::String& out)
+PropertySceneExtension::Remap(const char* text, const char* pairs, Util::String& out)
 {
-    if (PropertyLevelExtension::remapRefs == nullptr)
+    if (PropertySceneExtension::remapRefs == nullptr)
         return;
 
-    RemapRefsFn fn = (RemapRefsFn)PropertyLevelExtension::remapRefs;
+    RemapRefsFn fn = (RemapRefsFn)PropertySceneExtension::remapRefs;
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     int textLen = text == nullptr ? 0 : (int)Util::String::StrLen(text);
     int pairsLen = pairs == nullptr ? 0 : (int)Util::String::StrLen(pairs);
@@ -478,17 +478,17 @@ PropertyLevelExtension::Remap(const char* text, const char* pairs, Util::String&
     for (;;)
     {
         int written = fn(text, textLen, pairs, pairsLen,
-            PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+            PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            out.Set(PropertyLevelExtension::buffer.Begin(), (SizeT)written);
+            out.Set(PropertySceneExtension::buffer.Begin(), (SizeT)written);
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 
@@ -499,12 +499,12 @@ PropertyLevelExtension::Remap(const char* text, const char* pairs, Util::String&
     go with the content it had.
 */
 void
-PropertyLevelExtension::ClearMirror(uint32_t worldId)
+PropertySceneExtension::ClearMirror(uint32_t worldId)
 {
-    if (PropertyLevelExtension::clearWorldMirror == nullptr)
+    if (PropertySceneExtension::clearWorldMirror == nullptr)
         return;
 
-    ClearWorldMirrorFn fn = (ClearWorldMirrorFn)PropertyLevelExtension::clearWorldMirror;
+    ClearWorldMirrorFn fn = (ClearWorldMirrorFn)PropertySceneExtension::clearWorldMirror;
     fn(worldId);
 }
 
@@ -514,12 +514,12 @@ PropertyLevelExtension::ClearMirror(uint32_t worldId)
     inside the editor's frame, and it does nothing when the entry point could not be resolved.
 */
 void
-PropertyLevelExtension::Draw(Game::Entity entity)
+PropertySceneExtension::Draw(Game::Entity entity)
 {
-    if (PropertyLevelExtension::drawProperties == nullptr)
+    if (PropertySceneExtension::drawProperties == nullptr)
         return;
 
-    DrawPropertiesFn fn = (DrawPropertiesFn)PropertyLevelExtension::drawProperties;
+    DrawPropertiesFn fn = (DrawPropertiesFn)PropertySceneExtension::drawProperties;
     fn(uint64_t(entity));
 }
 
@@ -533,12 +533,12 @@ PropertyLevelExtension::Draw(Game::Entity entity)
     which is what an add and a removal report.
 */
 void
-PropertyLevelExtension::RecordChange(Game::Entity entity, const char* path, const char* oldText, const char* newText)
+PropertySceneExtension::RecordChange(Game::Entity entity, const char* path, const char* oldText, const char* newText)
 {
-    if (PropertyLevelExtension::changeCallback == nullptr)
+    if (PropertySceneExtension::changeCallback == nullptr)
         return;
 
-    PropertyLevelExtension::changeCallback(uint64_t(entity), path, oldText, newText);
+    PropertySceneExtension::changeCallback(uint64_t(entity), path, oldText, newText);
 }
 
 //------------------------------------------------------------------------------
@@ -548,12 +548,12 @@ PropertyLevelExtension::RecordChange(Game::Entity entity, const char* path, cons
     nothing to do, which is what makes a game build a no-op.
 */
 void
-PropertyLevelExtension::RequestRevert(Game::Entity entity, const char* path)
+PropertySceneExtension::RequestRevert(Game::Entity entity, const char* path)
 {
-    if (PropertyLevelExtension::revertCallback == nullptr)
+    if (PropertySceneExtension::revertCallback == nullptr)
         return;
 
-    PropertyLevelExtension::revertCallback(uint64_t(entity), path);
+    PropertySceneExtension::revertCallback(uint64_t(entity), path);
 }
 
 //------------------------------------------------------------------------------
@@ -563,12 +563,12 @@ PropertyLevelExtension::RequestRevert(Game::Entity entity, const char* path)
     no-op.
 */
 bool
-PropertyLevelExtension::IsAuthored(Game::Entity entity, const char* path)
+PropertySceneExtension::IsAuthored(Game::Entity entity, const char* path)
 {
-    if (PropertyLevelExtension::authoredCallback == nullptr)
+    if (PropertySceneExtension::authoredCallback == nullptr)
         return false;
 
-    return PropertyLevelExtension::authoredCallback(uint64_t(entity), path);
+    return PropertySceneExtension::authoredCallback(uint64_t(entity), path);
 }
 
 //------------------------------------------------------------------------------
@@ -577,30 +577,30 @@ PropertyLevelExtension::IsAuthored(Game::Entity entity, const char* path)
     managed side mirrors it here.
 */
 void
-PropertyLevelExtension::AddPropertyName(const char* propertyName)
+PropertySceneExtension::AddPropertyName(const char* propertyName)
 {
     if (propertyName == nullptr)
         return;
 
-    PropertyLevelExtension::names.Append(Util::String(propertyName));
+    PropertySceneExtension::names.Append(Util::String(propertyName));
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 void
-PropertyLevelExtension::ClearPropertyNames()
+PropertySceneExtension::ClearPropertyNames()
 {
-    PropertyLevelExtension::names.Clear();
+    PropertySceneExtension::names.Clear();
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 const Util::Array<Util::String>&
-PropertyLevelExtension::PropertyNames()
+PropertySceneExtension::PropertyNames()
 {
-    return PropertyLevelExtension::names;
+    return PropertySceneExtension::names;
 }
 
 //------------------------------------------------------------------------------
@@ -609,12 +609,12 @@ PropertyLevelExtension::PropertyNames()
     a component that is already on the entity does.
 */
 bool
-PropertyLevelExtension::HasProperty(Game::Entity entity, const char* propertyName)
+PropertySceneExtension::HasProperty(Game::Entity entity, const char* propertyName)
 {
-    if (PropertyLevelExtension::hasProperty == nullptr || propertyName == nullptr)
+    if (PropertySceneExtension::hasProperty == nullptr || propertyName == nullptr)
         return false;
 
-    HasPropertyFn fn = (HasPropertyFn)PropertyLevelExtension::hasProperty;
+    HasPropertyFn fn = (HasPropertyFn)PropertySceneExtension::hasProperty;
     return fn(uint64_t(entity), propertyName, (int)Util::String::StrLen(propertyName)) != 0;
 }
 
@@ -624,31 +624,31 @@ PropertyLevelExtension::HasProperty(Game::Entity entity, const char* propertyNam
     capture, because the managed side writes into it directly and nothing here is reentrant.
 */
 void
-PropertyLevelExtension::DefaultPropertyJson(const char* propertyName, Util::String& out)
+PropertySceneExtension::DefaultPropertyJson(const char* propertyName, Util::String& out)
 {
-    if (PropertyLevelExtension::defaultPropertyJson == nullptr || propertyName == nullptr)
+    if (PropertySceneExtension::defaultPropertyJson == nullptr || propertyName == nullptr)
         return;
 
-    DefaultPropertyJsonFn fn = (DefaultPropertyJsonFn)PropertyLevelExtension::defaultPropertyJson;
+    DefaultPropertyJsonFn fn = (DefaultPropertyJsonFn)PropertySceneExtension::defaultPropertyJson;
 
-    if (PropertyLevelExtension::buffer.Size() == 0)
-        PropertyLevelExtension::buffer.Resize(1024);
+    if (PropertySceneExtension::buffer.Size() == 0)
+        PropertySceneExtension::buffer.Resize(1024);
 
     int nameLen = (int)Util::String::StrLen(propertyName);
 
     for (;;)
     {
-        int written = fn(propertyName, nameLen, PropertyLevelExtension::buffer.Begin(), (int)PropertyLevelExtension::buffer.Size());
+        int written = fn(propertyName, nameLen, PropertySceneExtension::buffer.Begin(), (int)PropertySceneExtension::buffer.Size());
         if (written <= 0)
             return;
 
-        if (written <= (int)PropertyLevelExtension::buffer.Size())
+        if (written <= (int)PropertySceneExtension::buffer.Size())
         {
-            out.Set(PropertyLevelExtension::buffer.Begin(), (SizeT)written);
+            out.Set(PropertySceneExtension::buffer.Begin(), (SizeT)written);
             return;
         }
 
-        PropertyLevelExtension::buffer.Resize((SizeT)written);
+        PropertySceneExtension::buffer.Resize((SizeT)written);
     }
 }
 

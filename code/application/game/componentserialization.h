@@ -49,6 +49,10 @@ public:
 
     /// ptr points to the location where the value should be stored. Make sure you have room for it!
     static void Deserialize(Ptr<IO::JsonReader> const& reader, ComponentId component, void* ptr);
+    /// The same read for a file that names the component's node by something other than the name
+    /// the registry keeps, like the short names in files made before names were kept whole. The
+    /// value is read from the node this name finds.
+    static void Deserialize(Ptr<IO::JsonReader> const& reader, ComponentId component, const char* nodeName, void* ptr);
     /// ptr points to the value that should be stored
     static void Serialize(Ptr<IO::JsonWriter> const& writer, ComponentId component, void* ptr);
 

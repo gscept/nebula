@@ -251,7 +251,7 @@ namespace Nebula
             /// The properties of the entity, in the order they were added.
             /// </summary>
             /// <remarks>
-            /// This is the set of what is attached to the entity. The level format reads it, and hot reload walks
+            /// This is the set of what is attached to the entity. The scene format reads it, and hot reload walks
             /// it and reattaches the properties in it.
             /// </remarks>
             public IReadOnlyList<Property> Properties => this.properties;
@@ -260,7 +260,7 @@ namespace Nebula
             /// Gets the property by its type, for a type that is only known at runtime.
             /// </summary>
             /// <remarks>
-            /// This is what the level format reads with, since a property named by a file has no type to
+            /// This is what the scene format reads with, since a property named by a file has no type to
             /// name in the generic version.
             /// </remarks>
             internal Property GetProperty(Type type)

@@ -51,9 +51,17 @@ ComponentSerialization::Destroy()
 void
 ComponentSerialization::Deserialize(Ptr<IO::JsonReader> const& reader, ComponentId component, void* ptr)
 {
+    Deserialize(reader, component, MemDb::AttributeRegistry::GetAttribute(component)->name.Value(), ptr);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ComponentSerialization::Deserialize(Ptr<IO::JsonReader> const& reader, ComponentId component, const char* nodeName, void* ptr)
+{
     n_assert(Singleton != nullptr);
-    const char* name = MemDb::AttributeRegistry::GetAttribute(component)->name.Value();
-    Singleton->serializers[component.id].deserializeJson(reader, name, ptr);
+    Singleton->serializers[component.id].deserializeJson(reader, nodeName, ptr);
 }
 
 //------------------------------------------------------------------------------

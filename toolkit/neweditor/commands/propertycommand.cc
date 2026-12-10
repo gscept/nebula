@@ -4,7 +4,7 @@
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "neweditor/commands/propertycommand.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 
 namespace Editor
 {
@@ -35,7 +35,7 @@ PropertyCommand::Name() const
     // The path names the whole property, so the texts say whether the property was there before or
     // after. Only
     // the extension knows which keys a text carries, because the command cannot read one
-    const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(this->extension);
+    const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(this->extension);
     if (extension == nullptr || extension->keys == nullptr)
         return "Set property";
 
@@ -87,7 +87,7 @@ PropertyCommand::Execute()
     if (this->scene == nullptr)
         return false;
 
-    const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(this->extension);
+    const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(this->extension);
     if (extension == nullptr || extension->apply == nullptr)
         return false;
 
@@ -110,7 +110,7 @@ PropertyCommand::Unexecute()
     if (this->scene == nullptr)
         return false;
 
-    const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(this->extension);
+    const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(this->extension);
     if (extension == nullptr || extension->apply == nullptr)
         return false;
 

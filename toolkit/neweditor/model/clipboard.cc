@@ -11,7 +11,7 @@
 #include "neweditor/model/scene.h"
 #include "game/component.h"
 #include "game/entity.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "imgui.h"
 #include "memdb/attributeregistry.h"
 #include "util/stringatom.h"
@@ -282,10 +282,10 @@ Clipboard::BuildDocument(Scene* scene, const Util::Array<Game::Entity>& entities
             // from, so they have to come over with the text
             scene->SetRefContext(map);
 
-            const Util::Array<Game::LevelExtension>& extensions = Game::LevelExtensionRegistry::GetAllExtensions();
+            const Util::Array<Game::SceneExtension>& extensions = Game::SceneExtensionRegistry::GetAllExtensions();
             for (IndexT i = 0; i < extensions.Size(); i++)
             {
-                const Game::LevelExtension& extension = extensions[i];
+                const Game::SceneExtension& extension = extensions[i];
                 if (extension.captureKeys == nullptr)
                     continue;
 

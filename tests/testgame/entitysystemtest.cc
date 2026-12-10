@@ -4,10 +4,11 @@
 //------------------------------------------------------------------------------
 #include "stdneb.h"
 #include "entitysystemtest.h"
-#include "basegamefeature/level.h"
+#include "basegamefeature/packedscene.h"
 #include "framesync/framesynctimer.h"
 #include "profiling/profiling.h"
 #include "game/gameserver.h"
+#include "game/sceneextension.h"
 #include "testcomponents.h"
 #include "io/ioserver.h"
 #include "basegamefeature/components/position.h"
@@ -26,6 +27,105 @@ static int numFramesExecuted = 0;
 //------------------------------------------------------------------------------
 
 __ImplementClass(Test::EntitySystemTest, 'GEST', Test::TestCase);
+
+//------------------------------------------------------------------------------
+//
+//  A scene extension used by the packed scene test, standing in for the real
+//  extensions like nsharp's script properties. Its text names another entity in
+//  the file by guid: capture hands the text over when the scene is exported,
+//  refContext receives the file's guid map when a packed scene is instantiated,
+//  and apply resolves the guid and records what it found, which is what the
+//  test asserts on.
+//
+//------------------------------------------------------------------------------
+
+// one apply call, recorded as it happened
+struct TestExtensionCall
+{
+    Game::Entity entity;          // the entity the text was applied to
+    Game::Entity resolvedTarget;  // what the text's guid resolved to
+    uint32_t targetHealth;        // TestHealth value read from the resolved entity
+};
+
+static Util::Array<TestExtensionCall> testExtensionCalls;
+static Util::HashTable<Game::Entity, Util::String> testExtensionTexts;    // what capture hands out, set up before export
+static Util::Dictionary<Util::String, Game::Entity> testExtensionGuidMap; // what refContext received
+static Game::World* testExtensionWorld = nullptr;                         // the world being instantiated into
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TestExtensionCapture(Game::Entity entity, Util::String& out)
+{
+    IndexT const index = testExtensionTexts.FindIndex(entity);
+    if (index != InvalidIndex)
+        out = testExtensionTexts.ValueAtIndex(entity, index);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TestExtensionRefContext(const char* pairs)
+{
+    // the map arrives as "guid:entityId" pairs separated by ';'
+    testExtensionGuidMap.Clear();
+    Util::String s(pairs);
+    IndexT pos = 0;
+    while (pos < (IndexT)s.Length())
+    {
+        IndexT const found = s.FindCharIndex(';', pos);
+        IndexT const pairEnd = found == InvalidIndex ? (IndexT)s.Length() : found;
+        IndexT const sep = s.FindCharIndex(':', pos);
+        if (sep != InvalidIndex && sep < pairEnd)
+        {
+            Util::String guid = s.ExtractRange(pos, sep - pos);
+            Game::Entity entity(s.ExtractRange(sep + 1, pairEnd - sep - 1).AsUInt64());
+            testExtensionGuidMap.Add(guid, entity);
+        }
+        pos = pairEnd + 1;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TestExtensionApply(Game::Entity entity, const char* text)
+{
+    // the text names its target entity by guid; resolving it must find the entity the file put
+    // on that guid's row
+    TestExtensionCall call;
+    call.entity = entity;
+    call.resolvedTarget = Game::Entity::Invalid();
+    call.targetHealth = 0;
+
+    Util::String s(text);
+    // the text carries one "target" field whose value names an entity by guid; the guid is read
+    // as the quoted token following the key, which is the same whether the text came from a
+    // capture or from a file as-is
+    IndexT const key = s.FindStringIndex("target");
+    if (key != InvalidIndex)
+    {
+        IndexT const colon = s.FindCharIndex(':', key + 6);
+        IndexT const quote = colon != InvalidIndex ? s.FindCharIndex('"', colon + 1) : InvalidIndex;
+        IndexT const quoteEnd = quote != InvalidIndex ? s.FindCharIndex('"', quote + 1) : InvalidIndex;
+        if (colon != InvalidIndex && quote != InvalidIndex && quoteEnd != InvalidIndex)
+        {
+            Util::String guid = s.ExtractRange(quote + 1, quoteEnd - quote - 1);
+
+            IndexT const index = testExtensionGuidMap.FindIndex(guid);
+            if (index != InvalidIndex)
+            {
+                call.resolvedTarget = testExtensionGuidMap.ValueAtIndex(index);
+                if (testExtensionWorld != nullptr && testExtensionWorld->HasComponent<TestHealth>(call.resolvedTarget))
+                    call.targetHealth = testExtensionWorld->GetComponent<TestHealth>(call.resolvedTarget).value;
+            }
+        }
+    }
+    testExtensionCalls.Append(call);
+}
 
 void
 StepFrame()
@@ -80,6 +180,15 @@ Game::Entity CreateAsyncTestEntity(Game::World* world)
     @todo   this test should be more thorough and make sure that instances retain
             the correct data after shuffeling around (deletion, creation, defrag etc.)
 */
+// counts the entity-created notices a packed scene instantiation gives the world it places into:
+// instantiation skips AllocateInstance, and the world's mirror of entities only learns about
+// entities through those notices
+static SizeT entityCreatedNotifyCount = 0;
+static void CountEntityCreated(Game::World*, Game::Entity)
+{
+    entityCreatedNotifyCount++;
+}
+
 void
 EntitySystemTest::Run()
 {    
@@ -492,48 +601,202 @@ EntitySystemTest::Run()
     
     StepFrame();
 
-    // Packed levels can be instantiated repeatedly and unloading only releases packed source data.
-    Util::String const packedLevelPath = "temp:levels/entitysystemtest.nlvl";
+    // Packed scenes can be instantiated repeatedly, are shared when preloaded twice, and unload
+    // themselves when the last reference goes. A registered scene extension goes through export
+    // and instantiation with capture, refContext and apply, the same way the scene files do.
+    static bool testExtensionRegistered = false;
+    if (!testExtensionRegistered)
+    {
+        Game::SceneExtension testExtension;
+        testExtension.name = Util::StringAtom("TestExtension");
+        testExtension.capture = &TestExtensionCapture;
+        testExtension.refContext = &TestExtensionRefContext;
+        testExtension.apply = &TestExtensionApply;
+        Game::SceneExtensionRegistry::Register(testExtension);
+        testExtensionRegistered = true;
+    }
+
+    Util::String const packedScenePath = "temp:levels/entitysystemtest.nscn";
     Game::World sourceWorld(Game::WorldHash('LSRC'), 7);
     Game::Entity sourceEntity = sourceWorld.CreateEntity(true);
     TestHealth* sourceHealth = sourceWorld.AddComponent<TestHealth>(sourceEntity);
     sourceHealth->value = 123;
     TestVec4* sourceVector = sourceWorld.AddComponent<TestVec4>(sourceEntity);
     sourceVector->v4 = Math::vec4(1, 2, 3, 4);
+
+    // a second entity that a component field and the extension text both reference
+    Game::Entity sourceRefTarget = sourceWorld.CreateEntity(true);
+    TestHealth* refTargetHealth = sourceWorld.AddComponent<TestHealth>(sourceRefTarget);
+    refTargetHealth->value = 42;
+
+    TestRefHolder* sourceHolder = sourceWorld.AddComponent<TestRefHolder>(sourceEntity);
+    sourceHolder->target = sourceRefTarget;
+
+    // an entity that never comes along in the file: a reference to it must come back as no entity
+    Game::World outsideWorld(Game::WorldHash('LOUT'), 10);
+    sourceHolder->outside = outsideWorld.AllocateEntityId();
+
     sourceWorld.ExecuteAddComponentCommands();
-    VERIFY(sourceWorld.ExportLevel(packedLevelPath));
+
+    // the extension text names the reference target by guid, and the export info tells the file
+    // which guid belongs to which entity, so the guid can be resolved after instantiating
+    Util::Guid const refTargetGuid = Util::Guid::FromString("b9e66fb8-55ab-5c1e-b02c-b16d50ebd824");
+    testExtensionTexts.Clear();
+    testExtensionTexts.Add(sourceEntity, Util::String("{\"target\":\"") + refTargetGuid.AsString() + "\"}");
+
+    Game::SceneExportInfo exportInfo;
+    exportInfo.guidToEntity.Add(refTargetGuid, sourceRefTarget);
+
+    VERIFY(sourceWorld.ExportScene(packedScenePath, &exportInfo));
 
     Game::World destinationWorld(Game::WorldHash('LDST'), 8);
-    Game::PackedLevel* packedLevel = destinationWorld.PreloadLevel(packedLevelPath);
-    VERIFY(packedLevel != nullptr);
-    if (packedLevel != nullptr)
-    {
-        Util::Array<Game::Entity> firstInstance = packedLevel->Instantiate();
-        Util::Array<Game::Entity> secondInstance = packedLevel->Instantiate();
-        VERIFY(firstInstance.Size() == 1);
-        VERIFY(secondInstance.Size() == 1);
-        VERIFY(destinationWorld.GetComponent<TestHealth>(firstInstance[0]).value == 123);
-        VERIFY(destinationWorld.GetComponent<TestHealth>(secondInstance[0]).value == 123);
-        VERIFY(destinationWorld.GetComponent<TestVec4>(firstInstance[0]).v4 == Math::vec4(123, 123, 123, 123));
-        VERIFY(destinationWorld.GetComponent<TestVec4>(secondInstance[0]).v4 == Math::vec4(123, 123, 123, 123));
 
-        destinationWorld.UnloadLevel(packedLevel);
+    // the two source entities live in different tables, so each instance's holder (the one
+    // with TestRefHolder) and reference target (the one with health 42) are found, not indexed
+    auto findInstanceRoles = [&](const Util::Array<Game::Entity>& instance, Game::World& world,
+                                 Game::Entity& holder, Game::Entity& refTarget)
+    {
+        holder = Game::Entity::Invalid();
+        refTarget = Game::Entity::Invalid();
+        for (Game::Entity entity : instance)
+        {
+            if (world.HasComponent<TestRefHolder>(entity))
+                holder = entity;
+            else if (world.GetComponent<TestHealth>(entity).value == 42)
+                refTarget = entity;
+        }
+    };
+
+    Ptr<Game::PackedScene> packedScene = destinationWorld.PreloadScene(packedScenePath);
+    VERIFY(packedScene.isvalid());
+    if (packedScene.isvalid())
+    {
+        // preloading the same unchanged file shares the loaded scene rather than reading it again
+        Ptr<Game::PackedScene> shared = destinationWorld.PreloadScene(packedScenePath);
+        VERIFY((Game::PackedScene*)shared == (Game::PackedScene*)packedScene);
+
+        testExtensionCalls.Clear();
+        testExtensionWorld = &destinationWorld;
+
+        Util::Array<Game::Entity> firstInstance = packedScene->Instantiate();
+        Util::Array<Game::Entity> secondInstance = packedScene->Instantiate();
+        VERIFY(firstInstance.Size() == 2);
+        VERIFY(secondInstance.Size() == 2);
+
+        Game::Entity firstHolder = Game::Entity::Invalid(), firstTarget = Game::Entity::Invalid();
+        Game::Entity secondHolder = Game::Entity::Invalid(), secondTarget = Game::Entity::Invalid();
+        findInstanceRoles(firstInstance, destinationWorld, firstHolder, firstTarget);
+        findInstanceRoles(secondInstance, destinationWorld, secondHolder, secondTarget);
+        VERIFY(firstHolder != Game::Entity::Invalid() && firstTarget != Game::Entity::Invalid());
+        VERIFY(secondHolder != Game::Entity::Invalid() && secondTarget != Game::Entity::Invalid());
+
+        VERIFY(destinationWorld.GetComponent<TestHealth>(firstHolder).value == 123);
+        VERIFY(destinationWorld.GetComponent<TestHealth>(secondHolder).value == 123);
+        VERIFY(destinationWorld.GetComponent<TestVec4>(firstHolder).v4 == Math::vec4(123, 123, 123, 123));
+        VERIFY(destinationWorld.GetComponent<TestVec4>(secondHolder).v4 == Math::vec4(123, 123, 123, 123));
+
+        // component entity references come back as entities within the same instance, and a
+        // reference to an entity that wasn't in the file comes back as no entity
+        VERIFY(destinationWorld.GetComponent<TestRefHolder>(firstHolder).target == firstTarget);
+        VERIFY(destinationWorld.GetComponent<TestRefHolder>(secondHolder).target == secondTarget);
+        VERIFY(destinationWorld.GetComponent<TestRefHolder>(firstHolder).outside == Game::Entity::Invalid());
+
+        // the extension was applied once per instantiation, and its guid resolved to the target
+        // of that same instance
+        VERIFY(testExtensionCalls.Size() == 2);
+        VERIFY(testExtensionCalls[0].entity == firstHolder);
+        VERIFY(testExtensionCalls[0].resolvedTarget == firstTarget);
+        VERIFY(testExtensionCalls[0].targetHealth == 42);
+        VERIFY(testExtensionCalls[1].entity == secondHolder);
+        VERIFY(testExtensionCalls[1].resolvedTarget == secondTarget);
+        VERIFY(testExtensionCalls[1].targetHealth == 42);
+
+        // a force release only takes the scene out of the lookup: references still held stay
+        // usable, and their entities are untouched
+        destinationWorld.UnloadScene(packedScene);
+        VERIFY(!packedScene->Instantiate().IsEmpty());
         VERIFY(destinationWorld.IsValid(firstInstance[0]));
         VERIFY(destinationWorld.IsValid(secondInstance[0]));
+        testExtensionWorld = nullptr;
     }
 
     Game::World stagingWorld(Game::WorldHash('LSTG'), 9);
     stagingWorld.componentInitializationEnabled = false;
-    Game::PackedLevel* stagingLevel = stagingWorld.PreloadLevel(packedLevelPath);
-    VERIFY(stagingLevel != nullptr);
-    if (stagingLevel != nullptr)
+    Ptr<Game::PackedScene> stagingScene = stagingWorld.PreloadScene(packedScenePath);
+    VERIFY(stagingScene.isvalid());
+    if (stagingScene.isvalid())
     {
-        Util::Array<Game::Entity> stagingInstance = stagingLevel->Instantiate();
-        VERIFY(stagingInstance.Size() == 1);
-        VERIFY(stagingWorld.GetComponent<TestVec4>(stagingInstance[0]).v4 == Math::vec4(1, 2, 3, 4));
-        stagingWorld.UnloadLevel(stagingLevel);
+        Util::Array<Game::Entity> stagingInstance = stagingScene->Instantiate();
+        VERIFY(stagingInstance.Size() == 2);
+
+        Game::Entity stagingHolder = Game::Entity::Invalid(), stagingTarget = Game::Entity::Invalid();
+        findInstanceRoles(stagingInstance, stagingWorld, stagingHolder, stagingTarget);
+        VERIFY(stagingWorld.GetComponent<TestVec4>(stagingHolder).v4 == Math::vec4(1, 2, 3, 4));
+        VERIFY(stagingWorld.GetComponent<TestRefHolder>(stagingHolder).target == stagingTarget);
+
+        stagingWorld.UnloadScene(stagingScene);
     }
-    IO::DeleteFile(packedLevelPath);
+    IO::DeleteFile(packedScenePath);
+
+    // Compiled scenes spawn through the world: preload once, instantiate as many times as you
+    // want, and the roots land where the spawn placed them. A reference that outlives its world
+    // answers empty rather than crashing.
+    {
+        Game::World prefabSource(Game::WorldHash('LPSR'), 12);
+        Game::Entity prefabRoot = prefabSource.CreateEntity(true);
+        prefabSource.AddComponent<Game::Position>(prefabRoot);
+        Game::Entity prefabChild = prefabSource.CreateEntity(true);
+        Game::Position* childPos = prefabSource.AddComponent<Game::Position>(prefabChild);
+        childPos->set(10, 0, 0);
+        Game::HTransform* childTransform = prefabSource.AddComponent<Game::HTransform>(prefabChild);
+        childTransform->parent = prefabRoot;
+        prefabSource.ExecuteAddComponentCommands();
+
+        Util::String const prefabPath = "temp:levels/entitysystemtest_prefab.nscn";
+        VERIFY(prefabSource.ExportScene(prefabPath));
+
+        Ptr<Game::PackedScene> survivor;
+        {
+            Game::World spawnWorld(Game::WorldHash('LSPW'), 13);
+            entityCreatedNotifyCount = 0;
+            spawnWorld.SetEntityCreatedCallback(Game::EntityCreatedCallback::FromFunction<&CountEntityCreated>());
+            Ptr<Game::PackedScene> packed = spawnWorld.PreloadScene(prefabPath);
+            VERIFY(packed.isvalid());
+            if (packed.isvalid())
+            {
+                Util::Array<Game::Entity> firstSpawn = packed->Instantiate(Math::vec3(1, 2, 3), Math::quat(0, 0, 0, 1));
+                VERIFY(firstSpawn.Size() == 2);
+                if (firstSpawn.Size() == 2)
+                {
+                    // the roots come first, and the root of this scene is the entity with no
+                    // transform link: it lands where the spawn placed it, not at the file's origin
+                    VERIFY(!spawnWorld.HasComponent<Game::HTransform>(firstSpawn[0]));
+                    VERIFY(spawnWorld.GetComponent<Game::Position>(firstSpawn[0]) == Math::vec3(1, 2, 3));
+
+                    // the child reference survived the compile and points within this spawn
+                    VERIFY(spawnWorld.GetComponent<Game::HTransform>(firstSpawn[1]).parent == firstSpawn[0]);
+
+                    // instantiating again gives a second, separate set from the same loaded data
+                    Util::Array<Game::Entity> secondSpawn =
+                        packed->Instantiate(Math::vec3(0, 0, 0), Math::quat(0, 0, 0, 1));
+                    VERIFY(secondSpawn.Size() == 2);
+                    VERIFY(secondSpawn[0] != firstSpawn[0]);
+                }
+                VERIFY(entityCreatedNotifyCount == 4);
+                spawnWorld.SetEntityCreatedCallback(Game::EntityCreatedCallback());
+
+                // one reference is kept past the world: when the world goes, the scene it preloaded
+                // stops being usable, but nothing is freed from under this reference and nothing
+                // crashes
+                survivor = packed;
+            }
+        }
+        VERIFY(survivor.isvalid());
+        VERIFY(survivor->Instantiate().IsEmpty());
+        survivor = nullptr;
+
+        IO::DeleteFile(prefabPath);
+    }
 
     // The decay callback of a component runs both when the component is removed from a live entity
     // and when it goes away with its entity, and it runs while the component is still reachable,

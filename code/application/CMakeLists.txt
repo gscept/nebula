@@ -46,8 +46,8 @@ nebula_begin_module(application)
             componentserialization.cc
             componentinspection.h
             componentinspection.cc
-            levelextension.h
-            levelextension.cc
+            sceneextension.h
+            sceneextension.cc
             world.h
             world.cc
             editorstate.h
@@ -62,12 +62,10 @@ nebula_begin_module(application)
         fips_files(
             basegamefeatureunit.h
             basegamefeatureunit.cc
-            level.h
-            level.cc
-            levelparser.h
-            levelparser.cc
-            prefab.h
-            prefab.cc
+            packedscene.h
+            packedscene.cc
+            scenedocument.h
+            scenedocument.cc
         )
         fips_dir(basegamefeature/managers)
             fips_files(
@@ -95,7 +93,7 @@ nebula_begin_module(application)
         )
     fips_dir(.)
 
-nebula_flatc(SYSTEM game/level.fbs)
+nebula_flatc(SYSTEM game/scene.fbs)
 nebula_end_module()
 
 if(FIPS_WINDOWS)

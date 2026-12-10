@@ -87,6 +87,7 @@ private:
         
         this->gameFeature->RegisterComponentType<TestStruct>();
         this->gameFeature->RegisterComponentType<TestHealth>();
+        this->gameFeature->RegisterComponentType<TestRefHolder>();
         this->gameFeature->RegisterComponentType<MyFlag>();
         this->gameFeature->RegisterComponentType<TestEmptyStruct>();
         this->gameFeature->RegisterComponentType<TestAsyncComponent>();

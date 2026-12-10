@@ -189,9 +189,9 @@ ScriptFeatureUnit::OnActivate()
         this->clearWorld = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->clearWorldEntry);
         this->deactivateWorldProperties = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->deactivateWorldPropertiesEntry);
 
-        // Registered before the plugin is loaded, so the level formats have the hook before anything the
-        // plugin does can write a level
-        PropertyLevelExtension::Register(this->server, this->engineAssemblyId);
+        // Registered before the plugin is loaded, so the scene formats have the hook before anything the
+        // plugin does can write a scene
+        PropertySceneExtension::Register(this->server, this->engineAssemblyId);
 
         // The memory panel reads through these. They are resolved here rather than by the panel, because
         // the panel is not the only thing that can be open when the runtime is, and a panel has no business
@@ -514,6 +514,9 @@ ScriptFeatureUnit::OnWorldDestroyed(Game::World* world)
     // and a new world starting from index 0 generation 0 would produce the same ids.
 
     uint32_t worldId = world->GetWorldId();
+    if (!this->worldEntityCounts.Contains(worldId))
+        return; // nothing was mirrored for this world: it came after this feature attached, or the
+                // feature already let go of its worlds at its own deactivate
     this->worldEntityCounts.Erase(worldId);
 
     if (this->clearWorld != nullptr)

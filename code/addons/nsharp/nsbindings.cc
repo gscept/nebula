@@ -72,7 +72,7 @@ N_FaultReport(const char* report)
 void
 RecordPropertyChange(uint64_t entityId, const char* path, const char* oldText, const char* newText)
 {
-    Scripting::PropertyLevelExtension::RecordChange(Game::Entity(entityId), path, oldText, newText);
+    Scripting::PropertySceneExtension::RecordChange(Game::Entity(entityId), path, oldText, newText);
 }
 
 //------------------------------------------------------------------------------
@@ -81,7 +81,7 @@ RecordPropertyChange(uint64_t entityId, const char* path, const char* oldText, c
 void
 RequestPropertyRevert(uint64_t entityId, const char* path)
 {
-    Scripting::PropertyLevelExtension::RequestRevert(Game::Entity(entityId), path);
+    Scripting::PropertySceneExtension::RequestRevert(Game::Entity(entityId), path);
 }
 
 //------------------------------------------------------------------------------
@@ -90,7 +90,7 @@ RequestPropertyRevert(uint64_t entityId, const char* path)
 bool
 PropertyExtension_IsAuthored(uint64_t entityId, const char* path)
 {
-    return Scripting::PropertyLevelExtension::IsAuthored(Game::Entity(entityId), path);
+    return Scripting::PropertySceneExtension::IsAuthored(Game::Entity(entityId), path);
 }
 
 //------------------------------------------------------------------------------
@@ -99,7 +99,7 @@ PropertyExtension_IsAuthored(uint64_t entityId, const char* path)
 void
 PropertyExtension_AddName(const char* propertyName)
 {
-    Scripting::PropertyLevelExtension::AddPropertyName(propertyName);
+    Scripting::PropertySceneExtension::AddPropertyName(propertyName);
 }
 
 //------------------------------------------------------------------------------
@@ -108,7 +108,7 @@ PropertyExtension_AddName(const char* propertyName)
 void
 PropertyExtension_ClearNames()
 {
-    Scripting::PropertyLevelExtension::ClearPropertyNames();
+    Scripting::PropertySceneExtension::ClearPropertyNames();
 }
 
 } // namespace Scripting

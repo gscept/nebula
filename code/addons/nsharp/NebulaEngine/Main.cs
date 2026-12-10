@@ -102,7 +102,7 @@ namespace Nebula
 
             if (currentAssembly == engineAssembly)
             {
-                PropertyLevelFormat.RegisterAssembly(currentAssembly);
+                PropertySceneFormat.RegisterAssembly(currentAssembly);
             }
         }
 
@@ -429,7 +429,7 @@ namespace NebulaEngine
         }
 
         /// <summary>
-        /// Called by a level extension when a world it mirrors is emptied and refilled. The world stays and
+        /// Called by a scene extension when a world it mirrors is emptied and refilled. The world stays and
         /// its entities do not: the ids the refilled world produces are the same ones the previous content
         /// had, so an entity left in the mirror here is a property running against content it was not
         /// authored on.
@@ -495,7 +495,7 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.SerializeEntity(entityId, outBuffer, maxLen);
+                return PropertySceneFormat.SerializeEntity(entityId, outBuffer, maxLen);
             }
             catch (Exception exception)
             {
@@ -505,14 +505,14 @@ namespace NebulaEngine
         }
 
         /// <summary>
-        /// Called by the level format for every entity it reads.
+        /// Called by the scene format for every entity it reads.
         /// </summary>
         [UnmanagedCallersOnly]
         public static int ApplyProperties(ulong entityId, IntPtr jsonUtf8, int length)
         {
             try
             {
-                return PropertyLevelFormat.ApplyEntity(entityId, jsonUtf8, length);
+                return PropertySceneFormat.ApplyEntity(entityId, jsonUtf8, length);
             }
             catch (Exception exception)
             {
@@ -530,7 +530,7 @@ namespace NebulaEngine
         {
             try
             {
-                PropertyLevelFormat.DrawProperties(entityId);
+                PropertySceneFormat.DrawProperties(entityId);
             }
             catch (Exception exception)
             {
@@ -547,7 +547,7 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.HasProperty(entityId, PropertyLevelFormat.Utf8(nameUtf8, nameLen));
+                return PropertySceneFormat.HasProperty(entityId, PropertySceneFormat.Utf8(nameUtf8, nameLen));
             }
             catch (Exception exception)
             {
@@ -564,7 +564,7 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.DefaultPropertyJson(PropertyLevelFormat.Utf8(nameUtf8, nameLen), outBuffer, maxLen);
+                return PropertySceneFormat.DefaultPropertyJson(PropertySceneFormat.Utf8(nameUtf8, nameLen), outBuffer, maxLen);
             }
             catch (Exception exception)
             {
@@ -575,14 +575,14 @@ namespace NebulaEngine
 
         /// <summary>
         /// The entity's text with only the keys it authored. The keys are newline separated paths, because the
-        /// level format holds them as strings and cannot see inside the text it is writing.
+        /// scene format holds them as strings and cannot see inside the text it is writing.
         /// </summary>
         [UnmanagedCallersOnly]
         public static int SerializeKeys(ulong entityId, IntPtr keysUtf8, int keysLen, IntPtr outBuffer, int maxLen)
         {
             try
             {
-                return PropertyLevelFormat.SerializeKeys(entityId, PropertyLevelFormat.Utf8(keysUtf8, keysLen), outBuffer, maxLen);
+                return PropertySceneFormat.SerializeKeys(entityId, PropertySceneFormat.Utf8(keysUtf8, keysLen), outBuffer, maxLen);
             }
             catch (Exception exception)
             {
@@ -592,7 +592,7 @@ namespace NebulaEngine
         }
 
         /// <summary>
-        /// The keys one text carries, answered as newline separated paths. This is what lets the level format
+        /// The keys one text carries, answered as newline separated paths. This is what lets the scene format
         /// know which part of an entity's text it authored, without reading it.
         /// </summary>
         [UnmanagedCallersOnly]
@@ -600,7 +600,7 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.JsonKeys(PropertyLevelFormat.Utf8(textUtf8, length), outBuffer, maxLen);
+                return PropertySceneFormat.JsonKeys(PropertySceneFormat.Utf8(textUtf8, length), outBuffer, maxLen);
             }
             catch (Exception exception)
             {
@@ -617,9 +617,9 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.MergeJson(
-                    PropertyLevelFormat.Utf8(baseJsonUtf8, baseLen),
-                    PropertyLevelFormat.Utf8(overJsonUtf8, overLen),
+                return PropertySceneFormat.MergeJson(
+                    PropertySceneFormat.Utf8(baseJsonUtf8, baseLen),
+                    PropertySceneFormat.Utf8(overJsonUtf8, overLen),
                     outBuffer, maxLen);
             }
             catch (Exception exception)
@@ -637,7 +637,7 @@ namespace NebulaEngine
         {
             try
             {
-                PropertyLevelFormat.SetRefContext(PropertyLevelFormat.Utf8(pairsUtf8, length));
+                PropertySceneFormat.SetRefContext(PropertySceneFormat.Utf8(pairsUtf8, length));
             }
             catch (Exception exception)
             {
@@ -654,7 +654,7 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.TextRefs(PropertyLevelFormat.Utf8(textUtf8, length), outBuffer, maxLen);
+                return PropertySceneFormat.TextRefs(PropertySceneFormat.Utf8(textUtf8, length), outBuffer, maxLen);
             }
             catch (Exception exception)
             {
@@ -672,9 +672,9 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.RemapRefs(
-                    PropertyLevelFormat.Utf8(textUtf8, textLen),
-                    PropertyLevelFormat.Utf8(pairsUtf8, pairsLen),
+                return PropertySceneFormat.RemapRefs(
+                    PropertySceneFormat.Utf8(textUtf8, textLen),
+                    PropertySceneFormat.Utf8(pairsUtf8, pairsLen),
                     outBuffer, maxLen);
             }
             catch (Exception exception)
@@ -693,9 +693,9 @@ namespace NebulaEngine
         {
             try
             {
-                return PropertyLevelFormat.Resolve(
-                    PropertyLevelFormat.Utf8(baseJsonUtf8, baseLen),
-                    PropertyLevelFormat.Utf8(keysUtf8, keysLen),
+                return PropertySceneFormat.Resolve(
+                    PropertySceneFormat.Utf8(baseJsonUtf8, baseLen),
+                    PropertySceneFormat.Utf8(keysUtf8, keysLen),
                     outBuffer, maxLen);
             }
             catch (Exception exception)

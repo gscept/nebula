@@ -33,6 +33,7 @@
 #include "util/array.h"
 #include "util/delegate.h"
 #include "util/string.h"
+#include "util/set.h"
 
 namespace Editor
 {
@@ -100,6 +101,13 @@ public:
     /// Ask to exit. 'force' goes straight out, otherwise unsaved work is asked about first. The
     /// window's X and Alt-F4 come through here too.
     void RequestQuit(bool force);
+
+    /// Compile every .scn file under rootDir, with its subdirectories, into a compiled scene under
+    /// 'export:scenes' mirroring the source tree. A file whose compiled scene is already newer is
+    /// left alone unless force is set. Afterwards, compiled scenes in the mirrored tree that no
+    /// longer have a scene file behind them are deleted, so a removed scene doesn't leave its
+    /// compiled form to be spawned by accident. Returns the number of files that failed to compile
+    IndexT CompileSceneFiles(const Util::String& rootDir, bool force);
 
     /// Create a scene, add its tab and make it the active one. Create a scene, add its tab and make
     /// it the active one.
@@ -256,6 +264,22 @@ private:
 
     /// console commands
     void HandleScene(const Util::Array<Util::String>& args);
+    void HandleScenes(const Util::Array<Util::String>& args);
+    /// the .scn files in one directory and its subdirectories, compiled. relDir is that directory's
+    /// path under 'work:', which decides where its files' compiled scenes go. Every scene the
+    /// walk accounts for adds its compiled path to expected, which is what the prune step checks
+    /// files against
+    void CompileScenesInDir(const Util::String& dir, const Util::String& relDir, bool force,
+        Util::Set<Util::String>& expected, IndexT& compiled, IndexT& skipped, IndexT& failures);
+    /// delete every compiled scene in this directory and below whose path is not in expected, which
+    /// means its scene file is gone. Legacy .nlvl files are swept in the same pass, as nothing
+    /// reads that extension anymore
+    void PruneCompiledScenesInDir(const Util::String& dir, const Util::Set<Util::String>& expected,
+        IndexT& removed);
+    /// compile one scene file into one compiled scene file. The file is read into a scene that is
+    /// never shown, so prefabs are expanded and the project's components are there when the scene
+    /// is written
+    bool CompileSceneFile(const Util::String& scnPath, const Util::String& nscnPath);
     void HandlePrefab(const Util::Array<Util::String>& args);
     void HandleSetComponent(const Util::Array<Util::String>& args);
     void HandleRemoveComponent(const Util::Array<Util::String>& args);

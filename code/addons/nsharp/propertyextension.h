@@ -1,13 +1,13 @@
 #pragma once
 //------------------------------------------------------------------------------
 /**
-    @class Scripting::PropertyLevelExtension
+    @class Scripting::PropertySceneExtension
 
-    The level formats' contribution for managed properties. This is the side that knows what the json
+    The scene formats' contribution for managed properties. This is the side that knows what the json
     means, and the formats only know the extension by name.
 
     The managed entry points are resolved once at registration and cached here, which is what keeps the
-    level format from resolving them through hostfxr for every entity it writes.
+    scene format from resolving them through hostfxr for every entity it writes.
 
     The text is the entity as one node per property. It is the only shape the formats can use, because
     they cannot read the text and cannot group it, and it is the shape an editor command holds as well:
@@ -18,12 +18,12 @@
     write path reported, the key a marker was pressed on, and whether a row is the instance's own. These
     are the editor's half of the contract, and they are null in a build that has no editor.
 
-    @see Game::LevelExtension
+    @see Game::SceneExtension
     @copyright
     (C) 2026 Individual contributors, see AUTHORS file
 */
 //------------------------------------------------------------------------------
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "game/entity.h"
 #include "util/array.h"
 #include "util/string.h"
@@ -39,7 +39,7 @@ class NSharpServer;
 //------------------------------------------------------------------------------
 /**
 */
-class PropertyLevelExtension
+class PropertySceneExtension
 {
 public:
     /// what an editor hands the extension when it attaches. The managed write path calls the exported
@@ -59,7 +59,7 @@ public:
     using AuthoredFunc = bool(*)(uint64_t entityId, const char* path);
     static void SetAuthoredCallback(AuthoredFunc func);
 
-    /// resolve the managed entry points and register the extension with the level formats
+    /// resolve the managed entry points and register the extension with the scene formats
     static void Register(Scripting::NSharpServer* server, Scripting::AssemblyId assemblyId);
 
     /// the json for one entity, as the managed runtime produces it
@@ -68,7 +68,7 @@ public:
     /// one entity, put back from the json the file carried for it
     static void Apply(Game::Entity entity, const char* json);
 
-    // -- The merge contract. The level formats cannot read what this extension produces, so these are the
+    // -- The merge contract. The scene formats cannot read what this extension produces, so these are the
     // only things they can say about it --
 
     /// the json for one entity with only the named keys, which is what a linked entity writes
