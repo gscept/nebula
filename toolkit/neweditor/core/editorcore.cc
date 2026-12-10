@@ -27,10 +27,14 @@
 #include "appgame/gameapplication.h"
 #include "game/component.h"
 #include "imgui.h"
+#include "io/assignregistry.h"
+#include "io/filewatcher.h"
 #include "io/fswrapper.h"
 #include "io/ioserver.h"
 #include "imgui_internal.h"
 #include "memdb/attributeregistry.h"
+#include "neweditor/core/scenecompile.h"
+#include "threading/interlocked.h"
 
 namespace Editor
 {
@@ -298,6 +302,9 @@ EditorCore::Close()
 
     if (!this->opened)
         return;
+
+    // the watch is the editor's: nothing compiles behind a closed editor
+    this->StopSceneWatch();
 
     this->panels.Clear();
     this->actions.Clear();
@@ -1023,6 +1030,16 @@ EditorCore::Draw()
     if (!this->opened)
         return;
 
+    // scene files that change outside the editor - hand edits, a port tool - are compiled by the
+    // watch checked here. It starts on the first frame, when every feature has had its attach and
+    // the project's folder assigns are in place
+    if (!this->sceneWatchStarted)
+    {
+        this->sceneWatchStarted = true;
+        this->StartSceneWatch();
+    }
+    this->UpdateSceneWatch();
+
     const SizeT mappedFileFaults = IO::FSWrapper::GetMappedFileFaults();
     if (mappedFileFaults != this->mappedFileFaults)
     {
@@ -1655,12 +1672,12 @@ EditorCore::OpenSceneFile(const Util::String& path)
 
 //------------------------------------------------------------------------------
 /**
-    'scenes compile [dir] [-force]'. The compile is a decision rather than something a save does:
-    the editor walks the authored tree and writes every .scn file it finds as a compiled scene,
-    mirroring the source tree under 'export:scenes'. The editor is the one process that has this
-    project's component types and scene extensions registered, which is what lets it read a scene
-    file and write its runtime form in the same pass. Afterwards the walk prunes compiled scenes
-    whose scene files no longer exist.
+    'scenes compile [dir] [-force]'. The compile walks the authored tree and writes every .scn
+    file it finds as a compiled scene, mirroring the source tree under 'export:scenes'. This
+    process is the one that has the project's component types and scene extensions registered,
+    which is what lets it read a scene file and write its runtime form in the same pass. The walk
+    itself lives in scenecompile.cc, where a headless compile run (--compile-scenes) uses the
+    same code.
 */
 void
 EditorCore::HandleScenes(const Util::Array<Util::String>& args)
@@ -1668,7 +1685,7 @@ EditorCore::HandleScenes(const Util::Array<Util::String>& args)
     if (args.IsEmpty() || args[0] != "compile")
     {
         this->Log(LogMessageType::N_WARNING,
-            "scenes compile [dir] [-force] - write the .scn files under a directory into compiled scenes under 'export:scenes'");
+            "scenes compile [dir] [-force] - write the .scn files under a directory (default 'work:scenes') into compiled scenes under 'export:scenes'");
         return;
     }
 
@@ -1683,231 +1700,109 @@ EditorCore::HandleScenes(const Util::Array<Util::String>& args)
     }
     const bool force = args.Find("-force") != nullptr;
 
-    this->CompileSceneFiles(rootDir, force);
+    CompileSceneFiles(rootDir, force, this, SceneCompileLog::FromMethod<EditorCore, &EditorCore::Log>(this));
 }
 
 //------------------------------------------------------------------------------
 /**
+    An editor save is the point where a scene file becomes authoritative, so its compiled form goes
+    out with it: what a running game loads next is this save, never an older compile. A file that
+    is not under the authored scene folder has no compiled form this rule knows, and is left alone.
 */
-IndexT
-EditorCore::CompileSceneFiles(const Util::String& rootDir, bool force)
+void
+EditorCore::CompileSavedSceneFile(const Util::String& path)
 {
-    // authored scenes live under 'work:scenes' and their compiled forms under 'export:scenes', with
-    // the same names: a scan rooted deeper starts with its path under the scene folder, so its
-    // files land where spawning them will look for them
-    const Util::String sceneRoot = "work:scenes";
-    Util::String relRoot;
-    if (rootDir.BeginsWithString(sceneRoot) && rootDir != sceneRoot)
+    const Util::String nscnPath = CompiledScenePath(path);
+    if (nscnPath.IsEmpty())
+        return;
+
+    if (CompileSceneFile(path, nscnPath, this, SceneCompileLog::FromMethod<EditorCore, &EditorCore::Log>(this)))
+        this->Log(LogMessageType::N_SYSTEM, "Compiled " + path + " -> " + nscnPath);
+    // a failure has been said by the compile itself
+}
+
+//------------------------------------------------------------------------------
+/**
+    Watch the authored scene folder so scene files changed outside the editor - hand edits, a port
+    tool - are compiled into their runtime form as well. Nothing to watch when the project has no
+    authored scene folder.
+*/
+void
+EditorCore::StartSceneWatch()
+{
+    if (!IO::AssignRegistry::HasInstance() || !IO::AssignRegistry::Instance()->IsValid() ||
+        !IO::AssignRegistry::Instance()->HasAssign("work"))
+        return;
+
+    const Util::String folder =
+        IO::AssignRegistry::Instance()->ResolveAssigns(IO::URI("work:scenes")).LocalPath();
+    if (folder.IsEmpty() || !IO::DirectoryExists(IO::URI(folder)))
     {
-        relRoot = rootDir.ExtractRange(sceneRoot.Length(), rootDir.Length() - sceneRoot.Length());
-        relRoot.TrimRight("/");
+        this->Log(LogMessageType::N_WARNING, "Scene watch: no folder to watch (" + folder + ")");
+        return;
     }
 
-    Util::Set<Util::String> expected;
-    IndexT compiled = 0, skipped = 0, failures = 0;
-    this->CompileScenesInDir(rootDir, relRoot, force, expected, compiled, skipped, failures);
+    // A save can write in place, or write a new file and rename it over the old one, and an
+    // external edit lands as a write: all three are what a scene file changing looks like
+    Util::BitField<8> watchFlags;
+    watchFlags.SetBit(IO::WatchFlags::NameChanged);
+    watchFlags.SetBit(IO::WatchFlags::Write);
+    watchFlags.SetBit(IO::WatchFlags::Creation);
 
-    // compiled scenes the walk did not account for sit behind scene files that no longer exist.
-    // The prune covers only this scan's own mirrored subtree, so a narrow scan can never delete
-    // output of scenes it never looked at, and only scene-folder roots have a mirrored subtree the
-    // compile rule knows the name of
-    IndexT removed = 0;
-    Util::String pruneDir;
-    if (rootDir == sceneRoot)
-        pruneDir = "export:scenes";
-    else if (!relRoot.IsEmpty() && !rootDir.EndsWithString(".scn"))
-        pruneDir = "export:scenes/" + relRoot;
-    if (!pruneDir.IsEmpty() && IO::DirectoryExists(IO::URI(pruneDir + "/")))
-        this->PruneCompiledScenesInDir(pruneDir, expected, removed);
+    auto sceneChanged = [this](IO::WatchEvent const& event)
+    {
+        if (event.file.CheckFileExtension("scn"))
+            this->sceneWatchDirty = 1;
+    };
 
-    Util::String summary;
-    summary.Format("Scene compile: %d written, %d up to date, %d failed, %d stale removed under %s", compiled, skipped,
-        failures, removed, rootDir.AsCharPtr());
-    this->Log(failures > 0 ? LogMessageType::N_ERROR : LogMessageType::N_SYSTEM, summary);
-    return failures;
+    IO::FileWatcher::Instance()->Watch(Util::StringAtom(folder), true, watchFlags, sceneChanged);
+    this->sceneWatchPaths.Append(folder);
+
+    // the timer has to be running for GetTime to count up; Reset alone leaves it at zero
+    this->sceneQuietTimer.Start();
+    this->sceneQuietTimer.Reset();
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 void
-EditorCore::CompileScenesInDir(const Util::String& dir, const Util::String& relDir, bool force,
-    Util::Set<Util::String>& expected, IndexT& compiled, IndexT& skipped, IndexT& failures)
+EditorCore::StopSceneWatch()
 {
-    Util::String base = dir;
-    base.TrimRight("/");
-
-    // an assign root like 'work:' takes the name straight after the colon, every other directory
-    // takes a slash between it and the name
-    auto childPath = [](const Util::String& parent, const Util::String& name)
+    if (IO::FileWatcher::HasInstance())
     {
-        if (parent.EndsWithString(":"))
-            return parent + name;
-        return parent + "/" + name;
-    };
-
-    // subdirectories first, so the log walks the tree the way the files sit in it
-    const Util::Array<Util::String> folders = IO::ListDirectories(base, "*");
-    for (IndexT i = 0; i < folders.Size(); i++)
-    {
-        const Util::String subRel = relDir.IsEmpty() ? folders[i] : relDir + "/" + folders[i];
-        this->CompileScenesInDir(childPath(base, folders[i]), subRel, force, expected, compiled, skipped, failures);
+        for (IndexT i = 0; i < this->sceneWatchPaths.Size(); i++)
+            IO::FileWatcher::Instance()->Unwatch(Util::StringAtom(this->sceneWatchPaths[i]));
     }
-
-    const Util::Array<Util::String> files = IO::ListFiles(base, "*.scn");
-    for (IndexT i = 0; i < files.Size(); i++)
-    {
-        const Util::String relFile = relDir.IsEmpty() ? files[i] : relDir + "/" + files[i];
-
-        // the compiled scene mirrors the source tree: the same path under 'work:scenes', under
-        // 'export:scenes', with the .nscn extension
-        Util::String relNoExt = relFile;
-        relNoExt.StripFileExtension();
-        const Util::String scnPath = childPath(base, files[i]);
-        const Util::String nscnPath = "export:scenes/" + relNoExt + ".nscn";
-
-        // whatever scene the walk found has its compiled form accounted for, even if this compile
-        // fails to write it: the file exists, so an older compiled form behind it is not stale
-        expected.Add(nscnPath);
-
-        // a file whose compiled scene was written after the scene file was last saved is already
-        // current, unless the compile was asked to redo everything
-        if (!force)
-        {
-            IO::IOStat scnStat, nscnStat;
-            if (IO::GetIOInfo(IO::URI(scnPath), scnStat, false) && IO::GetIOInfo(IO::URI(nscnPath), nscnStat, false) &&
-                nscnStat.modifiedTime > scnStat.modifiedTime)
-            {
-                skipped++;
-                continue;
-            }
-        }
-
-        if (this->CompileSceneFile(scnPath, nscnPath))
-        {
-            compiled++;
-            this->Log(LogMessageType::N_SYSTEM, "Compiled " + scnPath + " -> " + nscnPath);
-        }
-        else
-            failures++;
-    }
+    this->sceneWatchPaths.Clear();
 }
 
 //------------------------------------------------------------------------------
 /**
+    Events land on the io watcher thread, where they only raise a flag. A save makes several events
+    and a port tool makes many, so one compile pass runs once the folder has been quiet for a
+    moment. The compile is incremental: everything already current is skipped, and a deleted scene
+    file is caught by the prune, so the pass costs what actually changed.
 */
 void
-EditorCore::PruneCompiledScenesInDir(const Util::String& dir, const Util::Set<Util::String>& expected,
-    IndexT& removed)
+EditorCore::UpdateSceneWatch()
 {
-    Util::String base = dir;
-    base.TrimRight("/");
+    if (this->sceneWatchPaths.IsEmpty())
+        return;
 
-    auto childPath = [](const Util::String& parent, const Util::String& name)
+    // one taken event starts the quiet window; events that keep arriving keep pushing it back
+    if (Threading::Interlocked::Exchange(&this->sceneWatchDirty, 0) != 0)
     {
-        if (parent.EndsWithString(":"))
-            return parent + name;
-        return parent + "/" + name;
-    };
-
-    const Util::Array<Util::String> folders = IO::ListDirectories(base, "*");
-    for (IndexT i = 0; i < folders.Size(); i++)
-    {
-        this->PruneCompiledScenesInDir(childPath(base, folders[i]), expected, removed);
+        this->sceneWatchPending = true;
+        this->sceneQuietTimer.Reset();
     }
 
-    // the current extension, and the one compiled scenes had before the format was named after
-    // scenes: files in the old format are swept here too, since nothing reads them anymore
-    const char* patterns[] = { "*.nscn", "*.nlvl" };
-    for (const char* pattern : patterns)
-    {
-        const Util::Array<Util::String> files = IO::ListFiles(base, pattern);
-        for (IndexT i = 0; i < files.Size(); i++)
-        {
-            const Util::String path = childPath(base, files[i]);
-            if (expected.Contains(path))
-                continue;
+    const Timing::Time quietTime = 0.5;
+    if (!this->sceneWatchPending || this->sceneQuietTimer.GetTime() < quietTime)
+        return;
 
-            if (IO::DeleteFile(IO::URI(path)))
-            {
-                removed++;
-                this->Log(LogMessageType::N_SYSTEM, "Removed stale " + path);
-            }
-        }
-    }
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-bool
-EditorCore::CompileSceneFile(const Util::String& scnPath, const Util::String& nscnPath)
-{
-    // The file read once as a document, before it is loaded: text for an extension this process
-    // does not have lives only in the document, and the export takes those texts as a fallback so
-    // the compiled scene carries them anyway
-    Ptr<SceneDocument> doc = SceneDocument::FromFile(scnPath);
-    if (!doc.isvalid())
-    {
-        this->Log(LogMessageType::N_ERROR, "Not compiling " + scnPath + ", the file cannot be read");
-        return false;
-    }
-
-    Util::String name = scnPath;
-    name.ExtractFileName();
-    name.StripFileExtension();
-
-    // A scene that never becomes a tab: it gets its own authoring world and reads the file exactly
-    // the way a tab does, so prefab instances are expanded and entity references point at real
-    // entities before the scene is written. It is not activated, because a compile has no use for
-    // the sim world
-    Ptr<Scene> scene = Scene::Create();
-    scene->Setup(this, name);
-    if (!scene->Load(scnPath))
-    {
-        this->Log(LogMessageType::N_ERROR, "Not compiling " + scnPath + ", the file is unreadable or broken");
-        scene->Discard();
-        return false;
-    }
-
-    // What the compiled scene needs on top of the world's components: the guid every entity was
-    // named by, so entity references inside extension texts can be resolved after instantiating,
-    // and the extension texts the file carried
-    Game::SceneExportInfo info;
-    scene->BuildSceneMap(info.guidToEntity);
-
-    for (IndexT e = 0; e < doc->entities.Size(); e++)
-    {
-        const DocumentEntity& record = doc->entities[e];
-
-        IndexT const mapIndex = info.guidToEntity.FindIndex(record.guid);
-        if (mapIndex == InvalidIndex)
-            continue; // a record with no entity in the scene, like one removed from its prefab
-        const Game::Entity entity = info.guidToEntity.ValueAtIndex(record.guid, mapIndex);
-
-        for (IndexT x = 0; x < record.extensions.Size(); x++)
-        {
-            const DocumentExtension& extension = record.extensions[x];
-            if (extension.json.IsEmpty())
-                continue;
-
-            Game::AuthoredExtensionData authored;
-            authored.entity = entity;
-            authored.name = extension.name;
-            authored.text = extension.json;
-            info.authoredExtensions.Append(std::move(authored));
-        }
-    }
-
-    // the export tree may not have these folders yet
-    IO::EnsureDirectoriesForFile(IO::URI(nscnPath));
-
-    const bool written = scene->GetAuthoringWorld()->ExportScene(nscnPath, &info);
-    scene->Discard();
-
-    if (!written)
-        this->Log(LogMessageType::N_ERROR, "Could not write " + nscnPath);
-    return written;
+    this->sceneWatchPending = false;
+    CompileSceneFiles("work:scenes", false, this, SceneCompileLog::FromMethod<EditorCore, &EditorCore::Log>(this));
 }
 
 //------------------------------------------------------------------------------
@@ -1965,6 +1860,10 @@ EditorCore::SaveSceneFile(IndexT index, const Util::String& path)
 
     // A saved scene file is what reaches the instances of it, wherever they are open
     this->PrefabFileWritten(path, scene.get());
+
+    // and it reaches the running game through its compiled form, written in the same breath as
+    // the save: nothing can run an older compile behind this save
+    this->CompileSavedSceneFile(path);
 
     this->Log(LogMessageType::N_SYSTEM, "Saved " + path);
     return true;

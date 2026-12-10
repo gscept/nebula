@@ -56,6 +56,12 @@ public:
     /// Set window title
     void SetWindowTitle(const Util::StringAtom& title);
 
+    /// run without a window and without a view to render into: the graphics contexts, the device
+    /// and the component registrations all come up, only the window and its main view stay away.
+    /// A headless run that needs the project's render components to exist, to read and write scene
+    /// files for instance, uses this. Must be done before OnActivate!
+    void SetWindowless(bool enabled);
+
     /// Set Graphics Debugging on/off
     void SetGraphicsDebugging(bool value);
 
@@ -83,6 +89,9 @@ private:
     Ptr<Game::Manager> graphicsManager;
     Ptr<Game::Manager> cameraManager;
 
+    // no window, no main view: see SetWindowless
+    bool windowless;
+
     ViewHandle defaultViewHandle;
 
     Core::CVar* r_debug;
@@ -109,6 +118,15 @@ GraphicsFeatureUnit::SetWindowTitle(const Util::StringAtom& title)
     {
         CoreGraphics::WindowSetTitle(this->mainWindow, title.AsString());
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+GraphicsFeatureUnit::SetWindowless(bool enabled)
+{
+    this->windowless = enabled;
 }
 
 //------------------------------------------------------------------------------

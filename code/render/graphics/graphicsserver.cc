@@ -520,6 +520,8 @@ GraphicsServer::SetCurrentView(const ViewId view)
 const Graphics::ViewId
 GraphicsServer::GetView(const Util::StringAtom& name)
 {
+    if (this->viewsByName.FindIndex(name) == InvalidIndex)
+        return InvalidViewId;
     return this->viewsByName[name];
 }
 

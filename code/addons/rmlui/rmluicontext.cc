@@ -176,7 +176,11 @@ RmlUiContext::Create()
 
     state->renderInterface.Setup();
 
-    const CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(CoreGraphics::MainWindow);
+    // A windowless run has no window to ask for a size, and the RmlUi context only needs a size
+    // to lay its documents out. It is never drawn, so the plain default is enough
+    const CoreGraphics::DisplayMode mode = CoreGraphics::MainWindow != CoreGraphics::InvalidWindowId
+        ? CoreGraphics::WindowGetDisplayMode(CoreGraphics::MainWindow)
+        : CoreGraphics::DisplayMode(0, 0, 1280, 1024);
     state->context = Rml::CreateContext("main", Rml::Vector2i(mode.GetWidth(), mode.GetHeight()));
     n_assert(state->context != nullptr);
 

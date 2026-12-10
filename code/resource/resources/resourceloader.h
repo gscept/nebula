@@ -73,6 +73,11 @@ public:
     /// has no such thread, so this is safe for either kind, and running it twice does nothing
     virtual void Discard();
 
+    /// stop the worker thread this loader runs its jobs on, if it has one: a job already running
+    /// finishes first, jobs still queued are never started. Afterwards, jobs asked of this loader
+    /// run on the thread that asks them
+    void StopAsyncThread();
+
     /// load placeholder and error resources
     virtual void LoadFallbackResources();
 

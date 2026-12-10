@@ -64,6 +64,17 @@ ResourceLoader::Setup()
 void
 ResourceLoader::Discard()
 {
+    this->StopAsyncThread();
+}
+
+//------------------------------------------------------------------------------
+/**
+    The join waits for a job that is mid-run, so nothing this loader does is left
+    reaching out of a thread once this returns.
+*/
+void
+ResourceLoader::StopAsyncThread()
+{
     if (this->streamerThread.isvalid())
     {
         this->streamerThread->Stop();
@@ -386,6 +397,13 @@ ResourceLoader::RunCallbacks(Resource::State status, const Resources::ResourceId
 void
 ResourceLoader::EnqueueJob(const std::function<void()>& func)
 {
+    // after shutdown has stopped the worker threads, a job asked of the loader runs right here:
+    // shutdown still releases resources through the loaders, and loading inline keeps that working
+    if (!this->streamerThread.isvalid())
+    {
+        func();
+        return;
+    }
     this->streamerThread->jobs.Enqueue(func);
 }
 
@@ -625,7 +643,10 @@ Resources::ResourceLoader::CreateResource(const IO::URI& path, const void* loadI
             bool loadImmediate = immediate;
             if (pend.inflight && pend.immediate != immediate)
             {
-                this->streamerThread->Wait();
+                // with the worker thread stopped (shutdown), there is nobody left to wait for:
+                // the in-flight flag can no longer hold the load up, it goes synchronous here
+                if (this->streamerThread.isvalid())
+                    this->streamerThread->Wait();
 
                 // If the job is inflight, we request it immediately but it's inflight as async, there is not much we can do
                 n_log(Resource Loader, "Attempting to load %s synchronously when it's already inflight as async will stall the loader thread",

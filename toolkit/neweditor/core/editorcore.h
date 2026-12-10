@@ -30,6 +30,7 @@
 #include "neweditor/widgets/statusbar.h"
 #include "neweditor/viewtools/toolcontext.h"
 #include "game/entity.h"
+#include "timing/timer.h"
 #include "util/array.h"
 #include "util/delegate.h"
 #include "util/string.h"
@@ -101,13 +102,6 @@ public:
     /// Ask to exit. 'force' goes straight out, otherwise unsaved work is asked about first. The
     /// window's X and Alt-F4 come through here too.
     void RequestQuit(bool force);
-
-    /// Compile every .scn file under rootDir, with its subdirectories, into a compiled scene under
-    /// 'export:scenes' mirroring the source tree. A file whose compiled scene is already newer is
-    /// left alone unless force is set. Afterwards, compiled scenes in the mirrored tree that no
-    /// longer have a scene file behind them are deleted, so a removed scene doesn't leave its
-    /// compiled form to be spawned by accident. Returns the number of files that failed to compile
-    IndexT CompileSceneFiles(const Util::String& rootDir, bool force);
 
     /// Create a scene, add its tab and make it the active one. Create a scene, add its tab and make
     /// it the active one.
@@ -265,21 +259,27 @@ private:
     /// console commands
     void HandleScene(const Util::Array<Util::String>& args);
     void HandleScenes(const Util::Array<Util::String>& args);
-    /// the .scn files in one directory and its subdirectories, compiled. relDir is that directory's
-    /// path under 'work:', which decides where its files' compiled scenes go. Every scene the
-    /// walk accounts for adds its compiled path to expected, which is what the prune step checks
-    /// files against
-    void CompileScenesInDir(const Util::String& dir, const Util::String& relDir, bool force,
-        Util::Set<Util::String>& expected, IndexT& compiled, IndexT& skipped, IndexT& failures);
-    /// delete every compiled scene in this directory and below whose path is not in expected, which
-    /// means its scene file is gone. Legacy .nlvl files are swept in the same pass, as nothing
-    /// reads that extension anymore
-    void PruneCompiledScenesInDir(const Util::String& dir, const Util::Set<Util::String>& expected,
-        IndexT& removed);
-    /// compile one scene file into one compiled scene file. The file is read into a scene that is
-    /// never shown, so prefabs are expanded and the project's components are there when the scene
-    /// is written
-    bool CompileSceneFile(const Util::String& scnPath, const Util::String& nscnPath);
+    /// write the compiled form of a scene file the editor just saved, so a saved scene never runs
+    /// from a stale compiled file. Scenes outside the authored scene folder have no compiled form
+    /// this editor knows, and are left alone
+    void CompileSavedSceneFile(const Util::String& path);
+    /// watch the authored scene folder: scene files changed outside the editor (hand edits, a port
+    /// tool) get compiled too. Events land on the io watcher thread and only raise a flag; the
+    /// compile runs in UpdateSceneWatch once the folder has been quiet for a moment
+    void StartSceneWatch();
+    void StopSceneWatch();
+    void UpdateSceneWatch();
+    /// the folders the scene watch holds, so Close can release them again
+    Util::Array<Util::String> sceneWatchPaths;
+    /// the watch has had its one attempt, whether the project had a folder to watch or not
+    bool sceneWatchStarted = false;
+    /// set by the watcher thread when a scene file changed, taken by UpdateSceneWatch
+    int volatile sceneWatchDirty = 0;
+    /// a change was taken from the watcher but the quiet window has not passed yet
+    bool sceneWatchPending = false;
+    /// times how long the watched folder has been quiet, so a save that comes as several events is
+    /// one compile
+    Timing::Timer sceneQuietTimer;
     void HandlePrefab(const Util::Array<Util::String>& args);
     void HandleSetComponent(const Util::Array<Util::String>& args);
     void HandleRemoveComponent(const Util::Array<Util::String>& args);

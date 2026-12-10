@@ -880,8 +880,10 @@ ImguiContext::Create()
         state.indexPtrs[i] = (byte*)CoreGraphics::BufferMap(state.ibos[i]);
     }
 
-    // get display mode, this will be our default size
-    DisplayMode mode = CoreGraphics::WindowGetDisplayMode(MainWindow);
+    // get display mode, this will be our default size. A run with no window has no window to ask,
+    // and these numbers are only ever used as metrics by ImGui then, so the plain default stands
+    DisplayMode mode =
+        (MainWindow != InvalidWindowId) ? WindowGetDisplayMode(MainWindow) : DisplayMode(0, 0, 1280, 1024);
 
     float scaleFactor = mode.GetContentScale();
     // setup Imgui
@@ -1254,6 +1256,11 @@ ImguiContext::OnViewportResized(const uint framescriptHash, SizeT width, SizeT h
 void
 ImguiContext::NewFrame(const Graphics::FrameContext& ctx)
 {
+    // UI has a window or it has nothing: its inputs, size and draw data all belong to the window,
+    // so a windowless run leaves ImGui between frames and out of the way
+    if (CoreGraphics::MainWindow == CoreGraphics::InvalidWindowId)
+        return;
+
     ImGuiIO& io = ImGui::GetIO();
 
     CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(CoreGraphics::MainWindow);

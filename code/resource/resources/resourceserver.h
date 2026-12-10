@@ -46,6 +46,13 @@ public:
     /// close manager
     void Close();
 
+    /// stop the worker threads the loaders run their jobs on: a job already running finishes
+    /// first, jobs still queued are never started. The shutdown sequence calls this before the
+    /// parts that load resources are torn down, so no worker thread can reach a graphics device
+    /// that is being destroyed. Afterwards, jobs the loaders are still asked for run on the
+    /// thread that asks
+    void StopResourceLoading();
+
     /// update resource manager, call each frame
     void Update(IndexT frameIndex);
 

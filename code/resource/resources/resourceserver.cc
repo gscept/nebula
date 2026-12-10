@@ -96,6 +96,21 @@ ResourceServer::Close()
 /**
 */
 void
+ResourceServer::StopResourceLoading()
+{
+    n_assert(this->open);
+
+    for (IndexT i = 0; i < this->loaders.Size(); i++)
+    {
+        if (this->loaders[i].isvalid())
+            this->loaders[i]->StopAsyncThread();
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 ResourceServer::RegisterStreamLoader(const Util::StringAtom& ext, const Ptr<ResourceLoader>& loader)
 {
     n_assert(this->open);

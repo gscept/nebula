@@ -907,6 +907,22 @@ CreateGraphicsDevice(const GraphicsDeviceCreateInfo& info)
         state.extensions[state.usedExtensions++] = requiredExtensions[i];
     }
 
+    bool hasSurfaceExtension = false;
+    for (i = 0; i < state.usedExtensions; i++)
+    {
+        // GLFW's window-system extensions all end in 'surface': VK_KHR_surface itself, and the
+        // per-platform ones like VK_KHR_xlib_surface
+        if (Util::String(state.extensions[i]).EndsWithString("surface"))
+        {
+            hasSurfaceExtension = true;
+            break;
+        }
+    }
+    if (!hasSurfaceExtension)
+    {
+        state.extensions[state.usedExtensions++] = VK_KHR_SURFACE_EXTENSION_NAME;
+    }
+
     const char* layers[] = { "VK_LAYER_KHRONOS_validation" };
     int numLayers = 0;
     const char** usedLayers = nullptr;

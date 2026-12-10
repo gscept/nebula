@@ -190,6 +190,8 @@ GameApplication::Close()
 
     this->gameServer->Close();
 
+    this->resourceServer->StopResourceLoading();
+
     this->CleanupGameFeatures();
     this->gameServer->RemoveGameFeature(this->baseGameFeature);
     this->baseGameFeature = nullptr;

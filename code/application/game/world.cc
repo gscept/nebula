@@ -19,6 +19,7 @@
 #include "basegamefeature/components/orientation.h"
 #include "basegamefeature/components/scale.h"
 #include "io/binaryreader.h"
+#include "io/assignregistry.h"
 #include "io/ioserver.h"
 #include "basegamefeature/packedscene.h"
 #include "game/sceneextension.h"
@@ -119,6 +120,26 @@ World::PreloadScene(Util::String const& path)
     {
         resolved.StripFileExtension();
         resolved += ".nscn";
+
+#if NEBULA_DEBUG
+        // a dev build can see the authored file behind the scene name, so it can say when the
+        // compiled one is older than it: the game would run an older version of the scene than the
+        // one on disk. A packaged game has no 'work:' assign, and nothing to compare
+        if (IO::AssignRegistry::HasInstance() && IO::AssignRegistry::Instance()->IsValid() &&
+            IO::AssignRegistry::Instance()->HasAssign("work"))
+        {
+            Util::String authored = "work:scenes/" + path.ExtractRange(6, path.Length() - 6);
+            IO::IOStat authoredStat, compiledStat;
+            if (IO::GetIOInfo(IO::URI(authored), authoredStat, false) &&
+                IO::GetIOInfo(IO::URI(resolved), compiledStat, false) &&
+                authoredStat.modifiedTime > compiledStat.modifiedTime)
+            {
+                n_warning("PreloadScene: the scene file '%s' is newer than the compiled scene '%s', "
+                    "the game runs the older version until it is compiled\n",
+                    authored.AsCharPtr(), resolved.AsCharPtr());
+            }
+        }
+#endif
     }
 
     // a scene that is already loaded and whose file has not changed since is shared rather than

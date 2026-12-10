@@ -163,6 +163,10 @@ fips_dir(core)
         editorpanel.cc
         panelsettings.h
         panelsettings.cc
+        scenecompile.h
+        scenecompile.cc
+        scenecompilefeatureunit.h
+        scenecompilefeatureunit.cc
     )
 
 fips_dir(panels)

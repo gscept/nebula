@@ -74,6 +74,9 @@ __ImplementSingleton(GraphicsFeatureUnit);
 GraphicsFeatureUnit::GraphicsFeatureUnit() :
     defaultFrameScript("frame:vkdefault.json"_uri)
     , title("GraphicsFeatureUnit")
+    , defaultView(Graphics::InvalidViewId)
+    , mainWindow(CoreGraphics::InvalidWindowId)
+    , windowless(false)
 {
     __ConstructSingleton;
 }
@@ -152,18 +155,28 @@ GraphicsFeatureUnit::OnActivate()
         false,
         true
     };
-    this->mainWindow = CreateMainWindow(wndInfo);
-    Graphics::GraphicsServer::Instance()->AddWindow(this->mainWindow);
+    // A windowless run never draws: no window, and no main view to draw through either. The
+    // graphics contexts and component registrations all come up, which is what a process that
+    // only reads and writes scene files needs from this feature
+    if (!this->windowless)
+    {
+        this->mainWindow = CreateMainWindow(wndInfo);
+        Graphics::GraphicsServer::Instance()->AddWindow(this->mainWindow);
+    }
 
-    CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(this->mainWindow);
+    CoreGraphics::DisplayMode mode = this->windowless ? CoreGraphics::DisplayMode{ 0, 0, width, height }
+                                                      : CoreGraphics::WindowGetDisplayMode(this->mainWindow);
 
     FrameScript_shadows::Initialize(1024, 1024);
     FrameScript_default::Initialize(mode.GetWidth(), mode.GetHeight());
-    this->defaultView = gfxServer->CreateView("mainview", FrameScript_default::Run, Math::rectangle<int>(0, 0, mode.GetWidth(), mode.GetHeight()), 1u, [](IndexT frameIndex, IndexT bufferIndex) {
-        static auto lastFrameSubmission = FrameScript_default::Submission_Scene;
-        FrameScript_shadows::Run(Math::rectangle<int>(0, 0, 1024, 1024), frameIndex, bufferIndex);
-        FrameScript_default::Bind_Shadows(FrameScript_shadows::Submission_Shadows);
-    });
+    if (!this->windowless)
+    {
+        this->defaultView = gfxServer->CreateView("mainview", FrameScript_default::Run, Math::rectangle<int>(0, 0, mode.GetWidth(), mode.GetHeight()), 1u, [](IndexT frameIndex, IndexT bufferIndex) {
+            static auto lastFrameSubmission = FrameScript_default::Submission_Scene;
+            FrameScript_shadows::Run(Math::rectangle<int>(0, 0, 1024, 1024), frameIndex, bufferIndex);
+            FrameScript_default::Bind_Shadows(FrameScript_shadows::Submission_Shadows);
+        });
+    }
     this->globalLight = Graphics::CreateEntity();
 
     Im3d::Im3dContext::Create();
@@ -312,7 +325,8 @@ GraphicsFeatureUnit::OnActivate()
 
     FrameScript_default::SetupPipelines();
     FrameScript_shadows::SetupPipelines();
-    this->defaultViewHandle = CameraManager::RegisterView(this->defaultView);
+    if (this->defaultView != Graphics::InvalidViewId)
+        this->defaultViewHandle = CameraManager::RegisterView(this->defaultView);
 }
 
 //------------------------------------------------------------------------------
@@ -341,8 +355,10 @@ GraphicsFeatureUnit::OnDeactivate()
     RmlUi::RmlUiContext::Discard();
 #endif
     FeatureUnit::OnDeactivate();
-    CoreGraphics::DestroyWindow(this->mainWindow);
-    this->gfxServer->DiscardView(this->defaultView);
+    if (this->mainWindow != CoreGraphics::InvalidWindowId)
+        CoreGraphics::DestroyWindow(this->mainWindow);
+    if (this->defaultView != Graphics::InvalidViewId)
+        this->gfxServer->DiscardView(this->defaultView);
     ObserverContext::Discard();
     // what the terrains loaded and made, they are still set up when the game ends
     ::Terrain::TerrainContext::Discard();
@@ -391,6 +407,12 @@ GraphicsFeatureUnit::OnBeginFrame()
     this->inputServer->OnFrame();
     N_MARKER_END()
 
+    // A windowless run never draws: the render contexts' per-frame logic runs for the frame that
+    // would be drawn, so with no window there is none, and the work is skipped. The contexts
+    // themselves still exist, which is what reading and writing scene files through them needs
+    if (this->windowless)
+        return;
+
     this->gfxServer->RunPreLogic();
 
     switch (Core::CVarReadInt(this->r_debug))
@@ -412,6 +434,8 @@ void
 GraphicsFeatureUnit::OnBeforeViews()
 {
     FeatureUnit::OnBeforeViews();
+    if (this->windowless)
+        return;
     this->gfxServer->RunPostLogic();
 }
 
@@ -422,6 +446,8 @@ void
 GraphicsFeatureUnit::OnFrame()
 {
     FeatureUnit::OnFrame();
+    if (this->windowless)
+        return;
     this->gfxServer->Render();
 }
 
@@ -432,6 +458,13 @@ void
 GraphicsFeatureUnit::OnEndFrame()
 {
     FeatureUnit::OnEndFrame();
+
+    if (this->windowless)
+    {
+        // nothing was drawn to finish or present, but inputs still close their frame
+        this->inputServer->EndFrame();
+        return;
+    }
 
     // Finish up the frame and present the current framebuffer
     this->gfxServer->EndFrame();
