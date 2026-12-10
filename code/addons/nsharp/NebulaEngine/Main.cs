@@ -457,6 +457,36 @@ namespace NebulaEngine
         }
 
         /// <summary>
+        /// Deactivates the running properties of a world that is about to be emptied and refilled.
+        /// The editor's play-in-editor rebuild empties the sim world, and the mirror's entities go
+        /// with the content they were mirrored from, which is where a running property would
+        /// otherwise lose its OnDeactivate. This runs while the instances are still in the world, so
+        /// an OnDeactivate can still read its entity. A world that is still simulating, which is what
+        /// a play restart leaves, answers nothing.
+        /// </summary>
+        [UnmanagedCallersOnly]
+        public static int DeactivateWorldProperties(uint worldId)
+        {
+            try
+            {
+                World world = World.Get(worldId);
+                if (world == null)
+                {
+                    return 0;
+                }
+
+                world.DeactivateProperties();
+            }
+            catch (Exception exception)
+            {
+                FaultReporter.Report("AppEntry.DeactivateWorldProperties", exception);
+                return 1;
+            }
+
+            return 0;
+        }
+
+        /// <summary>
         /// Called by the level format for every entity it writes. The json is written into a buffer the
         /// native side owns, and the length needed is answered when that buffer was too small.
         /// </summary>

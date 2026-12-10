@@ -14,6 +14,7 @@
 #include "math/vec4.h"
 #include "math/vec2.h"
 #include "math/mat4.h"
+#include "math/bezier.h"
 #include "util/stack.h"
 #include "util/array.h"
 #include "util/stringatom.h"
@@ -110,6 +111,8 @@ public:
     template<typename T> void Get(T& target, const char* attr = 0);
     /// getter for std::array
     template<typename T, size_t N> void Get(std::array<T, N>& target, const char* attr = 0);
+    /// getter for a bezier curve, which is written as the list of its control points
+    template<typename VALUE, int NUM_POINTS> void Get(Math::BezierCurve<VALUE, NUM_POINTS>& target, const char* attr = 0);
     /// getter for bitfield of N size
     template<unsigned int N> void Get(Util::BitField<N>& target, const char* attr = 0);
     
@@ -257,6 +260,47 @@ JsonReader::Get(std::array<T, N>& ret, const char* attr)
         {
             this->SetToParent();
         }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    The curve is one array with one entry per control point, and each entry is the point itself: a
+    number for a curve over numbers, an array of numbers for a curve over a path. A file that holds
+    fewer points than the curve leaves the rest at zero, which is what lets a file written for a
+    shorter curve be read by one with more points.
+*/
+template<typename VALUE, int NUM_POINTS>
+inline void
+JsonReader::Get(Math::BezierCurve<VALUE, NUM_POINTS>& ret, const char* attr)
+{
+    const pjson::value_variant* node = this->GetChild(attr);
+    if (nullptr == node || !node->is_array())
+    {
+        return;
+    }
+
+    const SizeT num = (SizeT)node->size() < NUM_POINTS ? (SizeT)node->size() : NUM_POINTS;
+    for (SizeT i = 0; i < num; i++)
+    {
+        const pjson::value_variant& at = node->get_value_at_index(i);
+        VALUE point;
+        if constexpr (Math::BezierNumComponents<VALUE>::value == 1)
+        {
+            point = at.as_float();
+        }
+        else
+        {
+            // the vector types load their numbers through a single aligned read, so the numbers are
+            // gathered into a buffer that is aligned for that read
+            alignas(16) float components[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            for (int c = 0; c < Math::BezierNumComponents<VALUE>::value; c++)
+            {
+                components[c] = at.get_value_at_index(c).as_float();
+            }
+            point.load(components);
+        }
+        ret.SetPoint(IndexT(i), point);
     }
 }
 

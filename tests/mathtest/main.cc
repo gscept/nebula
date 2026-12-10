@@ -20,6 +20,7 @@
 #include "planetest.h"
 #include "bboxtest.h"
 #include "transformtest.h"
+#include "beziertest.h"
 #include "testbase/stackdebug.h"
 
 ImplementNebulaApplication();
@@ -56,6 +57,7 @@ NebulaMain(const Util::CommandLineArgs& args)
     testRunner->AttachTestCase(PlaneTest::Create());
     testRunner->AttachTestCase(BBoxTest::Create());
     testRunner->AttachTestCase(TransformTest::Create());
+    testRunner->AttachTestCase(BezierTest::Create());
 
     bool result = testRunner->Run(); 
 

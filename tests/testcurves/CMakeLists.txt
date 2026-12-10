@@ -1,0 +1,5 @@
+fips_begin_app(testcurves cmdline)
+fips_src(. *.* GROUP test curves)
+fips_deps(foundation resource curves testbase nflatbuffer flatbuffers)
+target_precompile_headers(testcurves REUSE_FROM foundation)
+fips_end_app()

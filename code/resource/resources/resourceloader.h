@@ -69,7 +69,8 @@ public:
 
     /// setup resource loader, initiates the placeholder and error resources if valid, so don't forget to run!
     virtual void Setup();
-    /// discard resource loader
+    /// stops the thread an async loader reads files on. A loader that reads in the calling thread
+    /// has no such thread, so this is safe for either kind, and running it twice does nothing
     virtual void Discard();
 
     /// load placeholder and error resources

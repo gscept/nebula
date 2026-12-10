@@ -9,6 +9,60 @@ def IsStdArrayType(attrType):
 
 #------------------------------------------------------------------------------
 ##
+#   A bezier curve is written the way it is spelled in C++, with the type of its control points
+#   and how many of them it has: bezier<vec3, 4>. The number can be left out, which is three,
+#   because a curve that is only bent a little is the shape most often wanted.
+#
+def IsBezierType(attrType):
+    if not isinstance(attrType, str):
+        return False
+    T = attrType.lower().replace(" ", "")
+    return T.startswith("bezier<") and T.endswith(">")
+
+#------------------------------------------------------------------------------
+##
+#   Split a bezier type into the type of its control points and how many there are, or None when
+#   what was written is not a curve at all. A curve with fewer than three points has nothing to
+#   bend with, which is said out loud rather than left for the compiler.
+#
+def ParseBezierType(attrType):
+    if not IsBezierType(attrType):
+        return None
+
+    inner = attrType[attrType.find("<") + 1: attrType.rfind(">")].split(",")
+    valueType = inner[0].strip()
+    if valueType == "":
+        util.fmtError("bezier type '{}' does not say what its points are".format(attrType))
+        return None
+
+    numPoints = 3
+    if len(inner) > 1:
+        numText = inner[1].strip()
+        if not numText.isdigit():
+            util.fmtError("bezier type '{}' does not say how many points it has".format(attrType))
+            return None
+        numPoints = int(numText)
+
+    if numPoints < 3:
+        util.fmtError("bezier type '{}' has {} points, a bezier curve needs at least three".format(attrType, numPoints))
+
+    return valueType, numPoints
+
+#------------------------------------------------------------------------------
+##
+#   The name of the managed mirror struct the generator writes for a bezier curve, built from what
+#   the point type becomes in C# and how many points there are, because C# cannot take a number as
+#   a template argument.
+#
+def CsBezierTypeName(attrType):
+    parsed = ParseBezierType(attrType)
+    if parsed is None:
+        return attrType
+    valueType = GetCsTypeString(parsed[0])
+    return "BezierCurve{}_{}".format(valueType[0].upper() + valueType[1:], parsed[1])
+
+#------------------------------------------------------------------------------
+##
 #
 def GetCppTypeString(attrType):
     T = attrType.lower()
@@ -68,6 +122,9 @@ def GetCppTypeString(attrType):
         return "Game::Entity"
     elif (T == "color"):
         return "Util::Color"
+    elif IsBezierType(attrType):
+        valueType, numPoints = ParseBezierType(attrType)
+        return "Math::BezierCurve<{}, {}>".format(GetCppTypeString(valueType), numPoints)
     elif (T.startswith("[") and T.endswith("]")):
         return "Util::Array<{}>".format(GetCppTypeString(attrType[1:-1]))
     elif (T == "bitfield16"):
@@ -140,6 +197,9 @@ def GetJsonParserTypeString(attrType):
         return "Game::Entity"
     elif (T == "color"):
         return "Util::Color"
+    elif IsBezierType(attrType):
+        valueType, numPoints = ParseBezierType(attrType)
+        return "Math::BezierCurve<{}, {}>".format(GetJsonParserTypeString(valueType), numPoints)
     elif (T.startswith("[") and T.endswith("]")):
         return "Util::Array<{}>".format(GetJsonParserTypeString(attrType[1:-1]))
     elif (T == "bitfield16"):
@@ -215,6 +275,10 @@ def GetCsTypeString(attrType):
         return "EntityId"
     elif (T == "color"):
         return "Vector4" # XNA Mathf.Color is a packed uint, while Util::Color is a vec4. We need to reflect the native type in C#
+    elif IsBezierType(attrType):
+        # the mirror struct the generator writes for this curve, because a fixed number of points
+        # cannot be said to C# the way it is said to C++
+        return CsBezierTypeName(attrType)
     elif (T == "bitfield16"):
         return "ushort"
     elif (T == "bitfield32"):
@@ -290,6 +354,9 @@ def GetArgumentType(attrType):
         return "Util::Color const&"
     elif (T == "entity"):
         return "Game::Entity"
+    elif IsBezierType(attrType):
+        valueType, numPoints = ParseBezierType(attrType)
+        return "Math::BezierCurve<{}, {}> const&".format(GetArgumentType(valueType).replace(" const&", ""), numPoints)
     elif (T.startswith("[") and T.endswith("]")):
         return "Util::Array<{}>".format(GetCppTypeString(attrType[1:-1]))
     elif (T == "bitfield16"):
@@ -463,6 +530,19 @@ NativeLayout = {
 #
 def GetNativeLayout(attrType, document=None):
     T = attrType.lower().replace(" ", "")
+
+    # A bezier curve is its control points one after another, so its size is one point's times the
+    # number of points, and it lies in memory as its points do
+    if IsBezierType(attrType):
+        parsed = ParseBezierType(attrType)
+        if parsed is None:
+            return None
+        element = GetNativeLayout(parsed[0], document)
+        if element is None:
+            return None
+        elementSize, elementAlign = element
+        return (elementSize * parsed[1], elementAlign)
+
     if T in NativeLayout:
         return NativeLayout[T]
 

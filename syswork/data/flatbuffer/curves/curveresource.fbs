@@ -1,0 +1,53 @@
+//------------------------------------------------------------------------------
+//
+//    A curve, as the runtime loads it and as the editor saves it
+//
+//    A curve gives one value for every place along its domain. Both the domain and the value go
+//    from 0 to 1 unless the file says otherwise, so a curve that was drawn over 0..1 needs nothing
+//    written for the spans.
+//
+//    What is stored are the points the curve is drawn through, and the slope the curve has as it
+//    leaves and arrives at each of them. The samples the runtime reads are made from those when the
+//    file is loaded, so they are not written here.
+//
+//    (C) 2026 Individual contributors, see AUTHORS file
+//------------------------------------------------------------------------------
+namespace Curves;
+
+/// how the curve moves on from a point to the next one
+enum CurveInterpolation : byte
+{
+	Constant = 0,	//> the point's value is kept until the next point
+	Linear,		//> a straight line to the next point
+	Cubic		//> the curve bends through the point's tangents
+}
+
+/// one point of the curve. The tangents are slopes: value per unit of domain
+struct CurvePoint
+{
+	domain : float;
+	value : float;
+	in_tangent : float;
+	out_tangent : float;
+	interp : CurveInterpolation;
+}
+
+table CurveResource
+{
+	/// what the curve is called, which is how a tool shows it
+	name : string;
+	/// where the curve starts and stops along its domain
+	domain_min : float = 0;
+	domain_max : float = 1;
+	/// the values the curve is drawn between
+	value_min : float = 0;
+	value_max : float = 1;
+	/// how many samples the curve is baked into when it is loaded
+	bake_resolution : uint = 64;
+	/// the points the curve is drawn through, in the order they come along the domain
+	points : [CurvePoint];
+}
+
+root_type CurveResource;
+file_identifier "NCUR";
+file_extension "ncurve";

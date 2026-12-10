@@ -141,6 +141,8 @@ fips_dir(widgets)
         keybindsmodal.cc
         keymapmodal.h
         keymapmodal.cc
+        curvecanvas.h
+        curvecanvas.cc
     )
 
 fips_dir(console)
@@ -179,6 +181,8 @@ fips_dir(panels)
         profilerpanel.cc
         historypanel.h
         historypanel.cc
+        curveeditorpanel.h
+        curveeditorpanel.cc
         viewportpanel.h
         viewportpanel.cc
     )
@@ -195,6 +199,6 @@ fips_dir(imguizmo)
         imguizmo.cc
     )
 
-fips_deps(foundation application memdb imgui input)
+fips_deps(foundation application memdb imgui input curves)
 
 fips_end_lib()

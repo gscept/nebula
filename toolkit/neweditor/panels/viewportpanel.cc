@@ -860,6 +860,16 @@ ViewportPanel::OnPlayTransition()
 
     this->wasPlaying = playing;
 
+    if (!playing && this->cameraButton < 0)
+    {
+        // A game can take the cursor for itself while it runs and leave it taken when it goes
+        // away, because the sim world it ran in is thrown away rather than shut down. The editor
+        // takes the cursor back on the frame play stops, so the author can use the panels again.
+        // A camera drag this panel is holding is the one lock this must not break, and that
+        // releases the cursor when its button is let go
+        this->OnLockMouse(false);
+    }
+
     if (ed_focus_game_on_play == nullptr || Core::CVarReadInt(ed_focus_game_on_play) <= 0)
         return false;
 

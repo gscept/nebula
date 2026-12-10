@@ -90,6 +90,18 @@ SetTestWorldSimulating(uint32_t worldId, bool simulating)
     world->mode = simulating ? Game::PlayMode : Game::EditorMode;
 }
 
+// A world that is emptied and refilled is cleaned up first, and the features get their hook before
+// the instances go. This is the call the editor's play-in-editor stop and restart make
+NEBULA_EXPORT void
+CleanupTestWorld(uint32_t worldId)
+{
+    Game::World* world = Game::GetWorld(worldId);
+    if (world == nullptr)
+        return;
+
+    Game::GameServer::Instance()->CleanupWorld(world);
+}
+
 // The managed time source test needs a source that advances in fixed steps, and the test runner is the side
 // that can drive the rate explicitly. The hash is the one the managed test asks the mirror for
 static const uint32_t testTimeSourceHash = uint32_t('TST1');
@@ -915,6 +927,7 @@ NSharpTest::Run()
     StepFrame();
     StepFrame();
     StepFrame();
+    StepFrame();  // the world cleanup, where the running property answers the hook
     StepFrame();  // the time source mirror, one frame per phase
     StepFrame();
     StepFrame();

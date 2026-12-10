@@ -1272,6 +1272,14 @@ World::AddStagedComponentsToEntity(Entity entity, AddStagedComponentCommand* cmd
 void
 World::RemoveComponentsFromEntity(Entity entity, RemoveComponentCommand* cmds, SizeT numCmds)
 {
+    // The entity was deleted after the removal was queued, which happens when a decay callback
+    // queues a removal while the entity is being deallocated. The entity's components are already
+    // decayed by the deallocation, so there is nothing left to remove
+    if (!this->IsValid(entity) || !this->HasInstance(entity))
+    {
+        return;
+    }
+
     EntityMapping const mapping = this->GetEntityMapping(entity);
     MemDb::Table& tbl = this->db->GetTable(mapping.table);
     MemDb::TableSignature signature = this->db->GetTable(mapping.table).GetSignature();

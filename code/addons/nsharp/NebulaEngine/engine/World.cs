@@ -187,6 +187,51 @@ namespace Nebula
                 }
             }
 
+            /// <summary>
+            /// Runs OnDeactivate for every property that is running. A world that stops simulating is
+            /// normally deactivated by RefreshMode on the frame it reads the new mode, but the editor's
+            /// play-in-editor rebuild empties the world before that frame: the mirror's entities are gone
+            /// by then, and a property whose entity is gone is never deactivated. This is the stop half
+            /// of that pass, run while the world still holds the instances the properties read.
+            /// </summary>
+            public void DeactivateProperties()
+            {
+                // A world that is still simulating has not stopped. A play restart rebuilds the content
+                // under a world that keeps running, and its properties activate on the entities that
+                // replace these rather than deactivating with the ones thrown away
+                if (this.IsSimulating())
+                {
+                    return;
+                }
+
+                // The pass RefreshMode would have run is running here, so it must not run again when
+                // the mode is read on the next frame
+                this.lastSimulating = false;
+
+                for (int i = 0; i < this.entities.Count; i++)
+                {
+                    Entity entity = this.entities[i];
+
+                    // OnDeactivate can read a component, so it does not run against an entity that has
+                    // no instance
+                    if (!entity.HasInstance())
+                    {
+                        continue;
+                    }
+
+                    List<Property> properties = entity.GetProperties();
+                    if (properties == null)
+                    {
+                        continue;
+                    }
+
+                    for (int j = 0; j < properties.Count; j++)
+                    {
+                        properties[j].Deactivate();
+                    }
+                }
+            }
+
             public void UpdateProperties()
             {
                 if (!this.IsSimulating())

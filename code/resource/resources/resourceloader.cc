@@ -57,12 +57,18 @@ ResourceLoader::Setup()
 
 //------------------------------------------------------------------------------
 /**
+    Stops the thread that reads files for an async loader. A loader that reads in the calling thread
+    has no such thread, so the check is what makes it safe to discard a loader of either kind, and it
+    also means discarding a loader twice does nothing rather than complain.
 */
 void
 ResourceLoader::Discard()
 {
-    this->streamerThread->Stop();
-    this->streamerThread = nullptr;
+    if (this->streamerThread.isvalid())
+    {
+        this->streamerThread->Stop();
+        this->streamerThread = nullptr;
+    }
 }
 
 //------------------------------------------------------------------------------

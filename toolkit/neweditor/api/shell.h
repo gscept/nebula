@@ -37,6 +37,7 @@ class EditorCommandSystem;
 class EditorKeybinds;
 class ToolContext;
 class ConfirmModal;
+class FileBrowserModal;
 
 //------------------------------------------------------------------------------
 /**
@@ -98,6 +99,9 @@ public:
     virtual void OpenOrFocusSceneFile(const Util::String& path) = 0;
     /// the yes or no question
     virtual Ptr<ConfirmModal> GetConfirmModal() const = 0;
+    /// the dialog that asks for a file to open or a file to save. A panel that reads or writes its
+    /// own kind of file asks here, the core draws the dialog for whoever opened it.
+    virtual Ptr<FileBrowserModal> GetFileBrowserModal() const = 0;
     /// One scene has written a prefab file. The other open scenes that instance it re-merge
     virtual void PrefabFileWritten(const Util::String& path, Scene* from) = 0;
 };

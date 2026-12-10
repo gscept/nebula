@@ -283,6 +283,7 @@ nebula_begin_module(foundation)
                 angularpfeedbackloop.h
                 bbox.cc
                 bbox.h
+                bezier.h
                 clipstatus.h
                 curves.cc
                 curves.h

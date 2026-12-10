@@ -62,6 +62,14 @@
 				"default": ""
 			}
 		},
+		"TestCurve": {
+			"path": {
+				"type": "bezier<vec3, 4>"
+			},
+			"ramp": {
+				"type": "bezier<scalar>"
+			}
+		},
 		"MyFlag": {},
 		"TestEmptyStruct": {}
 	}

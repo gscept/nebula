@@ -749,4 +749,77 @@ ComponentDrawFuncT<Util::BitField<64>>(Game::Entity owner, ComponentId component
         *commit = true;
     ImGui::PopID();
 }
+
+//------------------------------------------------------------------------------
+/**
+    One row per control point, with a number box for every number of that point, and under them a
+    drawing of the curve's first number over the points. A curve over a path is drawn by its first
+    direction here, because the row is a thumbnail rather than a viewport.
+*/
+void
+ComponentInspection::DrawBezierField(void* points, int numComponents, int strideFloats, int numPoints, bool* commit)
+{
+    float* values = (float*)points;
+
+    // A control point is numComponents numbers, stored strideFloats apart, because a four float
+    // vector takes up four floats even when only three of them are used.
+    for (int point = 0; point < numPoints; point++)
+    {
+        float* first = values + point * strideFloats;
+        ImGui::PushID(point);
+
+        ImGui::TextDisabled("p%d", point);
+        ImGui::SameLine();
+
+        bool pointChanged = false;
+        for (int c = 0; c < numComponents; c++)
+        {
+            if (c > 0)
+                ImGui::SameLine();
+            ImGui::PushID(c);
+            if (ImGui::DragFloat("##comp", first + c, 0.01f))
+                pointChanged = true;
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+
+        if (pointChanged)
+            *commit = true;
+    }
+
+    // A small picture of the path, so the numbers can be read against what they produce.
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float height = 60.0f;
+    ImGui::InvisibleButton("##bezier_preview", ImVec2(width, height));
+
+    float minValue = values[0];
+    float maxValue = values[0];
+    for (int i = 0; i < numPoints; i++)
+    {
+        for (int c = 0; c < numComponents; c++)
+        {
+            float v = values[i * strideFloats + c];
+            if (v < minValue)
+                minValue = v;
+            if (v > maxValue)
+                maxValue = v;
+        }
+    }
+    const float span = maxValue - minValue;
+    const float scale = span > 0.001f ? (height - 8.0f) / span : 0.0f;
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImU32 lineColor = ImGui::GetColorU32(ImGuiCol_Text);
+    ImVec2 prev;
+    for (int i = 0; i < numPoints; i++)
+    {
+        float t = numPoints > 1 ? float(i) / float(numPoints - 1) : 0.0f;
+        ImVec2 at(pos.x + t * width, pos.y + height - 4.0f - (values[i * strideFloats] - minValue) * scale);
+        if (i > 0)
+            draw->AddLine(prev, at, lineColor, 1.5f);
+        draw->AddCircleFilled(at, 2.5f, lineColor);
+        prev = at;
+    }
+}
 } // namespace Game

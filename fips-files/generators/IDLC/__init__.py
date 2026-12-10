@@ -61,6 +61,8 @@ class IDLCodeGenerator:
             IDLDocument.AddInclude(f, "util/color.h")
         if (IDLComponent.ContainsBitfieldTypes()):
             IDLDocument.AddInclude(f, "util/bitfield.h")
+        if (IDLComponent.ContainsBezierTypes()):
+            IDLDocument.AddInclude(f, "math/bezier.h")
 
         IDLDocument.WriteIncludeHeader(f)
         IDLDocument.WriteIncludes(f, self.document)
@@ -158,6 +160,10 @@ class IDLCodeGenerator:
 
             if hasEnums:
                 IDLComponent.WriteEnumeratedCsTypes(f, self.document)
+
+            # A component that holds a curve needs the managed shape of that curve before the
+            # component that names it is written
+            IDLComponent.WriteBezierCsTypes(f, self.document)
 
             if hasStructs:
                 IDLComponent.WriteStructCsTypes(f, self.document)

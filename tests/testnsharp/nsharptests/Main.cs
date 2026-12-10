@@ -652,6 +652,11 @@ namespace NST
         [DllImport("__Internal", EntryPoint = "SetTestWorldSimulating")]
         public static extern void SetTestWorldSimulating(uint worldId, [MarshalAs(UnmanagedType.I1)] bool simulating);
 
+        // The call the editor's play-in-editor rebuild makes: clean the world up and let the features
+        // react before it is emptied. This is where a running property has to get its OnDeactivate
+        [DllImport("__Internal", EntryPoint = "CleanupTestWorld")]
+        public static extern void CleanupTestWorld(uint worldId);
+
         [DllImport("__Internal", EntryPoint = "CreateTestTimeSource")]
         public static extern uint CreateTestTimeSource(double fixedFrameTime, int maxStepsPerFrame);
 
@@ -1734,6 +1739,7 @@ namespace NST
         // beginning of the frame
         private uint simWorld;
         private SimTestProperty simProperty;
+        private SimTestProperty simProperty2;
 
         // Time source test. The mirror is refreshed at the beginning of the frame, so a check made here sees
         // the values the engine produced for this frame
@@ -2027,6 +2033,42 @@ namespace NST
             {
                 // The update method runs again in the frame after the world started simulating
                 Tests.Verify(this.simProperty.frameCalls == 2);
+
+                // A play restart rebuilds the world's content while the world keeps simulating, which is
+                // what a cleanup of a world still in play mode is. The cleanup hook runs, but it leaves a
+                // running property alone: it keeps running on the content that replaces this one, and an
+                // OnDeactivate here would tell it the game stopped when it did not
+                Tests.CleanupTestWorld(this.simWorld);
+                Tests.Verify(this.simProperty.deactivateCalls == 1);
+                Tests.Verify(this.simProperty.Active);
+
+                Tests.DestroyTestWorld();
+
+                // A play stop puts the mode back to editor before the rebuild. Here the cleanup hook is
+                // what gives the running property its OnDeactivate, because the rebuild takes the
+                // instances away right after and the mirror never reads the mode again before that
+                this.simWorld = Tests.CreateTestWorld();
+                World world = World.Get(this.simWorld);
+                Entity entity = world.CreateEntity();
+                this.simProperty2 = new SimTestProperty();
+                entity.AddProperty(this.simProperty2);
+                Tests.Verify(!this.simProperty2.Active);
+
+                this.syncPhase = 65;
+            }
+            else if (this.syncPhase == 65)
+            {
+                // The activation pass ran, because a world the plugin did not create simulates by
+                // default, and the add records the intent while the pass activates
+                Tests.Verify(this.simProperty2.Active);
+                Tests.Verify(this.simProperty2.activateCalls == 1);
+
+                // The mode is back in editor, so this cleanup deactivates now, while the instance is
+                // still in the world and OnDeactivate can read it
+                Tests.SetTestWorldSimulating(this.simWorld, false);
+                Tests.CleanupTestWorld(this.simWorld);
+                Tests.Verify(this.simProperty2.deactivateCalls == 1);
+                Tests.Verify(!this.simProperty2.Active);
 
                 Tests.DestroyTestWorld();
                 this.syncPhase = 20;

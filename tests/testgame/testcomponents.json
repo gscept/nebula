@@ -59,6 +59,16 @@
 		"TestHealth": {
 			"value": "uint"
 		},
+		"TestCurve": {
+			"path": {
+				"type": "bezier<vec3, 4>",
+				"description": "Four points in space that a path bends through. The curve starts at the first and ends at the last."
+			},
+			"ramp": {
+				"type": "bezier<scalar>",
+				"description": "Three plain numbers: a curve over time that gives a value."
+			}
+		},
 		"MyFlag": {},
 		"TestEmptyStruct": {}
 	}

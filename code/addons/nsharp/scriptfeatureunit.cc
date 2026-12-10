@@ -28,6 +28,7 @@ __ImplementSingleton(ScriptFeatureUnit);
 typedef int(CORECLR_DELEGATE_CALLTYPE* FlushEntityCreateQueueFn)(void*, int);
 typedef int(CORECLR_DELEGATE_CALLTYPE* CollectGarbageFn)(uint32_t);
 typedef int(CORECLR_DELEGATE_CALLTYPE* ClearWorldFn)(uint32_t);
+typedef int(CORECLR_DELEGATE_CALLTYPE* DeactivateWorldPropertiesFn)(uint32_t);
 
 //------------------------------------------------------------------------------
 /**
@@ -44,9 +45,11 @@ ScriptFeatureUnit::ScriptFeatureUnit() :
     flushEntityCreateQueueEntry("NebulaEngine.AppEntry::FlushEntityCreateQueue()"),
     collectGarbageEntry("NebulaEngine.AppEntry::CollectGarbage()"),
     clearWorldEntry("NebulaEngine.AppEntry::ClearWorld()"),
+    deactivateWorldPropertiesEntry("NebulaEngine.AppEntry::DeactivateWorldProperties()"),
     flushEntityCreates(nullptr),
     collectGarbage(nullptr),
     clearWorld(nullptr),
+    deactivateWorldProperties(nullptr),
     compilePending(false)
 {
     __ConstructSingleton;
@@ -184,6 +187,7 @@ ScriptFeatureUnit::OnActivate()
         this->flushEntityCreates = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->flushEntityCreateQueueEntry);
         this->collectGarbage = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->collectGarbageEntry);
         this->clearWorld = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->clearWorldEntry);
+        this->deactivateWorldProperties = this->server->GetUnmanagedFuncPointer(this->engineAssemblyId, this->deactivateWorldPropertiesEntry);
 
         // Registered before the plugin is loaded, so the level formats have the hook before anything the
         // plugin does can write a level
@@ -514,6 +518,27 @@ ScriptFeatureUnit::OnWorldDestroyed(Game::World* world)
 
     if (this->clearWorld != nullptr)
         ((ClearWorldFn)this->clearWorld)(worldId);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The editor's play-in-editor rebuild empties the world and copies the authored content over. The
+    managed mirror loses its entities with that, and a property whose entity is gone is never
+    deactivated, so a property that was running - one holding a resource or the window cursor, say -
+    would be thrown away mid-run. Tell the mirror here, while the instances are still in the world
+    and an OnDeactivate can still read them. A world that keeps simulating, which is what a play
+    restart builds, keeps its properties running and answers for them itself.
+*/
+void
+ScriptFeatureUnit::OnBeforeCleanup(Game::World* world)
+{
+    if (this->engineAssemblyId == Scripting::AssemblyId::Invalid() || world == nullptr)
+        return;
+
+    if (this->deactivateWorldProperties != nullptr)
+        ((DeactivateWorldPropertiesFn)this->deactivateWorldProperties)(world->GetWorldId());
+
+    FeatureUnit::OnBeforeCleanup(world);
 }
 
 //------------------------------------------------------------------------------

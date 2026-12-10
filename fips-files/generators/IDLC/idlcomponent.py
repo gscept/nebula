@@ -321,6 +321,56 @@ def ContainsBitfieldTypes():
 
 #------------------------------------------------------------------------------
 ##
+#   The bezier curves the document's components and structs hold, as (point type, number of points)
+#   pairs, in the order they first appear and without repeating one. Components and structs that
+#   share a curve type share one managed mirror struct.
+#
+def CollectBezierTypes():
+    found = list()
+    for comp in components + structs:
+        for var in comp.variables:
+            parsed = IDLTypes.ParseBezierType(var.type)
+            if parsed is not None and parsed not in found:
+                found.append(parsed)
+    return found
+
+#------------------------------------------------------------------------------
+##
+#
+def ContainsBezierTypes():
+    return len(CollectBezierTypes()) > 0
+
+#------------------------------------------------------------------------------
+##
+#   One managed mirror per curve the document uses. The curve is its control points one after
+#   another, with the gaps the SIMD point types leave in memory, which is what the offsets say here.
+#   C# cannot be told "four of these" the way C++ can, which is why the number is in the name
+#   instead.
+#
+def WriteBezierCsTypes(f, document):
+    for valueType, numPoints in CollectBezierTypes():
+        structName = IDLTypes.CsBezierTypeName("bezier<{}, {}>".format(valueType, numPoints))
+        pointCsType = IDLTypes.GetCsTypeString(valueType).replace("::", ".")
+        layout = IDLTypes.GetNativeLayout(valueType, document)
+        if layout is None:
+            util.fmtError("the bezier curve of {} cannot be given to C#, its size is unknown".format(valueType))
+            continue
+        elementSize = layout[0]
+
+        f.WriteLine("/// {} control points of a curve whose points are {}, laid out as the native curve lies in memory".format(
+            numPoints, EscapeCsDocText(IDLTypes.GetCppTypeString(valueType))))
+        f.WriteLine("[StructLayout(LayoutKind.Explicit)]")
+        f.WriteLine("public struct {}".format(structName))
+        f.WriteLine("{")
+        f.IncreaseIndent()
+        for i in range(numPoints):
+            f.WriteLine("[FieldOffset({})] public {} point{};".format(i * elementSize, pointCsType, i))
+        f.DecreaseIndent()
+        f.WriteLine("}")
+        f.WriteLine("")
+
+#------------------------------------------------------------------------------
+##
 #   The layout the generator assumed, checked against the compiler. The size table in
 #   idltypes.py is a hand-maintained guess about the C++ type, and the generated C#
 #   struct is built from the same numbers, so these asserts are what says the two
@@ -532,7 +582,9 @@ def WriteStructJsonSerializers(f, document):
         f.IncreaseIndent()
         f.WriteLine("this->SetToNode(attr);")
         for var in struct.variables:
-            if IDLTypes.IsStdArrayType(var.type):
+            # A fixed array and a curve are read by a function that works out the type from the
+            # value it is given, so the call names no type
+            if IDLTypes.IsStdArrayType(var.type) or IDLTypes.IsBezierType(var.type):
                 f.WriteLine('if (this->HasAttr("{fieldName}")) this->Get(ret.{fieldName}, "{fieldName}");'.format(fieldName=var.name))
             else:
                 f.WriteLine('if (this->HasAttr("{fieldName}")) this->Get<{type}>(ret.{fieldName}, "{fieldName}");'.format(fieldName=var.name, type=IDLTypes.GetJsonParserTypeString(var.type)))
@@ -548,7 +600,7 @@ def WriteStructJsonSerializers(f, document):
         f.IncreaseIndent()
         f.WriteLine("this->BeginObject(attr.AsCharPtr());")
         for var in struct.variables:
-            if IDLTypes.IsStdArrayType(var.type):
+            if IDLTypes.IsStdArrayType(var.type) or IDLTypes.IsBezierType(var.type):
                 f.WriteLine('this->Add(value.{fieldName}, "{fieldName}");'.format(fieldName=var.name))
             else:
                 f.WriteLine('this->Add<{type}>(value.{fieldName}, "{fieldName}");'.format(fieldName=var.name, type=IDLTypes.GetJsonParserTypeString(var.type)))
@@ -605,7 +657,9 @@ def WriteStructJsonSerializers(f, document):
         f.IncreaseIndent()
         f.WriteLine("this->SetToNode(attr);")
         for var in comp.variables:
-            if IDLTypes.IsStdArrayType(var.type):
+            # A fixed array and a curve are read by a function that works out the type from the
+            # value it is given, so the call names no type
+            if IDLTypes.IsStdArrayType(var.type) or IDLTypes.IsBezierType(var.type):
                 f.WriteLine('if (this->HasAttr("{fieldName}")) this->Get(ret.{fieldName}, "{fieldName}");'.format(fieldName=var.name))
             else:
                 f.WriteLine('if (this->HasAttr("{fieldName}")) this->Get<{type}>(ret.{fieldName}, "{fieldName}");'.format(fieldName=var.name, type=IDLTypes.GetJsonParserTypeString(var.type)))
@@ -621,7 +675,7 @@ def WriteStructJsonSerializers(f, document):
         f.IncreaseIndent()
         f.WriteLine("this->BeginObject(attr.AsCharPtr());")
         for var in comp.variables:
-            if IDLTypes.IsStdArrayType(var.type):
+            if IDLTypes.IsStdArrayType(var.type) or IDLTypes.IsBezierType(var.type):
                 f.WriteLine('this->Add(value.{fieldName}, "{fieldName}");'.format(fieldName=var.name))
             else:
                 f.WriteLine('this->Add<{type}>(value.{fieldName}, "{fieldName}");'.format(fieldName=var.name, type=IDLTypes.GetJsonParserTypeString(var.type)))

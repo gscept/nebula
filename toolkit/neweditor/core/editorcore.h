@@ -163,6 +163,8 @@ public:
     /// the yes or no question. A panel that is about to throw work away asks it here, and the
     /// answer runs after the frame has drawn.
     Ptr<ConfirmModal> GetConfirmModal() const override;
+    /// the dialog that asks for a file to open or a file to save
+    Ptr<FileBrowserModal> GetFileBrowserModal() const override;
 
     /// Queue an action to run after the frame has drawn.
     void QueueAction(Util::Delegate<void()> action) override;

@@ -27,6 +27,7 @@
 #include "math/vec4.h"
 #include "math/point.h"
 #include "math/vector.h"
+#include "math/bezier.h"
 #include <type_traits>
 
 namespace Game
@@ -64,6 +65,10 @@ public:
     static void DrawRangedField(ImGuiDataType type, int count, void* data, double min, double max, double step, bool* commit);
     /// True if a field of this type name and resource type holds a resource
     static bool IsResourceField(const char* fieldTypename, const char* resourceType);
+    /// Draw a field that holds a bezier curve: a row of number boxes for every control point, and a
+    /// drawing of the curve's first number over those points. The points lie one after another,
+    /// strideFloats apart, and one point holds numComponents of them.
+    static void DrawBezierField(void* points, int numComponents, int strideFloats, int numPoints, bool* commit);
 
     // set to true if you want full information to be displayed in the inspector
     bool debug = false;
@@ -146,6 +151,29 @@ template<> struct InspectorRangedType<Math::vec3> { static constexpr ImGuiDataTy
 template<> struct InspectorRangedType<Math::point> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 3; };
 template<> struct InspectorRangedType<Math::vector> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 3; };
 template<> struct InspectorRangedType<Math::vec4> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 4; };
+
+//------------------------------------------------------------------------------
+/**
+    A field that holds a bezier curve: how many directions one control point has, how many control
+    points the curve is drawn with, and how many floats one control point takes up where it lies. A
+    vec3 keeps a whole float to itself, which is why that last number is not the same as the first.
+    A field that is not a curve has none of them.
+*/
+template<typename TYPE>
+struct InspectorBezierType
+{
+    static constexpr int numComponents = 0;
+    static constexpr int numPoints = 0;
+    static constexpr int strideFloats = 0;
+};
+
+template<typename VALUE, int NUM_POINTS>
+struct InspectorBezierType<Math::BezierCurve<VALUE, NUM_POINTS>>
+{
+    static constexpr int numComponents = Math::BezierNumComponents<VALUE>::value;
+    static constexpr int numPoints = NUM_POINTS;
+    static constexpr int strideFloats = static_cast<int>(sizeof(VALUE) / sizeof(float));
+};
 
 //------------------------------------------------------------------------------
 /**
@@ -245,6 +273,25 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
                     ComponentInspection::DrawResourceField(owner, component, TYPE::Traits::field_names[i], resourceType, fieldData, commit);
                 else
                     ComponentDrawFuncT<field_type>(owner, component, fieldData, commit);
+            }
+            else if constexpr (InspectorBezierType<field_type>::numPoints > 0)
+            {
+                // The generated code names the curve type it holds, so the curve control knows how
+                // the control points lie without the field having to say so
+                void* fieldData = (byte*)data + TYPE::Traits::field_byte_offsets[i];
+                ComponentInspection::DrawBezierField(fieldData,
+                    InspectorBezierType<field_type>::numComponents,
+                    InspectorBezierType<field_type>::strideFloats,
+                    InspectorBezierType<field_type>::numPoints, commit);
+            }
+            else if constexpr (InspectorBezierType<field_type>::numPoints > 0)
+            {
+                // The curve says how its control points are laid out, so the field does not have to
+                void* fieldData = (byte*)data + TYPE::Traits::field_byte_offsets[i];
+                ComponentInspection::DrawBezierField(fieldData,
+                    InspectorBezierType<field_type>::numComponents,
+                    InspectorBezierType<field_type>::strideFloats,
+                    InspectorBezierType<field_type>::numPoints, commit);
             }
             else if constexpr (InspectorRangedType<field_type>::count > 0 && requires { TYPE::Traits::field_range_min; })
             {

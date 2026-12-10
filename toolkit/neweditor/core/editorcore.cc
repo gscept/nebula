@@ -1170,6 +1170,15 @@ EditorCore::GetConfirmModal() const
 //------------------------------------------------------------------------------
 /**
 */
+Ptr<FileBrowserModal>
+EditorCore::GetFileBrowserModal() const
+{
+    return this->fileBrowserModal;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 void
 EditorCore::QueueAction(Util::Delegate<void()> action)
 {

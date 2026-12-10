@@ -9,6 +9,7 @@
     (C) 2018-2020 Individual contributors, see AUTHORS file
 */    
 #include "io/streamwriter.h"
+#include "math/bezier.h"
 #include "util/string.h"
 #include "util/stack.h"
 #include "util/bitfield.h"
@@ -55,6 +56,8 @@ public:
     void AddRaw(const char* jsonText, const Util::String & name = "");
     /// add std::array values to the current node
     template <typename T, size_t N> void Add(std::array<T, N> const& values, const Util::String& name = "");
+    /// add a bezier curve, as the list of its control points
+    template <typename VALUE, int NUM_POINTS> void Add(Math::BezierCurve<VALUE, NUM_POINTS> const& value, const Util::String& name = "");
 	/// add bitfield of N size
 	template<unsigned int N> void Add(Util::BitField<N> const& value, const Util::String& name = "");
     /// special handling for const strings
@@ -142,6 +145,22 @@ JsonWriter::Add(std::array<T, N> const& values, const Util::String& name)
     for (T const& value : values)
     {
         this->Add<T>(value);
+    }
+    this->End();
+}
+
+//------------------------------------------------------------------------------
+/**
+    The curve becomes an array with one entry per control point.
+*/
+template<typename VALUE, int NUM_POINTS>
+inline void
+JsonWriter::Add(Math::BezierCurve<VALUE, NUM_POINTS> const& value, const Util::String& name)
+{
+    this->BeginArray(name.AsCharPtr());
+    for (IndexT i = 0; i < NUM_POINTS; i++)
+    {
+        this->Add<VALUE>(value.GetPoint(i));
     }
     this->End();
 }

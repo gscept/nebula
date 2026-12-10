@@ -18,6 +18,7 @@
 #include "neweditor/panels/outlinepanel.h"
 #include "neweditor/panels/profilerpanel.h"
 #include "neweditor/panels/historypanel.h"
+#include "neweditor/panels/curveeditorpanel.h"
 #include "input/inputserver.h"
 #include "util/delegate.h"
 
@@ -88,6 +89,7 @@ EditorFeatureUnit::OnAttach()
     EditorFeatureRegistry::RegisterPanel(FileBrowserPanel::Create());
     EditorFeatureRegistry::RegisterPanel(ProfilerPanel::Create());
     EditorFeatureRegistry::RegisterPanel(HistoryPanel::Create());
+    EditorFeatureRegistry::RegisterPanel(CurveEditorPanel::Create());
 }
 
 //------------------------------------------------------------------------------
