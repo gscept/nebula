@@ -26,7 +26,7 @@
 #include "neweditor/extensions/propertyrecorder.h"
 #include "game/component.h"
 #include "game/componentinspection.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "memdb/attributeregistry.h"
 
 namespace Editor
@@ -424,7 +424,7 @@ InspectorPanel::DrawTransform(Game::Entity entity)
 //------------------------------------------------------------------------------
 /**
     The link one entity has to a scene file, and the two ways to be rid of it: unpack, which keeps
-    every value the entity has and drops the link, and revert, which gives back what the level
+    every value the entity has and drops the link, and revert, which gives back what the scene
     authored over the file.
 
     A component the instance removed against its chain has no section of its own to reset from, so
@@ -447,7 +447,7 @@ InspectorPanel::DrawPrefab(Game::Entity entity)
         // The records above the immediate file. A single-hop instance has nothing to add here,
         // which
         // is what keeps an ordinary prefab looking the way it does today. The name is the one the
-        // record has in the prefab file, not the name this level gave the entity
+        // record has in the prefab file, not the name this scene gave the entity
         Util::Array<ChainRecord> chain;
         scene->GetPrefabChain(entity, chain);
         for (IndexT i = 1; i < chain.Size(); i++)
@@ -549,7 +549,7 @@ InspectorPanel::DrawPrefab(Game::Entity entity)
 
     ImGui::Spacing();
 
-    // What the level authored over the prefab goes back into the prefab file. The write is
+    // What the scene authored over the prefab goes back into the prefab file. The write is
     // not an undoable action: it changes a file rather than the scene
     if (IconButton(IconGlyph("upload"), "Apply All"))
     {
@@ -560,7 +560,7 @@ InspectorPanel::DrawPrefab(Game::Entity entity)
     ImGui::SameLine();
 
     // Both actions are commands, which is what makes them undoable. Unpack is the whole
-    // instantiation, and so is the revert: what the level authored anywhere in it goes back
+    // instantiation, and so is the revert: what the scene authored anywhere in it goes back
     if (IconButton(IconGlyph("unlink"), "Unpack"))
     {
         this->pendingInstanceEntity = entity;
@@ -609,7 +609,7 @@ InspectorPanel::DrawPrefabMarker(Game::Entity entity, Game::ComponentId componen
         ImGui::OpenPopup(PrefabOverridePopup);
 
     // The widget beside the marker shows the value the entity has, which says nothing about where
-    // it came from. The tooltip is where the panel says which parts the level wrote itself
+    // it came from. The tooltip is where the panel says which parts the scene wrote itself
     {
         Util::String tip;
         for (IndexT field = 0; field < (IndexT)componentInterface->GetNumFields(); field++)
@@ -1113,7 +1113,7 @@ InspectorPanel::ApplyAddEntry()
         return;
     }
 
-    const Game::LevelExtension* ext = Game::LevelExtensionRegistry::GetExtension(this->pendingAddEntry.extension);
+    const Game::SceneExtension* ext = Game::SceneExtensionRegistry::GetExtension(this->pendingAddEntry.extension);
     if (ext == nullptr || ext->capture == nullptr || ext->merge == nullptr)
         return;
 
@@ -1395,7 +1395,7 @@ InspectorPanel::ApplyRevertInstance()
         const Game::Entity entity = propertyEntities[i];
         const PrefabOverride& override = propertyOverrides[i];
 
-        const Game::LevelExtension* extension = Game::LevelExtensionRegistry::GetExtension(override.extension);
+        const Game::SceneExtension* extension = Game::SceneExtensionRegistry::GetExtension(override.extension);
         if (extension == nullptr || extension->resolve == nullptr || extension->keys == nullptr)
             continue;
 
@@ -1620,7 +1620,7 @@ InspectorPanel::DrawParent(Game::Entity entity)
     const Game::Entity parent = scene->GetParent(entity);
     const Util::String name = this->EntityName(parent);
 
-    // A parent outside this level is a name rather than a link, because there is nothing to select
+    // A parent outside this scene is a name rather than a link, because there is nothing to select
     if (parent == Game::Entity::Invalid() || !scene->HasInstance(parent))
     {
         Editor::DrawRowText("Parent", name.AsCharPtr(), nullptr);

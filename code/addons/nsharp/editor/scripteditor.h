@@ -8,7 +8,7 @@
     resolves the extension by name.
 
     @see Editor::EditorFeatureRegistry
-    @see Scripting::PropertyLevelExtension
+    @see Scripting::PropertySceneExtension
     @see Scripting::MemoryProfilerPanel
 
     @copyright

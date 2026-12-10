@@ -42,7 +42,7 @@ DrawProperties(Game::Entity entity)
     scene->SetRefContext(map);
 
     Editor::DrawSection("Properties", nullptr, false);
-    Scripting::PropertyLevelExtension::Draw(entity);
+    Scripting::PropertySceneExtension::Draw(entity);
 }
 
 //------------------------------------------------------------------------------
@@ -53,7 +53,7 @@ DrawProperties(Game::Entity entity)
 static void
 DefaultText(const char* name, Util::String& out)
 {
-    Scripting::PropertyLevelExtension::DefaultPropertyJson(name, out);
+    Scripting::PropertySceneExtension::DefaultPropertyJson(name, out);
 }
 
 //------------------------------------------------------------------------------
@@ -64,15 +64,15 @@ DefaultText(const char* name, Util::String& out)
 static void
 CollectEntries(Game::Entity entity, Util::Array<Editor::InspectorEntry>& out)
 {
-    const Util::Array<Util::String>& names = Scripting::PropertyLevelExtension::PropertyNames();
+    const Util::Array<Util::String>& names = Scripting::PropertySceneExtension::PropertyNames();
     for (IndexT i = 0; i < names.Size(); i++)
     {
         Editor::InspectorEntry entry;
-        entry.extension = Scripting::PropertyLevelExtension::ExtensionName();
+        entry.extension = Scripting::PropertySceneExtension::ExtensionName();
         entry.name = names[i];
         entry.group = "Properties";
         entry.isComponent = false;
-        entry.present = Scripting::PropertyLevelExtension::HasProperty(entity, names[i].AsCharPtr());
+        entry.present = Scripting::PropertySceneExtension::HasProperty(entity, names[i].AsCharPtr());
         entry.blocked = false;
         entry.defaultText =
             Util::Delegate<void(const char*, Util::String&)>::FromFunction<&DefaultText>();
@@ -89,7 +89,7 @@ CollectEntries(Game::Entity entity, Util::Array<Editor::InspectorEntry>& out)
 static void
 OnPropertyChange(uint64_t entityId, const char* path, const char* oldText, const char* newText)
 {
-    Editor::PropertyRecorder::RecordChange(Scripting::PropertyLevelExtension::ExtensionName(),
+    Editor::PropertyRecorder::RecordChange(Scripting::PropertySceneExtension::ExtensionName(),
         Game::Entity(entityId), Util::String(path), Util::String(oldText), Util::String(newText));
 }
 
@@ -99,7 +99,7 @@ OnPropertyChange(uint64_t entityId, const char* path, const char* oldText, const
 static void
 OnRevertRequest(uint64_t entityId, const char* path)
 {
-    Editor::PropertyRecorder::RequestRevert(Scripting::PropertyLevelExtension::ExtensionName(),
+    Editor::PropertyRecorder::RequestRevert(Scripting::PropertySceneExtension::ExtensionName(),
         Game::Entity(entityId), Util::String(path));
 }
 
@@ -109,7 +109,7 @@ OnRevertRequest(uint64_t entityId, const char* path)
 static bool
 OnIsAuthored(uint64_t entityId, const char* path)
 {
-    return Editor::PropertyRecorder::IsAuthored(Scripting::PropertyLevelExtension::ExtensionName(),
+    return Editor::PropertyRecorder::IsAuthored(Scripting::PropertySceneExtension::ExtensionName(),
         Game::Entity(entityId), Util::String(path));
 }
 
@@ -131,9 +131,9 @@ RegisterEditorContributions()
 
     // The recorder is generic and resolves the extension by name. What this side gives is the name,
     // and these three functions the managed write path reaches back through
-    Scripting::PropertyLevelExtension::SetChangeCallback(&OnPropertyChange);
-    Scripting::PropertyLevelExtension::SetRevertCallback(&OnRevertRequest);
-    Scripting::PropertyLevelExtension::SetAuthoredCallback(&OnIsAuthored);
+    Scripting::PropertySceneExtension::SetChangeCallback(&OnPropertyChange);
+    Scripting::PropertySceneExtension::SetRevertCallback(&OnRevertRequest);
+    Scripting::PropertySceneExtension::SetAuthoredCallback(&OnIsAuthored);
 }
 
 //------------------------------------------------------------------------------
@@ -144,9 +144,9 @@ RegisterEditorContributions()
 void
 ClearEditorContributions()
 {
-    Scripting::PropertyLevelExtension::SetChangeCallback(nullptr);
-    Scripting::PropertyLevelExtension::SetRevertCallback(nullptr);
-    Scripting::PropertyLevelExtension::SetAuthoredCallback(nullptr);
+    Scripting::PropertySceneExtension::SetChangeCallback(nullptr);
+    Scripting::PropertySceneExtension::SetRevertCallback(nullptr);
+    Scripting::PropertySceneExtension::SetAuthoredCallback(nullptr);
 }
 
 } // namespace Scripting

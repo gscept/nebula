@@ -13,9 +13,14 @@ __ImplementRootClass(Core::RefCounted, 'REFC');
 #if NEBULA_DEBUG
 using namespace Util;
 
-Threading::CriticalSection RefCounted::criticalSection;
+// allocated on the heap and never freed, on purpose: RefCounted objects can be released by the
+// static destructors that run after main (static registries holding Ptr<...> are common in
+// editor builds), and their teardown uses this bookkeeping. Destructing these statics in an
+// order the linker decides would pull the mutex out from under them. The process exit reclaims
+// the memory, and leak reporting has long finished by then
+Threading::CriticalSection& RefCounted::criticalSection = *new Threading::CriticalSection();
 ThreadLocal bool RefCounted::isInCreate = false;
-RefCountedList RefCounted::list;
+RefCountedList& RefCounted::list = *new RefCountedList();
 
 //------------------------------------------------------------------------------
 /**

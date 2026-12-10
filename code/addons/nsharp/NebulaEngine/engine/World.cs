@@ -76,6 +76,23 @@ namespace Nebula
             }
 
             /// <summary>
+            /// Preload a compiled scene so it can be instantiated. 'scene:name.scn' is the name the
+            /// editor and the game share, and it is the compiled '.nscn' file that is read here.
+            /// While the same file is loaded and unchanged, preloading it again shares that loaded
+            /// scene rather than reading it twice. Returns null when there is no compiled scene,
+            /// which usually means 'scenes compile' has not run.
+            /// </summary>
+            public PackedScene PreloadScene(string path)
+            {
+                UInt64 handle = Api.PreloadScene(this.id, path);
+                if (handle == 0)
+                {
+                    return null;
+                }
+                return new PackedScene(this, handle);
+            }
+
+            /// <summary>
             /// Add an entity reported by the native entity callback. Entities that are already mirrored
             /// are skipped, which is what keeps entities created from C# from being added twice.
             /// </summary>

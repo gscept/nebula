@@ -71,8 +71,6 @@ fips_dir(model)
         editcommandmanager.cc
         scene.h
         scene.cc
-        scenedocument.h
-        scenedocument.cc
         selectioncontext.h
         selectioncontext.cc
     )

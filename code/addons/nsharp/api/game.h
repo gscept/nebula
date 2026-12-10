@@ -151,10 +151,30 @@ NEBULA_EXPORT float TimeGetGlobalTimeFactor();
 
 //------------------------------------------------------------------------------
 /**
-    Instantiate a prefab file (level format) into a world, its roots placed at the given position and
-    orientation. Returns the first root entity, or an invalid id if the file can't be read.
+    Preload a compiled scene against a world. The name is the one both the editor and the game
+    use, 'scene:name.scn', and the file read is the compiled one. The handle returned owns one
+    reference to the loaded scene: the scene's data stays while any reference is held, and goes
+    when the last one is released. Returns 0 when there is no compiled scene.
 */
-NEBULA_EXPORT uint64_t PrefabInstantiate(uint32_t worldId, const char* path, Math::vec3 position, Math::quat orientation);
+NEBULA_EXPORT uint64_t WorldPreloadScene(uint32_t worldId, const char* path);
+
+/**
+    Instantiate a preloaded scene into its world, with its roots placed at the given position and
+    orientation. Returns the first root entity, or an invalid id when the scene is released or its
+    world is gone.
+*/
+NEBULA_EXPORT uint64_t PackedSceneInstantiate(uint64_t scene, Math::vec3 position, Math::quat orientation);
+
+/**
+    Give up one reference to a preloaded scene, as the returned handles' owner must do once each.
+*/
+NEBULA_EXPORT void PackedSceneRelease(uint64_t scene);
+
+/**
+    Drop a preloaded scene from the world's lookup, so preloading its file again reads it fresh.
+    Handles still held stay usable until they are released.
+*/
+NEBULA_EXPORT void WorldUnloadScene(uint32_t worldId, uint64_t scene);
 
 } // namespace Api
 

@@ -200,7 +200,7 @@ namespace NST
     }
 
     /// <summary>
-    /// A property with only plain fields, which is what the level format writes and reads back. The
+    /// A property with only plain fields, which is what the scene format writes and reads back. The
     /// fields are written in name order, so the file the format produces is the same for the same
     /// values no matter where the fields are declared in the class.
     /// </summary>
@@ -224,7 +224,7 @@ namespace NST
     }
 
     /// <summary>
-    /// A property whose field is a reference to another entity, which is what the level format writes as the
+    /// A property whose field is a reference to another entity, which is what the scene format writes as the
     /// guid the file names the target by.
     /// </summary>
     public class RefTestProperty : Property
@@ -904,12 +904,12 @@ namespace NST
         /// layout, and that a component round-trips through native with that layout.
         /// </summary>
         /// <summary>
-        /// The round trip through the level format for managed properties. The native side owns the
-        /// buffer the json is written into and only ever sees text, which is the shape a level format
+        /// The round trip through the scene format for managed properties. The native side owns the
+        /// buffer the json is written into and only ever sees text, which is the shape a scene format
         /// has for a feature it cannot interpret. The property is put on one entity, written as text,
         /// and that text is applied to another entity that has nothing on it.
         /// </summary>
-        public static void TestPropertyLevelFormat()
+        public static void TestPropertySceneFormat()
         {
             World world = World.Get(World.DEFAULT_WORLD);
             UInt64 sourceId = GetPropertySourceEntityId();
@@ -957,19 +957,19 @@ namespace NST
             // ones it does name are put back
             ApplyEntityText(targetId, "{\"FormatTestProperty\":{\"id\":4},\"NoSuchProperty\":{\"x\":1}}");
 
-            Verify(PropertyLevelFormat.HasProperty(targetId, "NoSuchProperty") == 0);
-            Verify(PropertyLevelFormat.HasProperty(targetId, "FormatTestProperty") == 1);
+            Verify(PropertySceneFormat.HasProperty(targetId, "NoSuchProperty") == 0);
+            Verify(PropertySceneFormat.HasProperty(targetId, "FormatTestProperty") == 1);
 
             // A text with nothing in it names nothing, which is what an instance that authored nothing and a
             // chain that has nothing for the extension both answer with. The exact apply takes everything off,
             // and that is what makes a property the prefab lost disappear from an instance
             ApplyEntityText(targetId, "");
 
-            Verify(PropertyLevelFormat.HasProperty(targetId, "FormatTestProperty") == 0);
+            Verify(PropertySceneFormat.HasProperty(targetId, "FormatTestProperty") == 0);
         }
 
         /// <summary>
-        /// The merge, the way the level format uses it: the keys one text carries, and what the base text
+        /// The merge, the way the scene format uses it: the keys one text carries, and what the base text
         /// gives when those keys are put over it. The scene cannot read either text, so this is the only place
         /// a merge can happen, and presence is the key being in the text rather than a bit in a mask.
         /// </summary>
@@ -978,52 +978,52 @@ namespace NST
             string baseText = "{\"FormatTestProperty\":{\"id\":1,\"name\":\"prefab\",\"position\":[1,2,3],\"scale\":2.5}}";
             string overText = "{\"FormatTestProperty\":{\"id\":7}}";
 
-            List<string> keys = PropertyLevelFormat.CollectKeys(overText);
+            List<string> keys = PropertySceneFormat.CollectKeys(overText);
             Verify(keys.Count == 1);
             Verify(keys.Count > 0 && keys[0] == "FormatTestProperty.id");
 
-            // Sorted, because every writer here produces the same order and the level format compares texts as
+            // Sorted, because every writer here produces the same order and the scene format compares texts as
             // bytes. An order that differed between the writers would read as a change no value made
-            keys = PropertyLevelFormat.CollectKeys("{\"B\":{\"y\":2},\"A\":{\"x\":1}}");
+            keys = PropertySceneFormat.CollectKeys("{\"B\":{\"y\":2},\"A\":{\"x\":1}}");
             Verify(keys.Count == 2);
             Verify(keys.Count > 1 && keys[0] == "A.x" && keys[1] == "B.y");
 
             // A node the text carries as null names the property with nothing for it, which is what an
             // instance says when it took a property its prefab has off. It is still a key, and the merge
             // lets it win over the base rather than reading it as the key being missing
-            keys = PropertyLevelFormat.CollectKeys("{\"FormatTestProperty\":null}");
+            keys = PropertySceneFormat.CollectKeys("{\"FormatTestProperty\":null}");
             Verify(keys.Count == 1);
             Verify(keys.Count > 0 && keys[0] == "FormatTestProperty");
 
             // The key the instance authored takes its value and the rest still comes from the prefab. A diff
             // would not do this: a field the instance set to the same value as the prefab would start
             // following the prefab, which is not what an authored field means
-            string merged = PropertyLevelFormat.MergeJson(baseText, overText);
+            string merged = PropertySceneFormat.MergeJson(baseText, overText);
             Verify(merged == "{\"FormatTestProperty\":{\"id\":7,\"name\":\"prefab\",\"position\":[1,2,3],\"scale\":2.5}}");
 
             // A key the base does not have joins it, which is what a property the instance added on its own
             // looks like. The names come out sorted, which is what makes a merge read as the same bytes the
             // text the entity would be written with when nothing changed
-            merged = PropertyLevelFormat.MergeJson("{\"B\":{\"y\":2},\"A\":{\"x\":1}}", "{\"A\":{\"x\":3}}");
+            merged = PropertySceneFormat.MergeJson("{\"B\":{\"y\":2},\"A\":{\"x\":1}}", "{\"A\":{\"x\":3}}");
             Verify(merged == "{\"A\":{\"x\":3},\"B\":{\"y\":2}}");
 
             // A node the override carries as null wins over the base's node for it, which is what makes a
             // property the instance took off its chain stay off
-            merged = PropertyLevelFormat.MergeJson(baseText, "{\"FormatTestProperty\":null}");
+            merged = PropertySceneFormat.MergeJson(baseText, "{\"FormatTestProperty\":null}");
             Verify(merged == "{\"FormatTestProperty\":null}");
 
             // A text with nothing in it changes nothing
-            Verify(PropertyLevelFormat.MergeJson(baseText, "") == baseText);
-            Verify(PropertyLevelFormat.MergeJson("", overText) == overText);
-            Verify(PropertyLevelFormat.MergeJson("", "") == "");
+            Verify(PropertySceneFormat.MergeJson(baseText, "") == baseText);
+            Verify(PropertySceneFormat.MergeJson("", overText) == overText);
+            Verify(PropertySceneFormat.MergeJson("", "") == "");
 
-            // The level format answers with null for a text it does not have, which is what a merge with
+            // The scene format answers with null for a text it does not have, which is what a merge with
             // nothing on one side is. The marshaler throws on a null pointer, so the entry points read text
             // through this rather than directly
-            Verify(PropertyLevelFormat.Utf8(IntPtr.Zero, 0) == "");
+            Verify(PropertySceneFormat.Utf8(IntPtr.Zero, 0) == "");
 
             // The partial write is what a linked entity writes, and it has to answer with the same text the
-            // merge would put over the prefab. The source still holds the property the level format test put
+            // merge would put over the prefab. The source still holds the property the scene format test put
             // on it, so this is the same value read through one key
             World world = World.Get(World.DEFAULT_WORLD);
             Entity source = world.GetEntity(GetPropertySourceEntityId());
@@ -1036,19 +1036,19 @@ namespace NST
                 HashSet<string> only = new();
                 only.Add("FormatTestProperty.id");
 
-                string partial = PropertyLevelFormat.BuildJsonText(source, only);
+                string partial = PropertySceneFormat.BuildJsonText(source, only);
                 Verify(partial == "{\"FormatTestProperty\":{\"id\":7}}");
 
                 // The key naming the whole node is what an instance writes when it took the property off its
                 // chain: the node as null, which is what both the merge and the apply read as absent
                 only.Clear();
                 only.Add("FormatTestProperty");
-                Verify(PropertyLevelFormat.BuildJsonText(source, only) == "{\"FormatTestProperty\":null}");
+                Verify(PropertySceneFormat.BuildJsonText(source, only) == "{\"FormatTestProperty\":null}");
 
                 // A property with none of its keys authored has nothing to say, which is what keeps an
                 // instance that changed nothing from carrying the prefab's whole value
                 only.Clear();
-                Verify(PropertyLevelFormat.BuildJsonText(source, only) == "{}");
+                Verify(PropertySceneFormat.BuildJsonText(source, only) == "{}");
             }
         }
 
@@ -1062,36 +1062,36 @@ namespace NST
             string baseText = "{\"FormatTestProperty\":{\"id\":1,\"name\":\"prefab\",\"position\":[1,2,3],\"scale\":2.5}}";
 
             // The key the base carries is read from it
-            Verify(PropertyLevelFormat.Resolve(baseText, "FormatTestProperty.id") == "{\"FormatTestProperty\":{\"id\":1}}");
+            Verify(PropertySceneFormat.Resolve(baseText, "FormatTestProperty.id") == "{\"FormatTestProperty\":{\"id\":1}}");
 
             // A key the base does not carry falls back to the field's default, which is what a revert to a
             // prefab that never mentioned the field gives back
-            Verify(PropertyLevelFormat.Resolve("", "FormatTestProperty.id") == "{\"FormatTestProperty\":{\"id\":0}}");
+            Verify(PropertySceneFormat.Resolve("", "FormatTestProperty.id") == "{\"FormatTestProperty\":{\"id\":0}}");
 
             // The fields come out in the order a property is written with, not the order the keys were given in
-            Verify(PropertyLevelFormat.Resolve(baseText, "FormatTestProperty.scale\nFormatTestProperty.id")
+            Verify(PropertySceneFormat.Resolve(baseText, "FormatTestProperty.scale\nFormatTestProperty.id")
                 == "{\"FormatTestProperty\":{\"id\":1,\"scale\":2.5}}");
 
             // A key with no field names the whole node, so the base's node is what the chain answers with.
             // This is what a revert of a property the instance took off its chain puts back
-            Verify(PropertyLevelFormat.Resolve(baseText, "FormatTestProperty") == baseText);
+            Verify(PropertySceneFormat.Resolve(baseText, "FormatTestProperty") == baseText);
 
             // A base that carries the node as absent answers with that, which is not the same as a base that
             // has nothing for it and answers with a default instance
-            Verify(PropertyLevelFormat.Resolve("{\"FormatTestProperty\":null}", "FormatTestProperty")
+            Verify(PropertySceneFormat.Resolve("{\"FormatTestProperty\":null}", "FormatTestProperty")
                 == "{\"FormatTestProperty\":null}");
 
             // A property the assembly does not have cannot be answered for, so it is left out of the object the
             // keys are written into, and keys that name nothing answer with nothing
-            Verify(PropertyLevelFormat.Resolve(baseText, "NoSuchProperty.x") == "{}");
-            Verify(PropertyLevelFormat.Resolve(baseText, "") == "");
+            Verify(PropertySceneFormat.Resolve(baseText, "NoSuchProperty.x") == "{}");
+            Verify(PropertySceneFormat.Resolve(baseText, "") == "");
 
             // The same through the extension's hook, which is the path the editor's revert takes. A name that
             // does not match an entry point answers with nothing, so this is what checks the cache
             Verify(ResolveThroughExtension(baseText, "FormatTestProperty.id", "{\"FormatTestProperty\":{\"id\":1}}"));
 
             // A revert of one field is the chain's value for that key put over what the entity still has for the
-            // rest of itself. The source still holds the property the level format test put on it, so the capture
+            // rest of itself. The source still holds the property the scene format test put on it, so the capture
             // side is the same value read through one key
             World world = World.Get(World.DEFAULT_WORLD);
             Entity source = world.GetEntity(GetPropertySourceEntityId());
@@ -1104,15 +1104,15 @@ namespace NST
                 HashSet<string> remaining = new();
                 remaining.Add("FormatTestProperty.id");
 
-                string merged = PropertyLevelFormat.MergeJson(
-                    PropertyLevelFormat.Resolve(baseText, "FormatTestProperty.name"),
-                    PropertyLevelFormat.BuildJsonText(source, remaining));
+                string merged = PropertySceneFormat.MergeJson(
+                    PropertySceneFormat.Resolve(baseText, "FormatTestProperty.name"),
+                    PropertySceneFormat.BuildJsonText(source, remaining));
                 Verify(merged == "{\"FormatTestProperty\":{\"id\":7,\"name\":\"prefab\"}}");
 
                 // Taking the last key back leaves nothing to write, which is what the command reads as the
                 // property being gone
-                Verify(PropertyLevelFormat.MergeJson(PropertyLevelFormat.Resolve(baseText, "FormatTestProperty.id"),
-                    PropertyLevelFormat.BuildJsonText(source, new HashSet<string>()))
+                Verify(PropertySceneFormat.MergeJson(PropertySceneFormat.Resolve(baseText, "FormatTestProperty.id"),
+                    PropertySceneFormat.BuildJsonText(source, new HashSet<string>()))
                     == "{\"FormatTestProperty\":{\"id\":1}}");
             }
 
@@ -1122,22 +1122,22 @@ namespace NST
             UInt64 sourceId = GetPropertySourceEntityId();
 
             SetAuthoredAnswer("FormatTestProperty.id", true);
-            Verify(PropertyLevelFormat.IsAuthored(sourceId, "FormatTestProperty.id"));
+            Verify(PropertySceneFormat.IsAuthored(sourceId, "FormatTestProperty.id"));
             Verify(AuthoredPathMatches("FormatTestProperty.id"));
 
             // A path with no field asks whether any field of the property is authored, which is what a section
             // row asks with
             SetAuthoredAnswer("FormatTestProperty", true);
-            Verify(PropertyLevelFormat.IsAuthored(sourceId, "FormatTestProperty"));
+            Verify(PropertySceneFormat.IsAuthored(sourceId, "FormatTestProperty"));
             Verify(AuthoredPathMatches("FormatTestProperty"));
 
             SetAuthoredAnswer("FormatTestProperty.scale", false);
-            Verify(!PropertyLevelFormat.IsAuthored(sourceId, "FormatTestProperty.scale"));
+            Verify(!PropertySceneFormat.IsAuthored(sourceId, "FormatTestProperty.scale"));
             Verify(AuthoredPathMatches("FormatTestProperty.scale"));
         }
 
         /// <summary>
-        /// An entity reference inside a property, as the level format writes it. The format cannot resolve it
+        /// An entity reference inside a property, as the scene format writes it. The format cannot resolve it
         /// on its own, because it does not read this text, so it hands the file's guid map over as the pairs
         /// this side can read.
         /// </summary>
@@ -1158,19 +1158,19 @@ namespace NST
             const string sourceGuid = "11111111-1111-1111-1111-111111111111";
             const string targetGuid = "22222222-2222-2222-2222-222222222222";
 
-            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + source.Id + ";" + targetGuid + ":" + target.Id);
+            PropertySceneFormat.SetRefContext(sourceGuid + ":" + source.Id + ";" + targetGuid + ":" + target.Id);
 
             RefTestProperty property = new();
             property.target = source;
             source.AddProperty(property);
 
-            string text = PropertyLevelFormat.BuildJsonText(source, null);
+            string text = PropertySceneFormat.BuildJsonText(source, null);
             Verify(text == "{\"RefTestProperty\":{\"target\":\"" + sourceGuid + "\"}}");
 
             // The same reference, put onto the entity the file's other record was made as. The apply is exact and
             // works on the entity's shape, and the reference follows the map rather than the entity it was
             // written from, which is what a merged text needs when it names guids from several files
-            PropertyLevelFormat.SetRefContext(targetGuid + ":" + target.Id);
+            PropertySceneFormat.SetRefContext(targetGuid + ":" + target.Id);
 
             ApplyEntityText(target.Id, "{\"RefTestProperty\":{\"target\":\"" + targetGuid + "\"}}");
 
@@ -1179,10 +1179,10 @@ namespace NST
             Verify(applied != null && Object.ReferenceEquals(applied.target, target));
 
             // A reference the map has nothing for is nothing the file can name, and it reads as no entity
-            PropertyLevelFormat.SetRefContext("");
-            Verify(PropertyLevelFormat.BuildJsonText(source, null) == "{\"RefTestProperty\":{\"target\":null}}");
+            PropertySceneFormat.SetRefContext("");
+            Verify(PropertySceneFormat.BuildJsonText(source, null) == "{\"RefTestProperty\":{\"target\":null}}");
 
-            // The references the text names, as this side reports them. This is the only way the level format
+            // The references the text names, as this side reports them. This is the only way the scene format
             // can know which part of a text it cannot read names an entity, and the paths it answers with are
             // the paths it can put guids back into
             Verify(TextRefsMatch(text, "RefTestProperty.target\t" + sourceGuid));
@@ -1239,9 +1239,9 @@ namespace NST
             source.AddProperty(property);
 
             // The scene's map read against the authoring world, which is what the capture writes against
-            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + source.Id + ";" + targetGuid + ":" + target.Id);
+            PropertySceneFormat.SetRefContext(sourceGuid + ":" + source.Id + ";" + targetGuid + ":" + target.Id);
 
-            string text = PropertyLevelFormat.BuildJsonText(source, null);
+            string text = PropertySceneFormat.BuildJsonText(source, null);
             Verify(text == "{\"RefTestProperty\":{\"target\":\"" + targetGuid + "\"}}");
 
             // The same guids read against the sim world. These are the mirror entities the scene's map gives
@@ -1254,7 +1254,7 @@ namespace NST
                 return;
             }
 
-            PropertyLevelFormat.SetRefContext(sourceGuid + ":" + simSource.Id + ";" + targetGuid + ":" + simTarget.Id);
+            PropertySceneFormat.SetRefContext(sourceGuid + ":" + simSource.Id + ";" + targetGuid + ":" + simTarget.Id);
 
             ApplyEntityText(simSource.Id, text);
 
@@ -1314,7 +1314,7 @@ namespace NST
         }
 
         /// <summary>
-        /// The mutation contract, on the entity shape the level format writes. The apply is exact, so the
+        /// The mutation contract, on the entity shape the scene format writes. The apply is exact, so the
         /// properties the text names are the ones the entity has afterwards, and a text that names nothing is an
         /// entity with nothing on it.
         ///
@@ -1334,7 +1334,7 @@ namespace NST
             Verify(target != null);
 
             // The entity shape is the only shape, and it is the shape a command holds. The source still has the
-            // long name the level format test put on it
+            // long name the scene format test put on it
             CaptureEntityJson(sourceId);
             Verify(CapturedJsonMatches("{\"FormatTestProperty\":{\"id\":7,\"name\":\"" + new string('x', 1200) + "\",\"position\":[1.5,-2,3],\"scale\":2.5}}"));
 
@@ -1355,7 +1355,7 @@ namespace NST
 
             // The write path. The recorder is what applies the change, so the field only moves because the
             // recorder ran it
-            PropertyLevelFormat.RecordChange(targetId, typeof(FormatTestProperty), "id", "9");
+            PropertySceneFormat.RecordChange(targetId, typeof(FormatTestProperty), "id", "9");
 
             Verify(RecordedChangeMatches("FormatTestProperty.id",
                 "{\"FormatTestProperty\":{\"id\":7,\"name\":\"mutated\",\"position\":[1,2,3],\"scale\":4.5}}",
@@ -1368,7 +1368,7 @@ namespace NST
 
             // The removal is the same shape with the property left out of the after text. An entity with nothing
             // left has nothing to say, which is the same as what a capture answers with
-            PropertyLevelFormat.RecordChange(targetId, typeof(FormatTestProperty), null, null);
+            PropertySceneFormat.RecordChange(targetId, typeof(FormatTestProperty), null, null);
 
             Verify(RecordedChangeMatches("FormatTestProperty",
                 "{\"FormatTestProperty\":{\"id\":9,\"name\":\"mutated\",\"position\":[1,2,3],\"scale\":4.5}}",
@@ -1381,7 +1381,7 @@ namespace NST
             // The add. The entity has nothing, so the after text is built from a throwaway instance with one
             // field overridden, and the recorder is what creates the property because the write path never
             // creates one itself
-            PropertyLevelFormat.RecordChange(targetId, typeof(FormatTestProperty), "id", "1");
+            PropertySceneFormat.RecordChange(targetId, typeof(FormatTestProperty), "id", "1");
 
             Verify(RecordedChangeMatches("FormatTestProperty", "",
                 "{\"FormatTestProperty\":{\"id\":1,\"name\":null,\"position\":[0,0,0],\"scale\":0}}"));
@@ -1404,7 +1404,7 @@ namespace NST
             SameFieldProperty other = new() { id = 5 };
             target.AddProperty(other);
 
-            PropertyLevelFormat.RecordChange(targetId, typeof(FormatTestProperty), "id", "11");
+            PropertySceneFormat.RecordChange(targetId, typeof(FormatTestProperty), "id", "11");
 
             Verify(RecordedChangeMatches("FormatTestProperty.id",
                 "{\"FormatTestProperty\":{\"id\":7,\"name\":\"mutated\",\"position\":[1,2,3],\"scale\":4.5},\"SameFieldProperty\":{\"id\":5}}",
@@ -1449,6 +1449,60 @@ namespace NST
         }
 
         /// <summary>
+        /// Preloading a compiled scene and spawning it through the handle API. The file was exported
+        /// by the native side before the plugin ran. Spawning places the roots, spawning twice gives
+        /// two separate sets, and disposing gives up the reference: the scene object then answers
+        /// null, and preloading the file again reads it fresh.
+        /// </summary>
+        // entity count of the default world just before the packed-scene test spawns, so the
+        // next frame can check what reached the managed mirror
+        private static int spawnMirrorBaseline = -1;
+
+        public static void TestPackedSceneSpawn()
+        {
+            World world = World.Get(World.DEFAULT_WORLD);
+            PackedScene scene = world.PreloadScene("temp:nsharptest_spawn.nscn");
+            Verify(scene != null);
+            if (scene == null)
+            {
+                return;
+            }
+
+            spawnMirrorBaseline = world.Entities.Count;
+
+            Entity first = scene.Instantiate(new Vector3(4, 5, 6), Quaternion.Identity);
+            Verify(first != null);
+            if (first != null)
+            {
+                Verify(Api.GetPosition(first.Id) == new Vector3(4, 5, 6));
+
+                Entity second = scene.Instantiate(Vector3.Zero, Quaternion.Identity);
+                Verify(second != null && second.Id != first.Id);
+            }
+
+            scene.Dispose();
+            Verify(scene.Instantiate(Vector3.Zero, Quaternion.Identity) == null);
+        }
+
+        /// <summary>
+        /// One frame after the packed-scene spawns: every entity they placed has reached the
+        /// managed mirror, not only the roots the spawn calls handed back. A game's scripts find
+        /// level entities this way, so an entity the world made without AllocateInstance has to
+        /// be noticed by the mirror on its own.
+        /// </summary>
+        public static void VerifyPackedSceneMirror()
+        {
+            if (spawnMirrorBaseline < 0)
+            {
+                return; // the spawn test could not load its scene, nothing to check
+            }
+            World world = World.Get(World.DEFAULT_WORLD);
+            // two spawns of a two-entity scene: a mirror that only sees the roots it was handed
+            // would have grown by 2, a working one grows by all four
+            Verify(world.Entities.Count >= spawnMirrorBaseline + 4);
+        }
+
+        /// <summary>
         /// Every component type in the engine assembly and in the plugin assembly, checked against the
         /// layout the engine reports. The managed struct is built from the generator's own size table,
         /// so a type that is not blittable, or a field whose size or alignment the table gets wrong,
@@ -1486,7 +1540,7 @@ namespace NST
 
                     Verify((uint)fields.Count == ComponentNumFields(id));
 
-                    // The names are compared too, because the level format and the inspector look a
+                    // The names are compared too, because the scene format and the inspector look a
                     // field up by name rather than by position, so a field that moved is a different
                     // field even when the offset happens to be right
                     StringBuilder name = new StringBuilder(64);
@@ -1945,7 +1999,7 @@ namespace NST
             {
                 // The property types of the reloaded assembly are registered again, so this is also
                 // where the format is checked after a reload
-                Tests.TestPropertyLevelFormat();
+                Tests.TestPropertySceneFormat();
                 this.syncPhase = 13;
             }
             else if (this.syncPhase == 13)
@@ -2337,10 +2391,16 @@ namespace NST
                 // order it applies its operands in is worth a check of its own
                 Tests.TestMatrixOrder();
 
+                // Compiled scenes through the handle API: preload once, spawn many, place the roots
+                Tests.TestPackedSceneSpawn();
+
                 this.syncPhase = 34;
             }
             else if (this.syncPhase == 34)
             {
+                // the frame after the packed-scene spawns: their entities came through the mirror
+                Tests.VerifyPackedSceneMirror();
+
                 // A property that was asked to be active but answers the activation gate with no. Attaching it
                 // records the intent without activating it, which is what the entity's pass checks on the next
                 // frame

@@ -157,6 +157,10 @@ AssignRegistry::SetupProjectAssigns()
     
     // setup content assigns
     this->SetAssign(Assign("msh",   "export:meshes"));
+    // 'scene:' names compiled scenes ('.nscn') under 'export:scenes' in a running game. An
+    // editing process overrides this to point at the authored folder instead, which is how one
+    // name, 'scene:name.scn', works on both sides
+    this->SetAssign(Assign("scene", "export:scenes"));
     this->SetAssign(Assign("ani",   "export:anims"));
     this->SetAssign(Assign("ske",   "export:skeletons"));
 #if PUBLIC_BUILD

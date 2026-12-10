@@ -20,8 +20,9 @@
 #include "basegamefeature/components/scale.h"
 #include "io/binaryreader.h"
 #include "io/ioserver.h"
-#include "basegamefeature/level.h"
-#include "flat/game/level.h"
+#include "basegamefeature/packedscene.h"
+#include "game/sceneextension.h"
+#include "flat/game/scene.h"
 #include "util/blob.h"
 #include "basegamefeature/managers/transformhierarchy.h"
 
@@ -90,6 +91,16 @@ World::World(WorldHash hash, WorldId id)
 */
 World::~World()
 {
+    // scenes preloaded against this world become unusable rather than dangerous when it goes:
+    // they answer empty to instantiating, and they stop reaching into this world as they die
+    for (IndexT i = 0; i < this->loadedScenes.Size(); i++)
+    {
+        PackedScene* scene = this->loadedScenes.ValueAtIndex(i);
+        scene->world = nullptr;
+        scene->loadedPath.Clear();
+    }
+    this->loadedScenes.Clear();
+
     this->hierarchy = nullptr;
     this->db = nullptr;
 }
@@ -97,42 +108,74 @@ World::~World()
 //------------------------------------------------------------------------------
 /**
 */
-PackedLevel*
-World::PreloadLevel(Util::String const& path)
+Ptr<PackedScene>
+World::PreloadScene(Util::String const& path)
 {
-    PackedLevel* level = new PackedLevel();
-    level->world = this;
+    // 'scene:name.scn' is the one name both the editor and the game use: the assign points it at
+    // the authored folder in the editor and the compiled folder in the game, and the runtime form
+    // always carries the .nscn extension. Anything else is opened as it stands
+    Util::String resolved = path;
+    if (resolved.BeginsWithString("scene:"))
+    {
+        resolved.StripFileExtension();
+        resolved += ".nscn";
+    }
+
+    // a scene that is already loaded and whose file has not changed since is shared rather than
+    // read again. A file recompiled on disk drops out of the lookup, so the next preload reads the
+    // new version, and what was read before stays usable for whoever still holds it
+    IndexT loadedIndex = this->loadedScenes.FindIndex(resolved);
+    if (loadedIndex != InvalidIndex)
+    {
+        PackedScene* loaded = this->loadedScenes.ValueAtIndex(loadedIndex);
+        IO::IOStat stat;
+        if (IO::GetIOInfo(IO::URI(resolved), stat, false) && loaded->fileTime == stat.modifiedTime)
+            return Ptr<PackedScene>(loaded);
+        this->removeLoadedScene(loaded);
+    }
+
+    Ptr<PackedScene> scene = PackedScene::Create();
+    scene->world = this;
 
     Ptr<IO::BinaryReader> reader = IO::BinaryReader::Create();
-    reader->SetStream(IO::CreateStream(path));
+    reader->SetStream(IO::CreateStream(resolved));
     reader->SetMemoryMappingEnabled(true);
     if (!reader->Open())
     {
-        n_warning("Could not open packed level '%s'\n", path.AsCharPtr());
-        delete level;
+        n_warning("PreloadScene: '%s' has no compiled scene at '%s', run 'scenes compile' in the editor\n",
+            path.AsCharPtr(), resolved.AsCharPtr());
         return nullptr;
     }
 
     ubyte* data = reader->mapCursor;
     SizeT const dataSize = reader->GetStream()->GetSize();
     flatbuffers::Verifier verifier(data, dataSize);
-    if (!Game::Serialization::VerifyLevelBuffer(verifier))
+    if (!Game::Serialization::VerifySceneBuffer(verifier))
     {
-        n_warning("Packed level '%s' is not a valid NLVL file\n", path.AsCharPtr());
+        n_warning("Packed scene '%s' is not a valid NSCN file\n", path.AsCharPtr());
         reader->Close();
-        delete level;
         return nullptr;
     }
 
-    auto flatLevel = Game::Serialization::GetLevel(data);
-    auto flatTables = flatLevel->tables();
-    auto flatDescriptions = flatLevel->component_descriptions();
-    auto flatStrings = flatLevel->strings();
+    auto flatScene = Game::Serialization::GetScene(data);
+
+    // files made before the format had a version read back as 0 and are rejected, which keeps the
+    // loader from reading an old layout as the one it knows
+    if (flatScene->version() != PackedScene::FormatVersion)
+    {
+        n_warning("Packed scene '%s' has packed format version %u, this build reads version %u\n",
+            path.AsCharPtr(), flatScene->version(), PackedScene::FormatVersion);
+        reader->Close();
+        return nullptr;
+    }
+
+    auto flatTables = flatScene->tables();
+    auto flatDescriptions = flatScene->component_descriptions();
+    auto flatStrings = flatScene->strings();
     if (flatTables == nullptr || flatDescriptions == nullptr || flatStrings == nullptr)
     {
-        n_warning("Packed level '%s' is missing required data\n", path.AsCharPtr());
+        n_warning("Packed scene '%s' is missing required data\n", path.AsCharPtr());
         reader->Close();
-        delete level;
         return nullptr;
     }
 
@@ -142,9 +185,8 @@ World::PreloadLevel(Util::String const& path)
     {
         if (desc == nullptr || desc->name() == nullptr || desc->fields() == nullptr)
         {
-            n_warning("Packed level '%s' contains an invalid component description\n", path.AsCharPtr());
+            n_warning("Packed scene '%s' contains an invalid component description\n", path.AsCharPtr());
             reader->Close();
-            delete level;
             return nullptr;
         }
         const char* componentName = desc->name()->c_str();
@@ -154,18 +196,41 @@ World::PreloadLevel(Util::String const& path)
             : nullptr;
         if (cInterface == nullptr || cInterface->typeSize != desc->size() || cInterface->GetNumFields() != desc->fields()->size())
         {
-            n_warning("Packed level '%s' has an unknown or incompatible component '%s'\n", path.AsCharPtr(), componentName);
+            n_warning("Packed scene '%s' has an unknown or incompatible component '%s'\n", path.AsCharPtr(), componentName);
             reader->Close();
-            delete level;
             return nullptr;
         }
         for (IndexT fieldIndex = 0; fieldIndex < cInterface->GetNumFields(); fieldIndex++)
         {
-            if (Util::String::StrCmp(cInterface->GetFieldNames()[fieldIndex], (*desc->fields())[fieldIndex]->name()->c_str()) != 0)
+            auto flatField = (*desc->fields())[fieldIndex];
+            if (flatField->name() == nullptr || flatField->type_name() == nullptr)
             {
-                n_warning("Packed level '%s' has an incompatible field layout for component '%s'\n", path.AsCharPtr(), componentName);
+                n_warning("Packed scene '%s' has an incomplete field description for component '%s'\n", path.AsCharPtr(), componentName);
                 reader->Close();
-                delete level;
+                return nullptr;
+            }
+            if (Util::String::StrCmp(cInterface->GetFieldNames()[fieldIndex], flatField->name()->c_str()) != 0)
+            {
+                n_warning("Packed scene '%s' has an incompatible field layout for component '%s'\n", path.AsCharPtr(), componentName);
+                reader->Close();
+                return nullptr;
+            }
+            // the type and position of every field must match too, or the column's bytes would be
+            // read as a layout the component no longer has
+            if (Util::String::StrCmp(cInterface->GetFieldTypenames()[fieldIndex], flatField->type_name()->c_str()) != 0)
+            {
+                n_warning("Packed scene '%s' has field '%s' as type '%s' for component '%s', this build has type '%s'\n",
+                    path.AsCharPtr(), flatField->name()->c_str(), flatField->type_name()->c_str(), componentName,
+                    cInterface->GetFieldTypenames()[fieldIndex]);
+                reader->Close();
+                return nullptr;
+            }
+            if (flatField->byte_offset() != (uint32_t)cInterface->GetFieldByteOffsets()[fieldIndex])
+            {
+                n_warning("Packed scene '%s' has field '%s' at byte %u for component '%s', this build has it at byte %u\n",
+                    path.AsCharPtr(), flatField->name()->c_str(), flatField->byte_offset(), componentName,
+                    (uint32_t)cInterface->GetFieldByteOffsets()[fieldIndex]);
+                reader->Close();
                 return nullptr;
             }
         }
@@ -184,19 +249,17 @@ World::PreloadLevel(Util::String const& path)
     {
         if (table == nullptr || table->components() == nullptr || table->columns() == nullptr)
         {
-            n_warning("Packed level '%s' contains an invalid entity group\n", path.AsCharPtr());
+            n_warning("Packed scene '%s' contains an invalid entity group\n", path.AsCharPtr());
             reader->Close();
-            delete level;
             return nullptr;
         }
-        Game::PackedLevel::EntityGroup entityGroup;
+        Game::PackedScene::EntityGroup entityGroup;
 
         size_t const numTableComponents = table->components()->size();
         if (numTableComponents == 0 || table->columns()->size() != numTableComponents || table->num_rows() == 0)
         {
-            n_warning("Packed level '%s' contains an invalid entity group\n", path.AsCharPtr());
+            n_warning("Packed scene '%s' contains an invalid entity group\n", path.AsCharPtr());
             reader->Close();
-            delete level;
             return nullptr;
         }
         Util::FixedArray<ComponentId> components((SizeT)numTableComponents);
@@ -205,9 +268,8 @@ World::PreloadLevel(Util::String const& path)
         {
             if (c >= componentIds.Size())
             {
-                n_warning("Packed level '%s' contains an invalid component index\n", path.AsCharPtr());
+                n_warning("Packed scene '%s' contains an invalid component index\n", path.AsCharPtr());
                 reader->Close();
-                delete level;
                 return nullptr;
             }
             ComponentId cid = componentIds[c];
@@ -221,17 +283,15 @@ World::PreloadLevel(Util::String const& path)
             auto column = (*table->columns())[columnIndex];
             if (column == nullptr || column->bytes() == nullptr)
             {
-                n_warning("Packed level '%s' contains an invalid column\n", path.AsCharPtr());
+                n_warning("Packed scene '%s' contains an invalid column\n", path.AsCharPtr());
                 reader->Close();
-                delete level;
                 return nullptr;
             }
             SizeT const expectedSize = entityGroup.numRows * MemDb::AttributeRegistry::TypeSize(components[columnIndex]);
             if (column->bytes()->size() != expectedSize)
             {
-                n_warning("Packed level '%s' contains an invalid column size\n", path.AsCharPtr());
+                n_warning("Packed scene '%s' contains an invalid column size\n", path.AsCharPtr());
                 reader->Close();
-                delete level;
                 return nullptr;
             }
             bytesInWholeTable += column->bytes()->size();
@@ -252,7 +312,7 @@ World::PreloadLevel(Util::String const& path)
         for (componentIndex = 0; componentIndex < numComponents; componentIndex++)
         {
             ComponentId const cid = components[componentIndex];
-            auto component_description = (*flatLevel->component_descriptions())[(*table->components())[componentIndex]];
+            auto component_description = (*flatScene->component_descriptions())[(*table->components())[componentIndex]];
             Game::ComponentInterface const* cInterface =
                 static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(cid));
 
@@ -277,11 +337,10 @@ World::PreloadLevel(Util::String const& path)
                         uint64_t asInt = *reinterpret_cast<uint64_t*>(it);
                         if (asInt >= strings.Size())
                         {
-                            n_warning("Packed level '%s' contains an invalid string index\n", path.AsCharPtr());
+                            n_warning("Packed scene '%s' contains an invalid string index\n", path.AsCharPtr());
                             delete[] entityGroup.columns;
                             entityGroup.columns = nullptr;
                             reader->Close();
-                            delete level;
                             return nullptr;
                         }
                         *asStringAtom = strings[asInt];
@@ -291,39 +350,112 @@ World::PreloadLevel(Util::String const& path)
                 }
                 else if (component_field->feature() == Game::Serialization::ComponentFieldFeature_EntityId)
                 {
-                    ubyte* it = entityGroup.columns + offset + cInterface->GetFieldByteOffsets()[i];
-                    while (it < entityGroup.columns + offset + bytesInColumn)
-                    {
-                        *reinterpret_cast<Game::Entity*>(it) = Game::Entity::Invalid();
-                        it += cInterface->typeSize;
-                    }
+                    // the field holds a row inside the file, not an entity of this world:
+                    // instantiating replaces it, so it stays as it is in the packed columns
+                    entityGroup.entityFields.Append(
+                        {(MemDb::ColumnIndex)componentIndex, (SizeT)cInterface->typeSize, (SizeT)cInterface->GetFieldByteOffsets()[i]});
                 }
             }
             offset += (*table->columns())[componentIndex]->bytes()->size();
         }
+        // extension data comes along as opaque text: whatever the extension captured when the
+        // file was made, kept whole whether or not this build has the extension
+        if (table->extensions() != nullptr)
+        {
+            for (auto ext : *table->extensions())
+            {
+                if (ext == nullptr || ext->text() == nullptr || ext->name() >= strings.Size() || ext->row() >= entityGroup.numRows)
+                {
+                    n_warning("Packed scene '%s' contains an invalid entity extension\n", path.AsCharPtr());
+                    delete[] entityGroup.columns;
+                    entityGroup.columns = nullptr;
+                    reader->Close();
+                    return nullptr;
+                }
+                if (ext->text()->size() == 0)
+                    continue; // no text for the extension, nothing to apply
+
+                PackedScene::RowExtension rowExtension;
+                rowExtension.row = ext->row();
+                rowExtension.name = strings[ext->name()];
+                auto bytes = ext->text();
+                rowExtension.text.Reserve(bytes->size() + 1);
+                for (auto byte : *bytes)
+                    rowExtension.text.Append((char)byte);
+                // apply is handed a C string; the file carries the terminating zero, but a file is
+                // not trusted further than the verifier got
+                if (rowExtension.text.Back() != '\0')
+                    rowExtension.text.Append('\0');
+                entityGroup.extensions.Append(std::move(rowExtension));
+            }
+        }
+
         entityGroup.dstTable = this->CreateEntityTable({.name = "", .components = components});
-        level->tables.Append(std::move(entityGroup));
+        scene->tables.Append(std::move(entityGroup));
+    }
+
+    SizeT totalRows = 0;
+    for (auto const& group : scene->tables)
+        totalRows += group.numRows;
+
+    // the guids the authored file named its entities by, kept so that extension texts that name
+    // entities by guid can be resolved to the entities an instantiation allocates
+    if (flatScene->extension_refs() != nullptr)
+    {
+        for (auto ref : *flatScene->extension_refs())
+        {
+            if (ref == nullptr || ref->guid() == nullptr || ref->entity() >= totalRows)
+            {
+                n_warning("Packed scene '%s' contains an invalid extension reference\n", path.AsCharPtr());
+                return nullptr;
+            }
+            PackedScene::GuidEntity guidEntity;
+            guidEntity.guid = ref->guid()->c_str();
+            guidEntity.flatRow = ref->entity();
+            scene->extensionGuids.Append(std::move(guidEntity));
+        }
     }
 
     reader->Close();
 
-    return level;
+    // the file's timestamp says whether a later preload can share this one or has to read the
+    // file again, and the name it was loaded under is how the lookup and this scene find each
+    // other when either side lets go
+    IO::IOStat stat;
+    if (IO::GetIOInfo(IO::URI(resolved), stat, false))
+        scene->fileTime = stat.modifiedTime;
+    scene->loadedPath = resolved;
+    this->loadedScenes.Add(resolved, scene);
+    return scene;
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 void
-World::UnloadLevel(PackedLevel* level)
+World::UnloadScene(Ptr<PackedScene> const& scene)
 {
-    delete level;
+    if (scene.isvalid())
+        this->removeLoadedScene(scene);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+World::removeLoadedScene(PackedScene* scene)
+{
+    IndexT index = this->loadedScenes.FindIndex(scene->loadedPath);
+    if (index != InvalidIndex && this->loadedScenes.ValueAtIndex(index) == scene)
+        this->loadedScenes.EraseAtIndex(index);
+    scene->loadedPath.Clear();
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 bool
-World::ExportLevel(Util::String const& path)
+World::ExportScene(Util::String const& path, SceneExportInfo const* info)
 {
     using namespace Game::Serialization;
     using namespace flatbuffers;
@@ -340,6 +472,75 @@ World::ExportLevel(Util::String const& path)
 
     std::vector<Offset<String>> strings;
     Util::HashTable<Util::StringAtom, uint> stringTable;
+
+    // every entity in the file gets a row that the whole file agrees on, so a component field that
+    // references an entity can write that entity's row instead of an id of this world, which means
+    // nothing to whoever reads the file
+    Util::HashTable<Game::Entity, uint32_t> entityToRow;
+    uint32_t flatRow = 0;
+    db->ForEachTable(
+        [&](MemDb::TableId tid)
+        {
+            // necessary to defragment first, since we might have invalid instances in the partitions.
+            this->Defragment(tid);
+
+            MemDb::Table& table = db->GetTable(tid);
+            if (table.GetNumRows() == 0)
+                return;
+
+            MemDb::Table::Partition* partition = table.GetFirstActivePartition();
+            while (partition != nullptr)
+            {
+                Game::Entity* owners =
+                    (Game::Entity*)table.GetBuffer(partition->partitionId, Game::Entity::Traits::fixed_column_index);
+                for (SizeT rowIndex = 0; rowIndex < partition->numRows; rowIndex++)
+                    entityToRow.Add(owners[rowIndex], flatRow++);
+
+                partition = partition->next;
+            }
+        }
+    );
+
+    // the authored texts grouped by entity, so walking the tables finds them without searching
+    Util::HashTable<Game::Entity, IndexT> authoredHead;
+    Util::Array<IndexT> authoredNext;
+    if (info != nullptr)
+    {
+        SizeT const numAuthored = info->authoredExtensions.Size();
+        authoredNext.Resize(numAuthored);
+        for (IndexT i = 0; i < (IndexT)numAuthored; i++)
+        {
+            Game::Entity entity = info->authoredExtensions[i].entity;
+            IndexT head = InvalidIndex;
+            if (authoredHead.Contains(entity))
+                head = authoredHead[entity];
+            authoredNext[i] = head;
+            if (head == InvalidIndex)
+                authoredHead.Add(entity, i);
+            else
+                authoredHead[entity] = i;
+        }
+    }
+
+    // one entity's text for one extension written into the file, named through the string table
+    auto appendExtension = [&](std::vector<Offset<EntityExtension>>& into, uint32_t row, Util::StringAtom name,
+                               Util::String const& text)
+    {
+        uint nameIndex;
+        IndexT const found = stringTable.FindIndex(name);
+        if (found == InvalidIndex)
+        {
+            nameIndex = (uint)strings.size();
+            strings.push_back(builder.CreateString(name.Value()));
+            stringTable.Add(name, nameIndex);
+        }
+        else
+        {
+            nameIndex = stringTable.ValueAtIndex(name, found);
+        }
+        auto flat_text = builder.CreateVector((ubyte*)text.AsCharPtr(), text.Length() + 1);
+        into.push_back(CreateEntityExtension(builder, row, nameIndex, flat_text));
+    };
 
     db->ForEachTable(
         [&](MemDb::TableId tid)
@@ -369,7 +570,7 @@ World::ExportLevel(Util::String const& path)
                     for (IndexT i = 0; i < cInterface->GetNumFields(); i++)
                     {
                         auto field_name = builder.CreateString(cInterface->GetFieldNames()[i]);
-                        // TODO: Add field type and size for validation
+                        auto field_typename = builder.CreateString(cInterface->GetFieldTypenames()[i]);
 
                         ComponentFieldFeature feature = ComponentFieldFeature::ComponentFieldFeature_Undefined;
 
@@ -385,7 +586,11 @@ World::ExportLevel(Util::String const& path)
                             feature = ComponentFieldFeature::ComponentFieldFeature_EntityId;
                         }
 
-                        auto component_field = CreateComponentField(builder, field_name, feature);
+                        // the type name and byte offset travel with the field so the loader can tell
+                        // that a component changed since this file was made, instead of reading the
+                        // column's bytes as the wrong layout
+                        auto component_field = CreateComponentField(
+                            builder, field_name, feature, field_typename, (uint32_t)cInterface->GetFieldByteOffsets()[i]);
 
                         fields.push_back(component_field);
                     }
@@ -461,6 +666,27 @@ World::ExportLevel(Util::String const& path)
                             it += cInterface->typeSize;
                         }
                     }
+                    else if (Util::String::StrCmp(fieldTypename, "Game::Entity") == 0 ||
+                             Util::String::StrCmp(fieldTypename, "entity") == 0)
+                    {
+                        // write the row this file gives the referenced entity, so the reference means
+                        // the same entity whoever reads the file, instead of one of this world only
+                        ubyte* it = columnData;
+                        it += cInterface->GetFieldByteOffsets()[i];
+                        while (it < columnData + columnDataSize)
+                        {
+                            Game::Entity ref = *reinterpret_cast<Game::Entity*>(it);
+                            uint64_t row = PackedScene::InvalidEntityRef;
+
+                            IndexT const rowIndex = entityToRow.FindIndex(ref);
+                            if (rowIndex != InvalidIndex)
+                                row = entityToRow.ValueAtIndex(ref, rowIndex);
+
+                            *reinterpret_cast<uint64_t*>(it) = row;
+
+                            it += cInterface->typeSize;
+                        }
+                    }
                 }
 
                 auto vector_bytes = builder.CreateVector((ubyte*)columnData, columnDataSize);
@@ -471,26 +697,95 @@ World::ExportLevel(Util::String const& path)
                 delete[] columnData;
             }
 
+            // scene extension data comes along as opaque text: what the extension on this build
+            // captures from the live world, and what the authored file carried for extensions
+            // this build doesn't have
+            std::vector<Offset<EntityExtension>> extensions;
+
+            uint32_t groupRow = 0;
+            MemDb::Table::Partition* rowPartition = table.GetFirstActivePartition();
+            while (rowPartition != nullptr)
+            {
+                Game::Entity* owners =
+                    (Game::Entity*)rowPartition->columns[Game::Entity::Traits::fixed_column_index];
+                for (SizeT rowIndex = 0; rowIndex < rowPartition->numRows; rowIndex++, groupRow++)
+                {
+                    Game::Entity const entity = owners[rowIndex];
+
+                    // names written from the live capture, so the file's text doesn't repeat one
+                    Util::Array<Util::StringAtom> writtenNames;
+
+                    for (Game::SceneExtension const& extension : Game::SceneExtensionRegistry::GetAllExtensions())
+                    {
+                        if (extension.capture == nullptr)
+                            continue;
+
+                        Util::String text;
+                        extension.capture(entity, text);
+                        if (text.IsEmpty())
+                            continue;
+
+                        writtenNames.Append(extension.name);
+                        appendExtension(extensions, groupRow, extension.name, text);
+                    }
+
+                    if (info != nullptr)
+                    {
+                        for (IndexT entry = authoredHead.Contains(entity) ? authoredHead[entity] : InvalidIndex;
+                             entry != InvalidIndex; entry = authoredNext[entry])
+                        {
+                            AuthoredExtensionData const& authored = info->authoredExtensions[entry];
+                            if (writtenNames.FindIndex(authored.name) != InvalidIndex)
+                                continue;
+
+                            appendExtension(extensions, groupRow, authored.name, authored.text);
+                        }
+                    }
+                }
+
+                rowPartition = rowPartition->next;
+            }
+
             auto vector_components = builder.CreateVector(components);
             auto vector_columns = builder.CreateVector(columns);
+            auto vector_extensions = builder.CreateVector(extensions);
 
-            auto flat_table = CreateEntityGroup(builder, vector_components, table.GetNumRows(), vector_columns);
+            auto flat_table = CreateEntityGroup(builder, vector_components, table.GetNumRows(), vector_columns, vector_extensions);
 
             entityGroups.push_back(flat_table);
         }
     );
 
+    // the guids the authored file named its entities by, with the row each entity sits on: what
+    // lets extension texts that name entities by guid resolve them again at runtime
+    std::vector<Offset<GuidRef>> guidRefs;
+    if (info != nullptr)
+    {
+        // HashTable's Begin/End are not const-qualified, although this walk reads only
+        auto& guidToEntity = const_cast<Util::HashTable<Util::Guid, Game::Entity>&>(info->guidToEntity);
+        for (auto it = guidToEntity.Begin(); it != guidToEntity.End(); it++)
+        {
+            IndexT const rowIndex = entityToRow.FindIndex(*it.val);
+            if (rowIndex == InvalidIndex)
+                continue; // the file named an entity that has no instance in this world
+
+            auto flat_guid = builder.CreateString(it.key->AsString());
+            guidRefs.push_back(CreateGuidRef(builder, flat_guid, entityToRow.ValueAtIndex(*it.val, rowIndex)));
+        }
+    }
+
     auto vector_entity_groups = builder.CreateVector(entityGroups);
     auto vector_descs = builder.CreateVector(descriptions);
     auto vector_strings = builder.CreateVector(strings);
+    auto vector_guid_refs = builder.CreateVector(guidRefs);
 
-    auto flat_level = CreateLevel(builder, vector_descs, vector_entity_groups, vector_strings);
+    auto flat_scene = CreateScene(builder, PackedScene::FormatVersion, vector_descs, vector_entity_groups, vector_strings, vector_guid_refs);
 
-    FinishLevelBuffer(builder, flat_level);
+    FinishSceneBuffer(builder, flat_scene);
 
     if (!IO::EnsureDirectoriesForFile(path))
     {
-        n_warning("Could not create output directory for packed level '%s'\n", path.AsCharPtr());
+        n_warning("Could not create output directory for packed scene '%s'\n", path.AsCharPtr());
         return false;
     }
 
@@ -498,7 +793,7 @@ World::ExportLevel(Util::String const& path)
     writer->SetStream(IO::CreateStream(path));
     if (!writer->Open())
     {
-        n_warning("Could not open packed level '%s' for writing\n", path.AsCharPtr());
+        n_warning("Could not open packed scene '%s' for writing\n", path.AsCharPtr());
         return false;
     }
     writer->WriteRawData(builder.GetBufferPointer(), builder.GetSize());
@@ -682,6 +977,16 @@ Ptr<MemDb::Database>
 World::GetDatabase()
 {
     return this->db;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+World::NotifyEntityCreated(Entity entity)
+{
+    if (this->entityCreatedCallback.IsValid())
+        this->entityCreatedCallback(this, entity);
 }
 
 //------------------------------------------------------------------------------

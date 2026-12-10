@@ -46,7 +46,7 @@ private:
     bool oldHasTransform;
     /// the instance the child was in before and after the command. Membership follows the tree, so
     /// an
-    /// entity the level created under an instance entity joins it, and an addition put outside
+    /// entity the scene created under an instance entity joins it, and an addition put outside
     /// leaves it
     IndexT oldInstance = InvalidIndex;
     IndexT newInstance = InvalidIndex;

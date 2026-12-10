@@ -28,6 +28,7 @@
 #include "game/component.h"
 #include "imgui.h"
 #include "io/fswrapper.h"
+#include "io/ioserver.h"
 #include "imgui_internal.h"
 #include "memdb/attributeregistry.h"
 
@@ -174,6 +175,8 @@ EditorCore::Setup()
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleDelete>(this));
     this->commands->Register("scene", "scene [new|close|list|prev|next|<name>] - the open scenes",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleScene>(this));
+    this->commands->Register("scenes", "scenes compile [dir] [-force] - write the .scn files under a directory (default 'work:scenes') into compiled scenes under 'export:scenes'",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleScenes>(this));
     this->commands->Register("prefab", "prefab [list|show <instance>|info <entity>|chain <entity>|sources <entity> <component>|markers <entity>|instantiate <path> [name]|unpack [name]|revert <name> [component]|revert-record <instance> <marker>|update <path>|apply [name]] - the scene's prefab instances",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandlePrefab>(this));
     this->commands->Register("set", "set <entity> <component> <field> <value> - write one component field",
@@ -636,7 +639,7 @@ TabTitle(const Ptr<Scene>& scene)
         return scene->GetName();
 
     // The file's base name: the assign off first, since a file right at an assign root,
-    // 'work:thescene.json', has no slash for ExtractFileName to cut on
+    // 'work:thescene.scn', has no slash for ExtractFileName to cut on
     Util::String name = path.ExtractFileName();
     name.StripAssignPrefix();
     name.StripFileExtension();
@@ -1543,7 +1546,7 @@ EditorCore::HandleScene(const Util::Array<Util::String>& args)
     {
         if (args.Size() < 2)
         {
-            this->Log(LogMessageType::N_WARNING, "scene open expects a path, like 'scene open work:levels/test.json'");
+            this->Log(LogMessageType::N_WARNING, "scene open expects a path, like 'scene open scene:test.scn'");
             return;
         }
 
@@ -1643,6 +1646,263 @@ EditorCore::OpenSceneFile(const Util::String& path)
 
 //------------------------------------------------------------------------------
 /**
+    'scenes compile [dir] [-force]'. The compile is a decision rather than something a save does:
+    the editor walks the authored tree and writes every .scn file it finds as a compiled scene,
+    mirroring the source tree under 'export:scenes'. The editor is the one process that has this
+    project's component types and scene extensions registered, which is what lets it read a scene
+    file and write its runtime form in the same pass. Afterwards the walk prunes compiled scenes
+    whose scene files no longer exist.
+*/
+void
+EditorCore::HandleScenes(const Util::Array<Util::String>& args)
+{
+    if (args.IsEmpty() || args[0] != "compile")
+    {
+        this->Log(LogMessageType::N_WARNING,
+            "scenes compile [dir] [-force] - write the .scn files under a directory into compiled scenes under 'export:scenes'");
+        return;
+    }
+
+    Util::String rootDir = "work:scenes";
+    for (IndexT i = 1; i < args.Size(); i++)
+    {
+        if (args[i] != "-force")
+        {
+            rootDir = args[i];
+            break;
+        }
+    }
+    const bool force = args.Find("-force") != nullptr;
+
+    this->CompileSceneFiles(rootDir, force);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+IndexT
+EditorCore::CompileSceneFiles(const Util::String& rootDir, bool force)
+{
+    // authored scenes live under 'work:scenes' and their compiled forms under 'export:scenes', with
+    // the same names: a scan rooted deeper starts with its path under the scene folder, so its
+    // files land where spawning them will look for them
+    const Util::String sceneRoot = "work:scenes";
+    Util::String relRoot;
+    if (rootDir.BeginsWithString(sceneRoot) && rootDir != sceneRoot)
+    {
+        relRoot = rootDir.ExtractRange(sceneRoot.Length(), rootDir.Length() - sceneRoot.Length());
+        relRoot.TrimRight("/");
+    }
+
+    Util::Set<Util::String> expected;
+    IndexT compiled = 0, skipped = 0, failures = 0;
+    this->CompileScenesInDir(rootDir, relRoot, force, expected, compiled, skipped, failures);
+
+    // compiled scenes the walk did not account for sit behind scene files that no longer exist.
+    // The prune covers only this scan's own mirrored subtree, so a narrow scan can never delete
+    // output of scenes it never looked at, and only scene-folder roots have a mirrored subtree the
+    // compile rule knows the name of
+    IndexT removed = 0;
+    Util::String pruneDir;
+    if (rootDir == sceneRoot)
+        pruneDir = "export:scenes";
+    else if (!relRoot.IsEmpty() && !rootDir.EndsWithString(".scn"))
+        pruneDir = "export:scenes/" + relRoot;
+    if (!pruneDir.IsEmpty() && IO::DirectoryExists(IO::URI(pruneDir + "/")))
+        this->PruneCompiledScenesInDir(pruneDir, expected, removed);
+
+    Util::String summary;
+    summary.Format("Scene compile: %d written, %d up to date, %d failed, %d stale removed under %s", compiled, skipped,
+        failures, removed, rootDir.AsCharPtr());
+    this->Log(failures > 0 ? LogMessageType::N_ERROR : LogMessageType::N_SYSTEM, summary);
+    return failures;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorCore::CompileScenesInDir(const Util::String& dir, const Util::String& relDir, bool force,
+    Util::Set<Util::String>& expected, IndexT& compiled, IndexT& skipped, IndexT& failures)
+{
+    Util::String base = dir;
+    base.TrimRight("/");
+
+    // an assign root like 'work:' takes the name straight after the colon, every other directory
+    // takes a slash between it and the name
+    auto childPath = [](const Util::String& parent, const Util::String& name)
+    {
+        if (parent.EndsWithString(":"))
+            return parent + name;
+        return parent + "/" + name;
+    };
+
+    // subdirectories first, so the log walks the tree the way the files sit in it
+    const Util::Array<Util::String> folders = IO::ListDirectories(base, "*");
+    for (IndexT i = 0; i < folders.Size(); i++)
+    {
+        const Util::String subRel = relDir.IsEmpty() ? folders[i] : relDir + "/" + folders[i];
+        this->CompileScenesInDir(childPath(base, folders[i]), subRel, force, expected, compiled, skipped, failures);
+    }
+
+    const Util::Array<Util::String> files = IO::ListFiles(base, "*.scn");
+    for (IndexT i = 0; i < files.Size(); i++)
+    {
+        const Util::String relFile = relDir.IsEmpty() ? files[i] : relDir + "/" + files[i];
+
+        // the compiled scene mirrors the source tree: the same path under 'work:scenes', under
+        // 'export:scenes', with the .nscn extension
+        Util::String relNoExt = relFile;
+        relNoExt.StripFileExtension();
+        const Util::String scnPath = childPath(base, files[i]);
+        const Util::String nscnPath = "export:scenes/" + relNoExt + ".nscn";
+
+        // whatever scene the walk found has its compiled form accounted for, even if this compile
+        // fails to write it: the file exists, so an older compiled form behind it is not stale
+        expected.Add(nscnPath);
+
+        // a file whose compiled scene was written after the scene file was last saved is already
+        // current, unless the compile was asked to redo everything
+        if (!force)
+        {
+            IO::IOStat scnStat, nscnStat;
+            if (IO::GetIOInfo(IO::URI(scnPath), scnStat, false) && IO::GetIOInfo(IO::URI(nscnPath), nscnStat, false) &&
+                nscnStat.modifiedTime > scnStat.modifiedTime)
+            {
+                skipped++;
+                continue;
+            }
+        }
+
+        if (this->CompileSceneFile(scnPath, nscnPath))
+        {
+            compiled++;
+            this->Log(LogMessageType::N_SYSTEM, "Compiled " + scnPath + " -> " + nscnPath);
+        }
+        else
+            failures++;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorCore::PruneCompiledScenesInDir(const Util::String& dir, const Util::Set<Util::String>& expected,
+    IndexT& removed)
+{
+    Util::String base = dir;
+    base.TrimRight("/");
+
+    auto childPath = [](const Util::String& parent, const Util::String& name)
+    {
+        if (parent.EndsWithString(":"))
+            return parent + name;
+        return parent + "/" + name;
+    };
+
+    const Util::Array<Util::String> folders = IO::ListDirectories(base, "*");
+    for (IndexT i = 0; i < folders.Size(); i++)
+    {
+        this->PruneCompiledScenesInDir(childPath(base, folders[i]), expected, removed);
+    }
+
+    // the current extension, and the one compiled scenes had before the format was named after
+    // scenes: files in the old format are swept here too, since nothing reads them anymore
+    const char* patterns[] = { "*.nscn", "*.nlvl" };
+    for (const char* pattern : patterns)
+    {
+        const Util::Array<Util::String> files = IO::ListFiles(base, pattern);
+        for (IndexT i = 0; i < files.Size(); i++)
+        {
+            const Util::String path = childPath(base, files[i]);
+            if (expected.Contains(path))
+                continue;
+
+            if (IO::DeleteFile(IO::URI(path)))
+            {
+                removed++;
+                this->Log(LogMessageType::N_SYSTEM, "Removed stale " + path);
+            }
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+EditorCore::CompileSceneFile(const Util::String& scnPath, const Util::String& nscnPath)
+{
+    // The file read once as a document, before it is loaded: text for an extension this process
+    // does not have lives only in the document, and the export takes those texts as a fallback so
+    // the compiled scene carries them anyway
+    Ptr<SceneDocument> doc = SceneDocument::FromFile(scnPath);
+    if (!doc.isvalid())
+    {
+        this->Log(LogMessageType::N_ERROR, "Not compiling " + scnPath + ", the file cannot be read");
+        return false;
+    }
+
+    Util::String name = scnPath;
+    name.ExtractFileName();
+    name.StripFileExtension();
+
+    // A scene that never becomes a tab: it gets its own authoring world and reads the file exactly
+    // the way a tab does, so prefab instances are expanded and entity references point at real
+    // entities before the scene is written. It is not activated, because a compile has no use for
+    // the sim world
+    Ptr<Scene> scene = Scene::Create();
+    scene->Setup(this, name);
+    if (!scene->Load(scnPath))
+    {
+        this->Log(LogMessageType::N_ERROR, "Not compiling " + scnPath + ", the file is unreadable or broken");
+        scene->Discard();
+        return false;
+    }
+
+    // What the compiled scene needs on top of the world's components: the guid every entity was
+    // named by, so entity references inside extension texts can be resolved after instantiating,
+    // and the extension texts the file carried
+    Game::SceneExportInfo info;
+    scene->BuildSceneMap(info.guidToEntity);
+
+    for (IndexT e = 0; e < doc->entities.Size(); e++)
+    {
+        const DocumentEntity& record = doc->entities[e];
+
+        IndexT const mapIndex = info.guidToEntity.FindIndex(record.guid);
+        if (mapIndex == InvalidIndex)
+            continue; // a record with no entity in the scene, like one removed from its prefab
+        const Game::Entity entity = info.guidToEntity.ValueAtIndex(record.guid, mapIndex);
+
+        for (IndexT x = 0; x < record.extensions.Size(); x++)
+        {
+            const DocumentExtension& extension = record.extensions[x];
+            if (extension.json.IsEmpty())
+                continue;
+
+            Game::AuthoredExtensionData authored;
+            authored.entity = entity;
+            authored.name = extension.name;
+            authored.text = extension.json;
+            info.authoredExtensions.Append(std::move(authored));
+        }
+    }
+
+    // the export tree may not have these folders yet
+    IO::EnsureDirectoriesForFile(IO::URI(nscnPath));
+
+    const bool written = scene->GetAuthoringWorld()->ExportScene(nscnPath, &info);
+    scene->Discard();
+
+    if (!written)
+        this->Log(LogMessageType::N_ERROR, "Could not write " + nscnPath);
+    return written;
+}
+
+//------------------------------------------------------------------------------
+/**
     A file that already has a tab goes to that tab rather than reading it a second time, which is
     what keeps two tabs off the same file. The comparison is the whole assign-form path, so the same
     file opened through different routes, a resolved path against 'work:', is not recognized as one
@@ -1723,7 +1983,7 @@ EditorCore::HandleSaveSceneFile(const Util::String& path)
 //------------------------------------------------------------------------------
 /**
     The dialog starts at the folder the scene's file is in and offers the scene's name as the file.
-    A scene that has no file yet starts at 'work:', the folder the authored files live in. What an
+    A scene that has no file yet starts at 'work:scenes', the folder the authored files live in. What an
     accepted save means and what a refused one means is the caller's business, so both callbacks are
     the caller's.
 */
@@ -1736,12 +1996,12 @@ EditorCore::OpenSaveSceneDialogFor(IndexT index, Util::Delegate<void(const Util:
 
     const Ptr<Scene> scene = this->scenes[index];
 
-    Util::String startDir = "work:";
+    Util::String startDir = "work:scenes";
     const Util::String& filePath = scene->GetFilePath();
     if (!filePath.IsEmpty())
         startDir = FileBrowser::ParentDir(filePath);
 
-    this->fileBrowserModal->ShowSave("Save scene as", startDir, TabTitle(scene) + ".json", "*.json", onAccepted, onCanceled);
+    this->fileBrowserModal->ShowSave("Save scene as", startDir, TabTitle(scene) + ".scn", "*.scn", onAccepted, onCanceled);
 }
 
 //------------------------------------------------------------------------------
@@ -2074,7 +2334,7 @@ EditorCore::HandlePrefab(const Util::Array<Util::String>& args)
     {
         if (args.Size() < 2)
         {
-            this->Log(LogMessageType::N_WARNING, "prefab instantiate expects a path, like 'prefab instantiate work:prefabs/enemy.json'");
+            this->Log(LogMessageType::N_WARNING, "prefab instantiate expects a path, like 'prefab instantiate scene:enemy.scn'");
             return;
         }
 

@@ -3,11 +3,11 @@
 //  @copyright (C) 2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
-#include "neweditor/model/scenedocument.h"
+#include "basegamefeature/scenedocument.h"
 #include "game/component.h"
 #include "game/componentserialization.h"
 #include "game/entity.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "io/ioserver.h"
 #include "io/jsonreader.h"
 #include "io/jsonwriter.h"
@@ -18,26 +18,58 @@
 #include "util/bitfield.h"
 #include "util/stringatom.h"
 
-namespace Editor
+namespace BaseGameFeature
 {
 
-__ImplementClass(Editor::SceneDocument, 'SCDM', Core::RefCounted);
+__ImplementClass(BaseGameFeature::SceneDocument, 'SCDM', Core::RefCounted);
 
-// The level format this writes. 100 is the level format the LevelParser reads, which is
-// read as well but never written: a saved scene is always the fuller format
+// The version of the scene file format this writes. 100 is the older layout, which is read but
+// never written: a saved scene is always the fuller format
 static const int WrittenLevelVersion = 101;
 static const int OldestReadableLevelVersion = 100;
 
 //------------------------------------------------------------------------------
 /**
     A component whose interface is not registered, which is what an entity written by a newer build
-    than this one carries. The value is skipped and named, which is what the LevelParser does with
-    components it cannot resolve.
+    than this one carries. The value is skipped and named, which is what this does for any
+    component it cannot resolve.
 */
 static void
 WarnUnknownComponent(const Util::String& entityName, const Util::String& componentName)
 {
     n_warning("Scene file entity '%s' has unknown component '%s'\n", entityName.AsCharPtr(), componentName.AsCharPtr());
+}
+
+//------------------------------------------------------------------------------
+/**
+    The component the file names. Files ask by the name the registry keeps, which is the fully
+    qualified one. Files written before names were kept whole ask by the short name alone, so a
+    name the registry does not have is looked for as the one registered name ending in '.<name>'.
+    A short name two components share answers nothing, because picking between them would write
+    the value into the wrong component.
+*/
+static Game::ComponentId
+ResolveComponentId(const Util::String& componentName)
+{
+    Game::ComponentId componentId = Game::GetComponentId(componentName);
+    if (componentId != Game::ComponentId::Invalid())
+        return componentId;
+
+    const Util::String suffix = "." + componentName;
+    Game::ComponentId match = Game::ComponentId::Invalid();
+
+    const Util::FixedArray<MemDb::Attribute*>& attributes = MemDb::AttributeRegistry::GetAllAttributes();
+    for (IndexT i = 0; i < attributes.Size(); i++)
+    {
+        if (attributes[i] == nullptr || !Util::String(attributes[i]->name.Value()).EndsWithString(suffix))
+            continue;
+
+        if (match != Game::ComponentId::Invalid())
+            return Game::ComponentId::Invalid(); // the short name is not enough to say which one
+
+        match = MemDb::AttributeRegistry::GetAttributeId(attributes[i]->name);
+    }
+    return match;
 }
 
 //------------------------------------------------------------------------------
@@ -114,17 +146,17 @@ WriteField(IO::JsonWriter* writer, const char* typeName, const void* field, cons
 // what turns the guid in the file into a pending reference instead of an entity value.
 struct SceneParseContext
 {
-    Editor::SceneDocument* doc = nullptr;
+    BaseGameFeature::SceneDocument* doc = nullptr;
     IndexT currentEntity = InvalidIndex;
     Game::ComponentId currentComponent = Game::ComponentId::Invalid();
 };
 
 //------------------------------------------------------------------------------
 /**
-    Reading a scene file goes through the same component serialization the LevelParser uses, so a
-    scene file and a level file stay one format. The difference is the entity type override: the
-    LevelParser resolves a guid against entities that already exist, while a document has none yet,
-    so the reference is kept as a pending reference the scene patches once the entities are there.
+    Reading a scene file goes through the shared component serialization, so every writer of the
+    format lands in the same reader. The entity type override is what differs: loading a level file
+    resolves a guid against entities that already exist, while a document has none yet, so the
+    reference is kept as a pending reference the scene patches once the entities are there.
 */
 static Ptr<SceneDocument>
 ParseLevel(IO::JsonReader* reader)
@@ -226,7 +258,7 @@ ParseLevel(IO::JsonReader* reader)
                     for (IndexT componentIndex = 0; componentIndex < numComponents; componentIndex++)
                     {
                         const Util::String componentName = reader->GetChildNodeName(componentIndex);
-                        const Game::ComponentId componentId = Game::GetComponentId(componentName);
+                        const Game::ComponentId componentId = ResolveComponentId(componentName);
                         Game::ComponentInterface* componentInterface = GetComponentInterface(componentId);
                         if (componentInterface == nullptr)
                         {
@@ -265,7 +297,7 @@ ParseLevel(IO::JsonReader* reader)
                         if (typeSize > 0 && !component.removedFromPrefab)
                         {
                             Util::Blob value(MemDb::AttributeRegistry::DefaultValue(componentId), typeSize);
-                            Game::ComponentSerialization::Deserialize(reader, componentId, value.GetPtr());
+                            Game::ComponentSerialization::Deserialize(reader, componentId, componentName.AsCharPtr(), value.GetPtr());
                             component.value = value;
                         }
 
@@ -281,7 +313,7 @@ ParseLevel(IO::JsonReader* reader)
                 for (IndexT componentIndex = 0; componentIndex < numComponents; componentIndex++)
                 {
                     const Util::String componentName = reader->GetChildNodeName(componentIndex);
-                    const Game::ComponentId componentId = Game::GetComponentId(componentName);
+                    const Game::ComponentId componentId = ResolveComponentId(componentName);
                     if (componentId == Game::ComponentId::Invalid())
                     {
                         WarnUnknownComponent(entity.name, componentName);
@@ -299,7 +331,7 @@ ParseLevel(IO::JsonReader* reader)
                     if (typeSize > 0)
                     {
                         Util::Blob value(MemDb::AttributeRegistry::DefaultValue(componentId), typeSize);
-                        Game::ComponentSerialization::Deserialize(reader, componentId, value.GetPtr());
+                        Game::ComponentSerialization::Deserialize(reader, componentId, componentName.AsCharPtr(), value.GetPtr());
                         component.value = value;
                     }
 
@@ -336,7 +368,7 @@ ParseLevel(IO::JsonReader* reader)
                     // not have
                     // cannot answer, and its entry keeps no keys, which is what a save writes back
                     // whole
-                    const Game::LevelExtension* extensionHook = Game::LevelExtensionRegistry::GetExtension(extension.name);
+                    const Game::SceneExtension* extensionHook = Game::SceneExtensionRegistry::GetExtension(extension.name);
                     if (extensionHook != nullptr && extensionHook->keys != nullptr && !extension.json.IsEmpty())
                     {
                         extensionHook->keys(extension.json.AsCharPtr(), extension.fields);
@@ -523,7 +555,7 @@ WriteLevel(const SceneDocument* doc, IO::JsonWriter* writer, const Util::Array<U
                 writer->Add<Util::Guid>(entity.parentInstance, "parentInstance");
 
             // An instance entity that changed nothing about its chain has nothing to say
-            // about it either, which is what keeps a level that only moved an instance around
+            // about it either, which is what keeps a scene that only moved an instance around
             // from carrying a block of empty overrides
             if (!entity.components.IsEmpty())
             {
@@ -607,7 +639,7 @@ WriteLevel(const SceneDocument* doc, IO::JsonWriter* writer, const Util::Array<U
                 // extension that wrote it for the text with this file's guids put back. A reference this
                 // file has no record for is given with no guid, which is what the extension writes as
                 // nothing, and an extension that cannot answer for its own text is written whole
-                const Game::LevelExtension* extensionHook = Game::LevelExtensionRegistry::GetExtension(extension.name);
+                const Game::SceneExtension* extensionHook = Game::SceneExtensionRegistry::GetExtension(extension.name);
                 if (extensionHook == nullptr || extensionHook->remap == nullptr)
                 {
                     writer->AddRaw(extension.json.AsCharPtr(), Util::String(extension.name.Value()));
@@ -791,4 +823,4 @@ SceneDocument::FindCollection(const Util::Guid& guid) const
     return InvalidIndex;
 }
 
-} // namespace Editor
+} // namespace BaseGameFeature

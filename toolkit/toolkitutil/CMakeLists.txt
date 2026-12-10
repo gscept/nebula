@@ -219,14 +219,6 @@ fips_begin_lib(toolkitutil)
                     meshprimitive.cc
                     meshprimitive.h
                 )
-        fips_dir(game)
-           fips_files(
-               gameexporter.cc
-               gameexporter.h
-               levelexporter.cc
-               levelexporter.h
-           )
-
         fips_dir(model/modelutil)
             fips_files(
                 clip.cc

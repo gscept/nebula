@@ -416,7 +416,7 @@ GetPropertyMessageCalls()
     return propertyMessageCalls;
 }
 
-// The level format's contribution for managed properties, driven from the test runner. The managed
+// The scene format's contribution for managed properties, driven from the test runner. The managed
 // side cannot call the extension itself, so the capture and the apply go through here, and the capture
 // is checked here as well, because this is where the buffer the managed side writes into is. The
 // results are recorded and verified at the end of the run, since the exports are not test methods.
@@ -446,7 +446,7 @@ TestPropertyChange(uint64_t entityId, const char* path, const char* oldText, con
     recordedOldText.SetCharPtr(oldText);
     recordedNewText.SetCharPtr(newText);
 
-    Scripting::PropertyLevelExtension::Apply(Game::Entity(entityId), newText);
+    Scripting::PropertySceneExtension::Apply(Game::Entity(entityId), newText);
     recordedChangeApplied = true;
 }
 
@@ -480,7 +480,7 @@ NEBULA_EXPORT void
 CaptureEntityJson(uint64_t entityId)
 {
     capturedExtensionJson.Clear();
-    Scripting::PropertyLevelExtension::Capture(Game::Entity(entityId), capturedExtensionJson);
+    Scripting::PropertySceneExtension::Capture(Game::Entity(entityId), capturedExtensionJson);
 
     // The property the managed side writes has a name longer than the buffer the capture starts with,
     // so this is the path where the managed side answers with the length it needs and the call is made
@@ -499,13 +499,13 @@ CaptureEntityJson(uint64_t entityId)
 NEBULA_EXPORT void
 ApplyPropertyJson(uint64_t entityId)
 {
-    Scripting::PropertyLevelExtension::Apply(Game::Entity(entityId), capturedExtensionJson.AsCharPtr());
+    Scripting::PropertySceneExtension::Apply(Game::Entity(entityId), capturedExtensionJson.AsCharPtr());
 }
 
 NEBULA_EXPORT void
 ApplyEntityText(uint64_t entityId, const char* text)
 {
-    Scripting::PropertyLevelExtension::Apply(Game::Entity(entityId), text);
+    Scripting::PropertySceneExtension::Apply(Game::Entity(entityId), text);
 }
 
 //------------------------------------------------------------------------------
@@ -534,7 +534,7 @@ ResolveThroughExtension(const char* baseText, const char* keys, const char* expe
     }
 
     Util::String out;
-    Scripting::PropertyLevelExtension::Resolve(baseText, parsed, out);
+    Scripting::PropertySceneExtension::Resolve(baseText, parsed, out);
     return out == Util::String(expected);
 }
 
@@ -549,7 +549,7 @@ NEBULA_EXPORT bool
 TextRefsMatch(const char* text, const char* expectedPairs)
 {
     Util::Array<Game::TextRef> named;
-    Scripting::PropertyLevelExtension::TextRefs(text, named);
+    Scripting::PropertySceneExtension::TextRefs(text, named);
 
     Util::String pairs;
     for (IndexT i = 0; i < named.Size(); i++)
@@ -578,7 +578,7 @@ NEBULA_EXPORT bool
 RemappedTextMatches(const char* text, const char* pairs, const char* expected)
 {
     Util::String out;
-    Scripting::PropertyLevelExtension::Remap(text, pairs, out);
+    Scripting::PropertySceneExtension::Remap(text, pairs, out);
     return out == Util::String(expected);
 }
 
@@ -846,11 +846,11 @@ NSharpTest::Run()
     // The recorder the managed write path reports to. In the editor this is the function that builds the
     // command, and the command is the only thing that changes a property, so the test installs its own and
     // applies the change the way a command would
-    Scripting::PropertyLevelExtension::SetChangeCallback(&TestPropertyChange);
+    Scripting::PropertySceneExtension::SetChangeCallback(&TestPropertyChange);
 
     // The override marker. The marker is the scene's own and the managed side cannot read it, so a row asks
     // through a callback. The scene is not here, so the test answers for it
-    Scripting::PropertyLevelExtension::SetAuthoredCallback(&TestIsAuthored);
+    Scripting::PropertySceneExtension::SetAuthoredCallback(&TestIsAuthored);
 
     // The input server the managed mirror reads. Opening it is what creates the default keyboard and mouse
     // handlers the mirror reports, and there is no window here to pump events into them
@@ -872,10 +872,23 @@ NSharpTest::Run()
     world->ExecuteAddComponentCommands();
     componentEntityForManaged = uint64_t(componentEntity);
 
-    // Two entities for the level format test: the managed side puts a property on the first, the
+    // Two entities for the scene format test: the managed side puts a property on the first, the
     // format writes it as text, and that text is applied to the second, which has nothing on it
     propertySourceEntity = uint64_t(world->CreateEntity(true));
     propertyTargetEntity = uint64_t(world->CreateEntity(true));
+
+    // A small compiled scene, written here so the managed preload-and-spawn test has a real
+    // '.nscn' file to load. Two entities each: only the root comes back through the spawn call,
+    // the other one has to reach the managed mirror through the world's entity-created notice
+    {
+        Game::World spawnSource(Game::WorldHash('NSPS'), 117);
+        Game::Entity spawnRoot = spawnSource.CreateEntity(true);
+        spawnSource.AddComponent<Game::Position>(spawnRoot);
+        Game::Entity spawnExtra = spawnSource.CreateEntity(true);
+        spawnSource.AddComponent<Game::Position>(spawnExtra);
+        spawnSource.ExecuteAddComponentCommands();
+        VERIFY(spawnSource.ExportScene("temp:nsharptest_spawn.nscn"));
+    }
 
     // An entity with an instance, and then the instance taken back out again while the id is kept. This
     // is the state an editor command is in while it is on the undo stack
@@ -907,7 +920,7 @@ NSharpTest::Run()
         StepFrame();
     StepFrame();
     StepFrame();
-    StepFrame();  // the property level format round trip
+    StepFrame();  // the property scene format round trip
     StepFrame();  // the mutation contract
     StepFrame();  // the entity that is an id without an instance
     StepFrame();  // the sim world test, one frame per phase
@@ -958,8 +971,8 @@ NSharpTest::Run()
     VERIFY(capturedJsonLengthOk);
     VERIFY(capturedJsonTextOk);
 
-    Scripting::PropertyLevelExtension::SetChangeCallback(nullptr);
-    Scripting::PropertyLevelExtension::SetAuthoredCallback(nullptr);
+    Scripting::PropertySceneExtension::SetChangeCallback(nullptr);
+    Scripting::PropertySceneExtension::SetAuthoredCallback(nullptr);
 
     CloseTestInputServer();
 }

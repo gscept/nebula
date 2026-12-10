@@ -9,7 +9,7 @@
 #include "neweditor/commands/propertycommand.h"
 #include "neweditor/model/editcommandmanager.h"
 #include "neweditor/model/scene.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "game/world.h"
 #include "imgui.h"
 #include "util/delegate.h"
@@ -55,7 +55,7 @@ ChainHasNode(Scene* scene, Util::StringAtom extension, Game::Entity entity, cons
 */
 static bool
 ApplyChangeToKeys(Util::Array<Util::String>& fields, const Util::String& path,
-    const Util::String& oldText, const Util::String& newText, const Game::LevelExtension* extension,
+    const Util::String& oldText, const Util::String& newText, const Game::SceneExtension* extension,
     bool chainHasNode)
 {
     const IndexT dot = path.FindCharIndex('.');
@@ -174,7 +174,7 @@ PropertyRecorder::RecordChange(Util::StringAtom extension, Game::Entity entity, 
     if (entity.world != scene->GetAuthoringWorld()->GetWorldId())
         return;
 
-    const Game::LevelExtension* ext = Game::LevelExtensionRegistry::GetExtension(extension);
+    const Game::SceneExtension* ext = Game::SceneExtensionRegistry::GetExtension(extension);
 
     // Only a linked entity has a mark. An entity that is its own authored everything, so there is
     // nothing to
@@ -267,7 +267,7 @@ PropertyRecorder::RequestRevert(Util::StringAtom extension, Game::Entity entity,
     if (!scene->IsPrefabInstanceEntity(entity))
         return;
 
-    const Game::LevelExtension* ext = Game::LevelExtensionRegistry::GetExtension(extension);
+    const Game::SceneExtension* ext = Game::SceneExtensionRegistry::GetExtension(extension);
     if (ext == nullptr || ext->keys == nullptr || ext->resolve == nullptr || ext->merge == nullptr)
         return;
 

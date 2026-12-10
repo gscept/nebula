@@ -1,7 +1,7 @@
 #pragma once
 //------------------------------------------------------------------------------
 /**
-    @class Editor::SceneDocument
+    @class BaseGameFeature::SceneDocument
 
     A scene file as data: the collections, the entities and the prefab links exactly as they sit in
     the JSON, with component values as raw bytes. This is what persistence reads and writes, and
@@ -31,7 +31,7 @@
 #include "util/string.h"
 #include "util/stringatom.h"
 
-namespace Editor
+namespace BaseGameFeature
 {
 
 constexpr SizeT MAX_COMPONENT_FIELDS = 256;
@@ -62,11 +62,11 @@ struct DocumentComponent
 /**
     One feature's data for a document entity. The document holds it as the text the file carried,
     and never interprets it, which is what lets a feature serialize something the editor has no type
-    knowledge of. The text is kept even when no extension is registered for the name, so a level
+    knowledge of. The text is kept even when no extension is registered for the name, so a scene
     written by a build that has an extension still saves from a build that does not.
 
     @see
-    Game::LevelExtension
+    Game::SceneExtension
 */
 struct DocumentExtension
 {
@@ -196,4 +196,4 @@ public:
     Util::Array<DocumentEntityRef> entityRefs;
 };
 
-} // namespace Editor
+} // namespace BaseGameFeature

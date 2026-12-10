@@ -11,7 +11,7 @@
 #include "basegamefeature/components/position.h"
 #include "basegamefeature/components/orientation.h"
 #include "basegamefeature/components/scale.h"
-#include "basegamefeature/prefab.h"
+#include "basegamefeature/packedscene.h"
 
 namespace Scripting
 {
@@ -419,16 +419,61 @@ TimeGetGlobalTimeFactor()
 /**
 */
 uint64_t
-PrefabInstantiate(uint32_t worldId, const char* path, Math::vec3 position, Math::quat orientation)
+WorldPreloadScene(uint32_t worldId, const char* path)
 {
     Game::World* world = Game::GetWorld(worldId);
     if (world == nullptr || path == nullptr)
+        return 0;
+
+    Ptr<Game::PackedScene> scene = world->PreloadScene(path);
+    if (!scene.isvalid())
+        return 0;
+
+    // one reference is the caller's, and it outlives this function; the handle the caller holds
+    // is what keeps it. The scene knows its own world
+    scene->AddRef();
+    return uint64_t((Game::PackedScene*)scene);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+uint64_t
+PackedSceneInstantiate(uint64_t scene, Math::vec3 position, Math::quat orientation)
+{
+    if (scene == 0)
         return uint64_t(Game::Entity::Invalid());
 
-    Util::Array<Game::Entity> entities = BaseGameFeature::InstantiatePrefab(world, IO::URI(path), position, orientation);
+    Game::PackedScene* packed = reinterpret_cast<Game::PackedScene*>(uintptr_t(scene));
+    Util::Array<Game::Entity> entities = packed->Instantiate(position, orientation);
     if (entities.IsEmpty())
         return uint64_t(Game::Entity::Invalid());
     return uint64_t(entities[0]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+PackedSceneRelease(uint64_t scene)
+{
+    if (scene == 0)
+        return;
+    reinterpret_cast<Game::PackedScene*>(uintptr_t(scene))->Release();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+WorldUnloadScene(uint32_t worldId, uint64_t scene)
+{
+    if (scene == 0)
+        return;
+    Game::World* world = Game::GetWorld(worldId);
+    if (world == nullptr)
+        return;
+    world->UnloadScene(Ptr<Game::PackedScene>(reinterpret_cast<Game::PackedScene*>(uintptr_t(scene))));
 }
 
 } // namespace Api

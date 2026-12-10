@@ -58,7 +58,7 @@ static const char* const AssetDragPayload = "nebula.asset";
 struct InspectorEntry
 {
     Game::ComponentId component = Game::ComponentId::Invalid();
-    /// the level extension the entry belongs to. Invalid for a component
+    /// the scene extension the entry belongs to. Invalid for a component
     Util::StringAtom extension;
     /// the name the row shows
     Util::String name;

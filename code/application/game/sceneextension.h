@@ -1,9 +1,9 @@
 #pragma once
 //------------------------------------------------------------------------------
 /**
-    @class Game::LevelExtension
+    @class Game::SceneExtension
 
-    A feature's contribution to the level formats. The formats know an extension by name and treat
+    A feature's contribution to the scene formats. The formats know an extension by name and treat
     what it produces as text they do not interpret, which is what lets a feature serialize something
     the engine has no type knowledge of.
 
@@ -38,7 +38,7 @@
     component's: the document records them, and the scene patches and remaps them the way it does for a
     component field.
 
-    @see Game::LevelExtensionRegistry
+    @see Game::SceneExtensionRegistry
     @copyright
     (C) 2026 Individual contributors, see AUTHORS file
 */
@@ -68,7 +68,7 @@ struct TextRef
 //------------------------------------------------------------------------------
 /**
 */
-class LevelExtension
+class SceneExtension
 {
 public:
     using CaptureFunc = void(*)(Game::Entity, Util::String&);
@@ -124,29 +124,29 @@ public:
 
 //------------------------------------------------------------------------------
 /**
-    The extensions the level formats write and read. Registered by feature units, which is what keeps
+    The extensions the scene formats write and read. Registered by feature units, which is what keeps
     the formats from knowing anything about what a feature serializes.
 */
-class LevelExtensionRegistry
+class SceneExtensionRegistry
 {
 public:
     /// register an extension. The name is what the formats use to find it again
-    static void Register(const LevelExtension& extension);
+    static void Register(const SceneExtension& extension);
     /// the extension registered under a name, or null when there is none
-    static const LevelExtension* GetExtension(Util::StringAtom name);
+    static const SceneExtension* GetExtension(Util::StringAtom name);
     /// all extensions, in the order they were registered, which is the order the formats write them in
-    static const Util::Array<LevelExtension>& GetAllExtensions();
+    static const Util::Array<SceneExtension>& GetAllExtensions();
 
 private:
-    static LevelExtensionRegistry* Instance();
+    static SceneExtensionRegistry* Instance();
     static void Destroy();
 
-    LevelExtensionRegistry();
-    ~LevelExtensionRegistry();
+    SceneExtensionRegistry();
+    ~SceneExtensionRegistry();
 
-    static LevelExtensionRegistry* Singleton;
+    static SceneExtensionRegistry* Singleton;
 
-    Util::Array<LevelExtension> extensions;
+    Util::Array<SceneExtension> extensions;
     Util::Dictionary<Util::StringAtom, IndexT> byName;
 };
 

@@ -95,7 +95,7 @@ InstantiatePrefabCommand::InstantiateFromDocument()
 
     // The instantiation's roots are the entities nothing else in it is the parent of. They
     // take the name the command was given, which is what lets 'Enemy' from the file be 'Boss'
-    // in the level without renaming the file
+    // in the scene without renaming the file
     if (!this->rootName.IsEmpty())
     {
         for (IndexT i = 0; i < created.Size(); i++)

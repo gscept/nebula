@@ -95,10 +95,13 @@ private:
     #if NEBULA_DEBUG
 protected:
         static ThreadLocal bool isInCreate;
-        static Threading::CriticalSection criticalSection;
+        // references on purpose: the heap objects they name are never destroyed, so objects
+        // released in the static destructors after main (static registries of panels and the
+        // like hold refcounted pointers) still have working bookkeeping to tear themselves down with
+        static Threading::CriticalSection& criticalSection;
 private:        
         bool destroyed;
-        static RefCountedList list;
+        static RefCountedList& list;
         RefCountedList::Iterator listIterator;
         /// add this object to the debug list. Only the list operation is protected, so the
         /// critical section is never held while the rest of a constructor runs

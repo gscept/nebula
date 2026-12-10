@@ -1,25 +1,25 @@
 //------------------------------------------------------------------------------
-//  @file levelextension.cc
+//  @file sceneextension.cc
 //  @copyright (C) 2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 
 namespace Game
 {
 
-LevelExtensionRegistry* LevelExtensionRegistry::Singleton = nullptr;
+SceneExtensionRegistry* SceneExtensionRegistry::Singleton = nullptr;
 
 //------------------------------------------------------------------------------
 /**
     The registry's constructor is called by the Instance() method, and nobody else.
 */
-LevelExtensionRegistry*
-LevelExtensionRegistry::Instance()
+SceneExtensionRegistry*
+SceneExtensionRegistry::Instance()
 {
     if (nullptr == Singleton)
     {
-        Singleton = new LevelExtensionRegistry;
+        Singleton = new SceneExtensionRegistry;
         n_assert(nullptr != Singleton);
     }
     return Singleton;
@@ -32,7 +32,7 @@ LevelExtensionRegistry::Instance()
     heap.
 */
 void
-LevelExtensionRegistry::Destroy()
+SceneExtensionRegistry::Destroy()
 {
     if (nullptr != Singleton)
     {
@@ -44,7 +44,7 @@ LevelExtensionRegistry::Destroy()
 //------------------------------------------------------------------------------
 /**
 */
-LevelExtensionRegistry::LevelExtensionRegistry()
+SceneExtensionRegistry::SceneExtensionRegistry()
 {
     // empty
 }
@@ -52,7 +52,7 @@ LevelExtensionRegistry::LevelExtensionRegistry()
 //------------------------------------------------------------------------------
 /**
 */
-LevelExtensionRegistry::~LevelExtensionRegistry()
+SceneExtensionRegistry::~SceneExtensionRegistry()
 {
     // empty
 }
@@ -61,16 +61,16 @@ LevelExtensionRegistry::~LevelExtensionRegistry()
 /**
     An extension is registered by name, and the name is what a file carries, so two extensions cannot
     share one. The order they are registered in is the order the formats write them in, which is what
-    keeps a saved level from moving its extension nodes between builds.
+    keeps a saved scene from moving its extension nodes between builds.
 */
 void
-LevelExtensionRegistry::Register(const LevelExtension& extension)
+SceneExtensionRegistry::Register(const SceneExtension& extension)
 {
-    LevelExtensionRegistry* reg = Instance();
+    SceneExtensionRegistry* reg = Instance();
 
     if (reg->byName.Contains(extension.name))
     {
-        n_error("Tried to register level extension '%s': Cannot register two extensions with same name!",
+        n_error("Tried to register scene extension '%s': Cannot register two extensions with same name!",
             extension.name.Value());
         return;
     }
@@ -82,10 +82,10 @@ LevelExtensionRegistry::Register(const LevelExtension& extension)
 //------------------------------------------------------------------------------
 /**
 */
-const LevelExtension*
-LevelExtensionRegistry::GetExtension(Util::StringAtom name)
+const SceneExtension*
+SceneExtensionRegistry::GetExtension(Util::StringAtom name)
 {
-    LevelExtensionRegistry* reg = Instance();
+    SceneExtensionRegistry* reg = Instance();
 
     IndexT index = reg->byName.FindIndex(name);
     if (index == InvalidIndex)
@@ -97,8 +97,8 @@ LevelExtensionRegistry::GetExtension(Util::StringAtom name)
 //------------------------------------------------------------------------------
 /**
 */
-const Util::Array<LevelExtension>&
-LevelExtensionRegistry::GetAllExtensions()
+const Util::Array<SceneExtension>&
+SceneExtensionRegistry::GetAllExtensions()
 {
     return Instance()->extensions;
 }

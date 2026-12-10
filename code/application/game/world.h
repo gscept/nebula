@@ -8,10 +8,12 @@
 */
 //------------------------------------------------------------------------------
 #include "core/refcounted.h"
+#include "core/ptr.h"
 #include "entity.h"
 #include "entitypool.h"
 #include "component.h"
 #include "memdb/tablesignature.h"
+#include "util/dictionary.h"
 #include "util/queue.h"
 #include "category.h"
 #include "processorid.h"
@@ -20,6 +22,8 @@
 #include "frameevent.h"
 #include "util/delegate.h"
 #include "util/fourcc.h"
+#include "util/guid.h"
+#include "util/hashtable.h"
 #include "basegamefeature/components/basegamefeature.h"
 
 
@@ -36,7 +40,7 @@ namespace Game
 {
 
 class TransformHierarchy;
-class PackedLevel;
+class PackedScene;
 
 /// returns a world by hash
 World* GetWorld(WorldHash worldHash);
@@ -60,6 +64,32 @@ PhaseForMode(WorldMode mode)
 
 /// Called for every entity instance allocated in a world.
 using EntityCreatedCallback = Util::Delegate<void(World*, Entity)>;
+
+//------------------------------------------------------------------------------
+/**
+    One entity's text for one scene extension, as an authored file carried it. World::ExportScene
+    writes these into a packed scene when a file's data is passed along, which keeps a scene's
+    extension data even when this program never had the extension that produced the text.
+*/
+struct AuthoredExtensionData
+{
+    Game::Entity entity;
+    Util::StringAtom name;
+    Util::String text;
+};
+
+//------------------------------------------------------------------------------
+/**
+    What the file a world was made from knew that the world itself does not: the guid every entity
+    was named by, and the extension texts the file carried. World::ExportScene needs this to write
+    entity references that go through a packed scene: extension texts name entities by guid, and
+    the guid map is what lets a runtime find the instantiated entity behind a guid again.
+*/
+struct SceneExportInfo
+{
+    Util::HashTable<Util::Guid, Game::Entity> guidToEntity;
+    Util::Array<AuthoredExtensionData> authoredExtensions;
+};
 
 //------------------------------------------------------------------------------
 /**
@@ -183,12 +213,26 @@ public:
     /// flagged to decay have a buffer, the decay callbacks are not run.
     void DecayComponentValue(Entity entity, ComponentId component);
 
-    /// preload a level that can be instantiated
-    PackedLevel* PreloadLevel(Util::String const& path);
-    /// unload a preloaded level
-    void UnloadLevel(PackedLevel* level);
-    /// Export the world as a level
-    bool ExportLevel(Util::String const& path);
+    /// preload a compiled scene that can be instantiated. 'scene:name.scn' is the one name both
+    /// the editor and the game use: the assign points it at the authored folder in the editor and
+    /// the compiled folder in the game, and preloading from it reads the '.nscn' file. Any other
+    /// path is opened as it stands. While the same file is loaded and unchanged, preloading it
+    /// again gives a reference to the same loaded scene rather than a second copy.
+    Ptr<PackedScene> PreloadScene(Util::String const& path);
+    /// drop a loaded scene from the world's lookup, so new preloads of that file read it fresh.
+    /// References still held stay usable, and their scene goes away when the last of them does.
+    /// Normal code does not call this: a preloaded scene unloads itself when the last reference
+    /// to it goes, and a scene dropped here is only out of the lookup, not out from under anyone
+    void UnloadScene(Ptr<PackedScene> const& scene);
+    /// Export the world as a scene. The info carries what the file this world was made from held
+    /// on top of the components: the guids its entities were named by, and their extension texts.
+    /// Without it, exported scenes keep no entity references inside extension texts.
+    bool ExportScene(Util::String const& path, SceneExportInfo const* info = nullptr);
+
+    /// tell whoever mirrors this world's entities that this one exists. Paths that place entities
+    /// without going through AllocateInstance (packed scene instantiation) have to say so here,
+    /// or the mirrors never hear about them
+    void NotifyEntityCreated(Entity entity);
 
     /// Get the frame pipeline
     FramePipeline& GetFramePipeline();
@@ -241,11 +285,19 @@ public:
     /// the mode this world is currently running in, which decides which processors execute
     WorldMode mode = PlayMode;
 
+    // compiled scenes this world has loaded, by the name they were preloaded under. The entries
+    // are not references: a scene takes its entry away when its last reference goes, and the
+    // world takes all entries away when the world itself goes
+    Util::Dictionary<Util::String, PackedScene*> loadedScenes;
+
+    /// take a loaded scene out of the lookup, when the name it sits under still points at it
+    void removeLoadedScene(PackedScene* scene);
+
     void RenderDebug();
 
 private:
     friend class GameServer;
-    friend class PackedLevel;
+    friend class PackedScene;
 
     struct AllocateInstanceCommand
     {

@@ -30,7 +30,7 @@
 #include "terrain/terraincontext.h"
 #include "coregraphics/legacy/nvx2streamreader.h"
 #include "coregraphics/primitivegroup.h"
-#include "basegamefeature/level.h"
+#include "basegamefeature/packedscene.h"
 
 #include "graphicsfeature/managers/graphicsmanager.h"
 #include "game/gameserver.h"

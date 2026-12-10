@@ -25,11 +25,11 @@
 #include "core/refcounted.h"
 #include "neweditor/model/editcommandmanager.h"
 #include "neweditor/viewtools/editorcamera.h"
-#include "neweditor/model/scenedocument.h"
+#include "basegamefeature/scenedocument.h"
 #include "neweditor/model/selectioncontext.h"
 #include "game/componentid.h"
 #include "game/entity.h"
-#include "game/levelextension.h"
+#include "game/sceneextension.h"
 #include "game/world.h"
 #include "math/quat.h"
 #include "math/vec3.h"
@@ -44,6 +44,16 @@ namespace Editor
 {
 
 class Shell;
+
+// The scene file codec sits with the other scene formats in the game module. The editor works
+// with it under these names so a document reads as the same kind of thing the scene does
+using SceneDocument = BaseGameFeature::SceneDocument;
+using DocumentComponent = BaseGameFeature::DocumentComponent;
+using DocumentCollection = BaseGameFeature::DocumentCollection;
+using DocumentEntity = BaseGameFeature::DocumentEntity;
+using DocumentEntityRef = BaseGameFeature::DocumentEntityRef;
+using DocumentExtension = BaseGameFeature::DocumentExtension;
+using BaseGameFeature::MAX_COMPONENT_FIELDS;
 
 //------------------------------------------------------------------------------
 /**
@@ -114,7 +124,7 @@ struct ChainRecord
 {
     /// the scene file the record belongs to
     Util::String source;
-    /// the name the record has in that file, which is not always the name the level gave it
+    /// the name the record has in that file, which is not always the name the scene gave it
     Util::String record;
 };
 
@@ -290,7 +300,7 @@ public:
     /// clear the parent of an entity
     bool ClearParent(Game::Entity entity);
 
-    // -- Persistence. A saved level and a saved prefab are the same kind of file --
+    // -- Persistence. A saved scene and a saved prefab are the same kind of file --
 
     /// the file this scene was read from or last saved to. Empty for a scene that has never been
     /// saved
@@ -373,7 +383,7 @@ public:
     void JoinInstance(Game::Entity entity, IndexT instanceIndex);
     /// take an entity off the instance it was added to
     void LeaveInstance(Game::Entity entity);
-    /// decide which instance an entity the level created belongs to. An entity belongs to the
+    /// decide which instance an entity the scene created belongs to. An entity belongs to the
     /// instance its
     /// parent belongs to, or to the one its collection was created by
     void ResolveInstanceMembership(Game::Entity entity);
@@ -391,7 +401,7 @@ public:
     void InvalidateDocument(const Util::String& path);
     /// re-merge every instance in this scene that reads the given file. This is what a prefab save
     /// does to the
-    /// levels that use it
+    /// scenes that use it
     void UpdatePrefabInstances(const Util::String& path);
     /// the records an entity's chain walks, in order. Empty when the entity is its own or the chain
     /// does not
@@ -420,7 +430,7 @@ public:
     /// put one entity's extension data back from the text the extension has for it. What the text
     /// names is what
     /// the entity has, and an empty text is an entity with nothing on it
-    bool ApplyExtension(Game::Entity entity, const Game::LevelExtension* extension, const Util::String& text);
+    bool ApplyExtension(Game::Entity entity, const Game::SceneExtension* extension, const Util::String& text);
     /// put a document's extension entries back onto an entity. An entry the registry has no
     /// extension for is
     /// kept in the document but not applied, because the scene cannot read it
@@ -525,7 +535,7 @@ private:
         Util::HashTable<Util::Guid, Game::Entity>& targetMap) const;
     /// the text with its references put as the guids targetMap names the targets by, read through the map
     /// the text came from. The scene cannot read a text, so only the extension can answer for its own
-    static Util::String RemapTextRefs(const Game::LevelExtension* extension, const Util::String& text,
+    static Util::String RemapTextRefs(const Game::SceneExtension* extension, const Util::String& text,
         const Util::HashTable<Util::Guid, Game::Entity>& fromMap,
         const Util::Dictionary<Game::Entity, Util::Guid>& toGuids);
     /// the guid to entity map for one instance's file, which is what turns the references inside
@@ -563,7 +573,7 @@ private:
         Util::Array<Game::ComponentId>& chainCids, Util::Array<Util::Blob>& values) const;
     /// write what one entity authored back into the record its instance's file has for it.
     /// References to
-    /// entities outside the instance cannot go into the file and stay the level's. True when the
+    /// entities outside the instance cannot go into the file and stay the scene's. True when the
     /// record changed
     bool ApplyRecordToDocument(const Editable& editable, IndexT instanceIndex, const Ptr<SceneDocument>& doc);
     /// give the file a record for an entity the instance added. The entity's whole value is what

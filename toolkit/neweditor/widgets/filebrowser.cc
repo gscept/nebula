@@ -42,7 +42,7 @@ FileBrowser::FileBrowser() :
     entriesDirty(true),
     renameFocusRequested(false)
 {
-    this->dir = "work:";
+    this->dir = "work:scenes";
     this->addressBuffer[0] = 0;
     this->renameBuffer[0] = 0;
 }

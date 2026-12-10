@@ -5,7 +5,7 @@
 
     One managed property, changed. The command holds the entity's text before and the text it has
     after, and it applies one of them. The text is the entity as one node per property, which is the
-    shape the level format writes, so an empty text is an entity with nothing on it and the same
+    shape the scene format writes, so an empty text is an entity with nothing on it and the same
     command covers an add, a field change and a removal.
 
     The command does not know what a managed property is or what its fields are. It hands the text
