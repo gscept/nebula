@@ -405,7 +405,7 @@ FileBrowserPanel::IsSceneFile(const Util::String& name) const
 
     Util::String ext = name.ExtractRange(dot + 1, (IndexT)name.Length() - dot - 1);
     ext.ToLower();
-    return ext == "json";
+    return ext == "scn";
 }
 
 //------------------------------------------------------------------------------
