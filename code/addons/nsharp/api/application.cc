@@ -48,5 +48,56 @@ CVarSetInt(const char* name, int value)
     return true;
 }
 
+//------------------------------------------------------------------------------
+/**
+*/
+int
+CVarGetInt(const char* name, int defaultValue)
+{
+    if (name == nullptr)
+        return defaultValue;
+    Core::CVar* cvar = Core::CVarGet(name);
+    if (cvar == nullptr)
+        return defaultValue;
+    return Core::CVarReadInt(cvar);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+float
+CVarGetFloat(const char* name, float defaultValue)
+{
+    if (name == nullptr)
+        return defaultValue;
+    Core::CVar* cvar = Core::CVarGet(name);
+    if (cvar == nullptr)
+        return defaultValue;
+    return Core::CVarReadFloat(cvar);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+int
+CVarGetString(const char* name, char* buffer, int bufferSize)
+{
+    if (name == nullptr)
+        return 0;
+    Core::CVar* cvar = Core::CVarGet(name);
+    if (cvar == nullptr)
+        return 0;
+    const char* value = Core::CVarReadString(cvar);
+    const Util::String text(value);
+    const int length = text.Length();
+    if (buffer != nullptr && bufferSize > 0)
+    {
+        const int copy = length < bufferSize - 1 ? length : bufferSize - 1;
+        Memory::Copy(text.AsCharPtr(), buffer, copy);
+        buffer[copy] = 0;
+    }
+    return length;
+}
+
 } // namespace Api
 } // namespace Scripting
