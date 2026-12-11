@@ -67,6 +67,13 @@ SelectionContext::SetSelection(const Util::Array<Game::Entity>& selection)
     Util::Array<Game::Entity> sorted = selection;
     sorted.Sort();
 
+    // The selection is a set of unique entities
+    for (IndexT i = (IndexT)sorted.Size() - 1; i > 0; i--)
+    {
+        if (sorted[i] == sorted[i - 1])
+            sorted.EraseIndex(i);
+    }
+
     if (sorted == this->selection)
         return;
 
