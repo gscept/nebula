@@ -6,7 +6,7 @@
 
 #include "system/process.h"
 #include "win32process.h"
-#include <Tlhelp32.h>
+#include <TlHelp32.h>
 
 namespace System
 {

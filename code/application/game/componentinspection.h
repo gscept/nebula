@@ -167,11 +167,11 @@ struct InspectorBezierType
     static constexpr int strideFloats = 0;
 };
 
-template<typename VALUE, int NUM_POINTS>
-struct InspectorBezierType<Math::BezierCurve<VALUE, NUM_POINTS>>
+template<typename VALUE, int NUM_CONTROL_POINTS>
+struct InspectorBezierType<Math::BezierCurve<VALUE, NUM_CONTROL_POINTS>>
 {
     static constexpr int numComponents = Math::BezierNumComponents<VALUE>::value;
-    static constexpr int numPoints = NUM_POINTS;
+    static constexpr int numPoints = NUM_CONTROL_POINTS;
     static constexpr int strideFloats = static_cast<int>(sizeof(VALUE) / sizeof(float));
 };
 

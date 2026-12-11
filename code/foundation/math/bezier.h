@@ -48,18 +48,18 @@ template<> struct BezierNumComponents<vec4> { static constexpr int value = 4; };
 /**
     @class Math::BezierCurve
 
-    A curve of NUM_POINTS control points of type VALUE. The points are stored one after the other,
+    A curve of NUM_CONTROL_POINTS control points of type VALUE. The points are stored one after the other,
     so the curve is a fixed block of VALUE.
 */
-template<class VALUE, int NUM_POINTS = 3>
+template<class VALUE, int NUM_CONTROL_POINTS = 3>
 class BezierCurve
 {
-    static_assert(NUM_POINTS >= 3, "a bezier curve is bent by the points between its ends, so it needs at least three");
+    static_assert(NUM_CONTROL_POINTS >= 3, "a bezier curve is bent by the points between its ends, so it needs at least three");
     static_assert(BezierNumComponents<VALUE>::value > 0, "a bezier curve is made of numbers, a plain number, or a vec2, vec3 or vec4");
 
 public:
     /// the control points the curve is drawn with
-    static constexpr int NumPoints = NUM_POINTS;
+    static constexpr int NumPoints = NUM_CONTROL_POINTS;
     /// how many numbers one control point holds
     static constexpr int NumComponents = BezierNumComponents<VALUE>::value;
 
@@ -67,11 +67,11 @@ public:
     BezierCurve() : points{} {}
     /// constructor, from the control points in order, start first. Only for a curve of three points
     BezierCurve(const VALUE& p0, const VALUE& p1, const VALUE& p2)
-        requires (NUM_POINTS == 3)
+        requires (NUM_CONTROL_POINTS == 3)
         : points{p0, p1, p2} {}
     /// constructor, from the control points in order, start first. Only for a curve of four points
     BezierCurve(const VALUE& p0, const VALUE& p1, const VALUE& p2, const VALUE& p3)
-        requires (NUM_POINTS == 4)
+        requires (NUM_CONTROL_POINTS == 4)
         : points{p0, p1, p2, p3} {}
 
     /// returns the number of control points the curve is drawn with
@@ -98,32 +98,32 @@ private:
     /// the general form, which works for any number of points
     VALUE EvalGeneral(float t) const;
 
-    VALUE points[NUM_POINTS];
+    VALUE points[NUM_CONTROL_POINTS];
 };
 
 //------------------------------------------------------------------------------
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline SizeT
-BezierCurve<VALUE, NUM_POINTS>::GetNumPoints() const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::GetNumPoints() const
 {
-    return NUM_POINTS;
+    return NUM_CONTROL_POINTS;
 }
 
 //------------------------------------------------------------------------------
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline const VALUE&
-BezierCurve<VALUE, NUM_POINTS>::GetPoint(IndexT index) const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::GetPoint(IndexT index) const
 {
-    n_assert(index >= 0 && index < NUM_POINTS);
+    n_assert(index >= 0 && index < NUM_CONTROL_POINTS);
     return this->points[index];
 }
 
 //------------------------------------------------------------------------------
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline void
-BezierCurve<VALUE, NUM_POINTS>::SetPoint(IndexT index, const VALUE& point)
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::SetPoint(IndexT index, const VALUE& point)
 {
-    n_assert(index >= 0 && index < NUM_POINTS);
+    n_assert(index >= 0 && index < NUM_CONTROL_POINTS);
     this->points[index] = point;
 }
 
@@ -131,11 +131,11 @@ BezierCurve<VALUE, NUM_POINTS>::SetPoint(IndexT index, const VALUE& point)
 /**
     Points the list does not reach keep the curve where they are.
 */
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline void
-BezierCurve<VALUE, NUM_POINTS>::SetPoints(VALUE* points, SizeT count)
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::SetPoints(VALUE* points, SizeT count)
 {
-    const SizeT num = count < NUM_POINTS ? count : NUM_POINTS;
+    const SizeT num = count < NUM_CONTROL_POINTS ? count : NUM_CONTROL_POINTS;
     for (SizeT i = 0; i < num; i++)
     {
         this->points[i] = points[i];
@@ -143,9 +143,9 @@ BezierCurve<VALUE, NUM_POINTS>::SetPoints(VALUE* points, SizeT count)
 }
 
 //------------------------------------------------------------------------------
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline const VALUE*
-BezierCurve<VALUE, NUM_POINTS>::GetPoints() const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::GetPoints() const
 {
     return this->points;
 }
@@ -155,15 +155,15 @@ BezierCurve<VALUE, NUM_POINTS>::GetPoints() const
     The curve at t. Three and four points have their own form, the rest are walked with the general
     one, which cuts the list of points in half again and again until one point is left.
 */
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline VALUE
-BezierCurve<VALUE, NUM_POINTS>::Eval(float t) const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::Eval(float t) const
 {
-    if constexpr (NUM_POINTS == 3)
+    if constexpr (NUM_CONTROL_POINTS == 3)
     {
         return this->EvalQuadratic(t);
     }
-    else if constexpr (NUM_POINTS == 4)
+    else if constexpr (NUM_CONTROL_POINTS == 4)
     {
         return this->EvalCubic(t);
     }
@@ -178,9 +178,9 @@ BezierCurve<VALUE, NUM_POINTS>::Eval(float t) const
     Two points half way between the control points, and one half way between those: four adds and
     two multiplies, which is as short as a quadratic gets.
 */
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline VALUE
-BezierCurve<VALUE, NUM_POINTS>::EvalQuadratic(float t) const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::EvalQuadratic(float t) const
 {
     const VALUE first = this->points[0] + (this->points[1] - this->points[0]) * t;
     const VALUE second = this->points[1] + (this->points[2] - this->points[1]) * t;
@@ -192,9 +192,9 @@ BezierCurve<VALUE, NUM_POINTS>::EvalQuadratic(float t) const
     The cubic polynomial folded up, made from the steps between the control points so no temporary
     point is needed: c0 + t*(c1 + t*(c2 + t*c3)).
 */
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline VALUE
-BezierCurve<VALUE, NUM_POINTS>::EvalCubic(float t) const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::EvalCubic(float t) const
 {
     const VALUE step1 = this->points[1] - this->points[0];
     const VALUE step2 = this->points[2] - this->points[1];
@@ -212,16 +212,16 @@ BezierCurve<VALUE, NUM_POINTS>::EvalCubic(float t) const
     The general form: t cuts every neighbouring pair of points down to one point, and the curve walks
     that until one is left.
 */
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline VALUE
-BezierCurve<VALUE, NUM_POINTS>::EvalGeneral(float t) const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::EvalGeneral(float t) const
 {
-    VALUE work[NUM_POINTS];
-    for (int i = 0; i < NUM_POINTS; i++)
+    VALUE work[NUM_CONTROL_POINTS];
+    for (int i = 0; i < NUM_CONTROL_POINTS; i++)
     {
         work[i] = this->points[i];
     }
-    for (int level = NUM_POINTS - 1; level > 0; level--)
+    for (int level = NUM_CONTROL_POINTS - 1; level > 0; level--)
     {
         for (int i = 0; i < level; i++)
         {
@@ -236,15 +236,15 @@ BezierCurve<VALUE, NUM_POINTS>::EvalGeneral(float t) const
     How the curve moves through the point at t. The curve's speed is itself a curve of one point
     fewer, made from the steps between the control points, so this evaluates that one.
 */
-template<class VALUE, int NUM_POINTS>
+template<class VALUE, int NUM_CONTROL_POINTS>
 inline VALUE
-BezierCurve<VALUE, NUM_POINTS>::EvalTangent(float t) const
+BezierCurve<VALUE, NUM_CONTROL_POINTS>::EvalTangent(float t) const
 {
-    constexpr int numSteps = NUM_POINTS - 1;
+    constexpr int numSteps = NUM_CONTROL_POINTS - 1;
     VALUE steps[numSteps];
     for (int i = 0; i < numSteps; i++)
     {
-        steps[i] = (this->points[i + 1] - this->points[i]) * float(NUM_POINTS - 1);
+        steps[i] = (this->points[i + 1] - this->points[i]) * float(NUM_CONTROL_POINTS - 1);
     }
     for (int level = numSteps - 1; level > 0; level--)
     {

@@ -112,7 +112,7 @@ public:
     /// getter for std::array
     template<typename T, size_t N> void Get(std::array<T, N>& target, const char* attr = 0);
     /// getter for a bezier curve, which is written as the list of its control points
-    template<typename VALUE, int NUM_POINTS> void Get(Math::BezierCurve<VALUE, NUM_POINTS>& target, const char* attr = 0);
+    template<typename VALUE, int NUM_CONTROL_POINTS> void Get(Math::BezierCurve<VALUE, NUM_CONTROL_POINTS>& target, const char* attr = 0);
     /// getter for bitfield of N size
     template<unsigned int N> void Get(Util::BitField<N>& target, const char* attr = 0);
     
@@ -270,9 +270,9 @@ JsonReader::Get(std::array<T, N>& ret, const char* attr)
     fewer points than the curve leaves the rest at zero, which is what lets a file written for a
     shorter curve be read by one with more points.
 */
-template<typename VALUE, int NUM_POINTS>
+template<typename VALUE, int NUM_CONTROL_POINTS>
 inline void
-JsonReader::Get(Math::BezierCurve<VALUE, NUM_POINTS>& ret, const char* attr)
+JsonReader::Get(Math::BezierCurve<VALUE, NUM_CONTROL_POINTS>& ret, const char* attr)
 {
     const pjson::value_variant* node = this->GetChild(attr);
     if (nullptr == node || !node->is_array())
@@ -280,7 +280,7 @@ JsonReader::Get(Math::BezierCurve<VALUE, NUM_POINTS>& ret, const char* attr)
         return;
     }
 
-    const SizeT num = (SizeT)node->size() < NUM_POINTS ? (SizeT)node->size() : NUM_POINTS;
+    const SizeT num = (SizeT)node->size() < NUM_CONTROL_POINTS ? (SizeT)node->size() : NUM_CONTROL_POINTS;
     for (SizeT i = 0; i < num; i++)
     {
         const pjson::value_variant& at = node->get_value_at_index(i);

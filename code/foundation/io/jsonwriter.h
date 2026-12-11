@@ -57,7 +57,7 @@ public:
     /// add std::array values to the current node
     template <typename T, size_t N> void Add(std::array<T, N> const& values, const Util::String& name = "");
     /// add a bezier curve, as the list of its control points
-    template <typename VALUE, int NUM_POINTS> void Add(Math::BezierCurve<VALUE, NUM_POINTS> const& value, const Util::String& name = "");
+    template <typename VALUE, int NUM_CONTROL_POINTS> void Add(Math::BezierCurve<VALUE, NUM_CONTROL_POINTS> const& value, const Util::String& name = "");
 	/// add bitfield of N size
 	template<unsigned int N> void Add(Util::BitField<N> const& value, const Util::String& name = "");
     /// special handling for const strings
@@ -153,12 +153,12 @@ JsonWriter::Add(std::array<T, N> const& values, const Util::String& name)
 /**
     The curve becomes an array with one entry per control point.
 */
-template<typename VALUE, int NUM_POINTS>
+template<typename VALUE, int NUM_CONTROL_POINTS>
 inline void
-JsonWriter::Add(Math::BezierCurve<VALUE, NUM_POINTS> const& value, const Util::String& name)
+JsonWriter::Add(Math::BezierCurve<VALUE, NUM_CONTROL_POINTS> const& value, const Util::String& name)
 {
     this->BeginArray(name.AsCharPtr());
-    for (IndexT i = 0; i < NUM_POINTS; i++)
+    for (IndexT i = 0; i < NUM_CONTROL_POINTS; i++)
     {
         this->Add<VALUE>(value.GetPoint(i));
     }

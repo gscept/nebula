@@ -150,7 +150,7 @@ static const int JobMaxSliceSize = 0xFFFF;
 #pragma GCC diagnostic ignored "-Wformat-security"
 #endif
 
-#if !defined(__GNUC__)
+#if !defined(__GNUC__) && !defined(__clang__)
 #define  __attribute__(x)  /**/
 #endif
 
