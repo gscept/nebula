@@ -4746,6 +4746,11 @@ Scene::RebuildSimWorld()
 
             MemDb::RowId const row = { view.partitionId, i };
             this->simWorld->InitializeInstance(gameEntity, view.tableId, row);
+
+            // The copy placed the entity without going through an allocation, so the world's mirrors
+            // never heard about it. Say so here, after the instance is initialized, which is what
+            // refills the mirrors the clear above emptied
+            this->simWorld->NotifyEntityCreated(gameEntity);
         }
     }
     Game::DestroyFilter(filter);

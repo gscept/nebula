@@ -31,6 +31,8 @@
 #include "neweditor/api/editorfeature.h"
 #include "neweditor/api/gizmo.h"
 #include "neweditor/api/shell.h"
+#include "neweditor/model/scene.h"
+#include "game/filter.h"
 #include "editorassets/assettype.h"
 #include "graphicsfeature/editor/assets/texturedocument.h"
 #include "graphicsfeature/editor/assets/materialdocument.h"
@@ -168,8 +170,7 @@ GraphicsViewportPanel::GraphicsViewportPanel() :
     textureId(0),
     scriptWidth(0),
     scriptHeight(0),
-    showsGameScript(false),
-    gameViewCamera(Graphics::InvalidGraphicsEntityId)
+    probeCamera(Graphics::InvalidGraphicsEntityId)
 {
     GraphicsViewportPanel::instance = this;
 }
@@ -194,42 +195,13 @@ GraphicsViewportPanel::GetViewportCamera()
 
 //------------------------------------------------------------------------------
 /**
+    The canvas draws with the editor's script in every view mode for now, so the game's shading and
+    the shading modes never show on it. The wireframe and unlit modes stay off.
 */
 bool
 GraphicsViewportPanel::ShowsFullPipeline()
 {
-    return GraphicsViewportPanel::instance != nullptr && GraphicsViewportPanel::instance->showsGameScript;
-}
-
-//------------------------------------------------------------------------------
-/**
-    The game's view draws with the panel's camera while the mode is shown, and the editor's view,
-    which would draw the same scene again, is off. The shapes go to the view that is shown
-*/
-void
-GraphicsViewportPanel::ShowGameScript(bool show)
-{
-    if (show == this->showsGameScript)
-        return;
-    const Graphics::ViewId gameView = GraphicsFeatureUnit::Instance()->GetDefaultView();
-    if (gameView == Graphics::InvalidViewId)
-        return;
-
-    if (show)
-    {
-        this->gameViewCamera = Graphics::ViewGetCamera(gameView);
-        Graphics::ViewSetCamera(gameView, this->camera);
-        if (this->view != Graphics::InvalidViewId)
-            Graphics::ViewDisable(this->view);
-        Im3d::Im3dContext::SetView(gameView);
-    }
-    else
-    {
-        Graphics::ViewSetCamera(gameView, this->gameViewCamera);
-        this->gameViewCamera = Graphics::InvalidGraphicsEntityId;
-        Im3d::Im3dContext::SetView(this->view);
-    }
-    this->showsGameScript = show;
+    return false;
 }
 
 //------------------------------------------------------------------------------
@@ -237,9 +209,6 @@ GraphicsViewportPanel::ShowGameScript(bool show)
 */
 GraphicsViewportPanel::~GraphicsViewportPanel()
 {
-    // the game's view gets its camera back before the camera goes
-    if (Graphics::GraphicsServer::HasInstance() && GraphicsFeatureUnit::HasInstance())
-        this->ShowGameScript(false);
     if (GraphicsViewportPanel::instance == this)
         GraphicsViewportPanel::instance = nullptr;
 
@@ -258,6 +227,14 @@ GraphicsViewportPanel::~GraphicsViewportPanel()
             Visibility::ObserverContext::DeregisterEntityImmediate(this->camera);
 
         Graphics::DestroyEntity(this->camera);
+    }
+
+    if (this->probeCamera != Graphics::InvalidGraphicsEntityId)
+    {
+        if (Graphics::CameraContext::IsEntityRegistered(this->probeCamera))
+            Graphics::CameraContext::DeregisterEntityImmediate(this->probeCamera);
+
+        Graphics::DestroyEntity(this->probeCamera);
     }
 
     if (this->directionalLight != Graphics::InvalidGraphicsEntityId)
@@ -347,22 +324,6 @@ GraphicsViewportPanel::OnTarget(int width, int height)
     if (this->textureId == 0)
         return 0;
 
-    // the full pipeline is the game's script, at the window's size
-    const bool full = Util::String(this->GetViewModeName()) == "rendering";
-    this->ShowGameScript(full);
-    if (full)
-    {
-        const CoreGraphics::TextureId scene = FrameScript_default::Texture_SceneBuffer();
-        if (scene == CoreGraphics::InvalidTextureId)
-            return 0;
-        Dynui::ImguiTextureId data;
-        data.nebulaHandle = scene;
-        data.rangeMin = 0.0f;
-        data.rangeMax = 0.0f;
-        Dynui::SetImguiTextureIdData((Ids::Id32)this->textureId, data);
-        return this->textureId;
-    }
-
     if (width != this->scriptWidth || height != this->scriptHeight)
     {
         FrameScript_editorview::Initialize(width, height);
@@ -414,6 +375,87 @@ GraphicsViewportPanel::OnRender(const Math::mat4& view, const Math::mat4& projec
 
 //------------------------------------------------------------------------------
 /**
+    The game draws with the camera the camera manager drives: a game level names one with its
+    Camera component, and the manager writes the view and projection onto the entity the view draws
+    with. An authored camera without a view handle is driven here instead, off its transform and
+    settings, so the Game mode can look through what the scene authored.
+
+    The game entity is the one holding the Camera component, which is what lets the panel name the
+    camera in its overlay.
+*/
+bool
+GraphicsViewportPanel::OnGameView(Game::Entity& camera, Math::mat4& view, Math::mat4& projection, float aspect)
+{
+    if (!GraphicsFeatureUnit::HasInstance())
+        return false;
+
+    const Graphics::ViewId gameView = GraphicsFeatureUnit::Instance()->GetDefaultView();
+    if (gameView == Graphics::InvalidViewId)
+        return false;
+
+    const Graphics::GraphicsEntityId viewCamera = Graphics::ViewGetCamera(gameView);
+    if (viewCamera == Graphics::InvalidGraphicsEntityId || viewCamera == this->camera)
+        return false;
+
+    const uint viewHandle = GraphicsFeatureUnit::Instance()->GetDefaultViewHandle();
+    Editor::Scene* scene = this->core != nullptr ? this->core->GetScene() : nullptr;
+    if (scene != nullptr)
+    {
+        Game::World* world = scene->GetSimWorld();
+        Game::Filter filter = Game::FilterBuilder().Including<GraphicsFeature::Camera>().Including<Game::Entity>()
+            .Including<Game::Position>().Including<Game::Orientation>().Build();
+        Game::Dataset data = world->Query(filter);
+        for (int v = 0; v < data.numViews && camera == Game::Entity::Invalid(); v++)
+        {
+            Game::Dataset::View const& row = data.views[v];
+            const GraphicsFeature::Camera* cameras = (const GraphicsFeature::Camera*)row.buffers[0];
+            const Game::Entity* entities = (const Game::Entity*)row.buffers[1];
+            const Game::Position* positions = (const Game::Position*)row.buffers[2];
+            const Game::Orientation* orientations = (const Game::Orientation*)row.buffers[3];
+            for (uint16_t i = 0; i < row.numInstances && camera == Game::Entity::Invalid(); i++)
+            {
+                if (!row.validInstances.IsSet(i))
+                    continue;
+
+                camera = entities[i];
+                if (cameras[i].viewHandle == viewHandle)
+                {
+                    // the camera manager drives the view's camera from this component
+                    view = Graphics::CameraContext::GetView(viewCamera);
+                    projection = Graphics::CameraContext::GetProjection(viewCamera);
+                }
+                else
+                {
+                    // nothing drives this one, read it as authored. The camera looks down its own -z.
+                    // The projection is built on a scratch camera, so the game view's own is untouched
+                    if (this->probeCamera == Graphics::InvalidGraphicsEntityId)
+                    {
+                        this->probeCamera = Graphics::CreateEntity();
+                        Graphics::CameraContext::RegisterEntity(this->probeCamera);
+                    }
+                    Math::mat4 transform = Math::translation(positions[i]) * Math::rotationquat(orientations[i]);
+                    view = Math::inverse(transform);
+                    Graphics::CameraContext::SetupProjectionFov(this->probeCamera, aspect, Math::deg2rad(cameras[i].fieldOfView),
+                        cameras[i].zNear, cameras[i].zFar, Graphics::PRIMARY_STAGE_MASK);
+                    projection = Graphics::CameraContext::GetProjection(this->probeCamera);
+                }
+            }
+        }
+        Game::DestroyFilter(filter);
+    }
+
+    if (camera == Game::Entity::Invalid())
+    {
+        // nothing in the scene drives a camera, take the game view's own
+        view = Graphics::CameraContext::GetView(viewCamera);
+        projection = Graphics::CameraContext::GetProjection(viewCamera);
+        return true;
+    }
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 GraphicsViewportPanel::OnLockMouse(bool locked)
@@ -449,13 +491,12 @@ GraphicsViewportPanel::OnMouseDelta() const
 
 //------------------------------------------------------------------------------
 /**
-    A view that is not shown would still be rendered, so it is turned off here. The game's view is the
-    one that renders while the canvas is closed.
+    A view that is not shown would still be rendered, so it is turned off here. The game's view is
+    the one that renders while the canvas is closed.
 */
 void
 GraphicsViewportPanel::OnCanvasClosed()
 {
-    this->ShowGameScript(false);
     if (this->view != Graphics::InvalidViewId)
         Graphics::ViewDisable(this->view);
 }

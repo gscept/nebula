@@ -378,13 +378,6 @@ TerrainPanel::Draw()
         this->SaveSession(session);
     ImGui::EndDisabled();
 
-    if (!GraphicsViewportPanel::ShowsFullPipeline())
-    {
-        ImGui::TextDisabled("The terrain is drawn in the viewport's Rendering view.");
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Show it"))
-            this->core->ExecuteCommand("view rendering");
-    }
     if (session->GetGraphicsEntity() == Graphics::InvalidGraphicsEntityId)
         ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "The terrain isn't set up in the renderer yet");
 

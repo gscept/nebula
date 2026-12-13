@@ -424,7 +424,25 @@ InternalSetupFunction(const WindowCreateInfo& info)
     // create window
     GLFWwindow* wnd = glfwCreateWindow(info.mode.GetWidth(), info.mode.GetHeight(), info.title.Value(), nullptr, nullptr);
 
-    if (!info.fullscreen)   glfwSetWindowPos(wnd, info.mode.GetXPos(), info.mode.GetYPos());
+    if (!info.fullscreen)
+    {
+        // -1 for a corner means the window goes in the middle of the monitor it was
+        // measured against. The size the window got, with the monitor's scale applied,
+        // is the size that has to fit
+        int x = info.mode.GetXPos();
+        int y = info.mode.GetYPos();
+        if (x < 0 || y < 0)
+        {
+            const GLFWvidmode* video = glfwGetVideoMode(monitor);
+            x = (video->width - mode.GetWidth()) / 2;
+            y = (video->height - mode.GetHeight()) / 2;
+            if (x < 0)
+                x = 0;
+            if (y < 0)
+                y = 0;
+        }
+        glfwSetWindowPos(wnd, x, y);
+    }
     else                    WindowApplyFullscreen(id, Adapter::Primary, true);
 
     // set user pointer to this window

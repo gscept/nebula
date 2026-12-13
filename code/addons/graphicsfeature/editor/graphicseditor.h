@@ -38,12 +38,9 @@ namespace GraphicsFeature
     The scene data the material batches read is the game view's, because the render contexts register
     their compute subgraphs for the game's script instance only.
 
-    The Rendering view mode shows the game's own frame script instead, drawn with the panel's camera:
-    the full pipeline with shadows, fog, post effects and depth of field, which the editor's script
-    leaves out. The game's view lends its camera slot for as long as the mode is shown, and the image
-    is its scene buffer, which is the frame before the UI is drawn into it. The game's script keeps
-    the window's size, so the canvas shows its whole image squeezed to the canvas; the projection has
-    the canvas' aspect, which is what makes it come out right.
+    Every view mode draws through this view and its frame script. The Game mode only differs in the
+    camera: the panel asks the game's view which camera it draws with and drives its own camera with
+    that view and projection. Lighting and Rendering are placeholders until their own passes exist.
 
     @see Editor::ViewportPanel
 */
@@ -60,8 +57,8 @@ public:
     static Graphics::GraphicsEntityId GetViewportLight();
     /// the camera the panel drives, the camera effects are set on it
     static Graphics::GraphicsEntityId GetViewportCamera();
-    /// true while the canvas shows the game's frame script, where the shading modes and the camera
-    /// effects show
+    /// true while the canvas draws with the game's shading, where the shading modes and the camera
+    /// effects show. The canvas always draws with the editor's script for now, so this is false
     static bool ShowsFullPipeline();
 
 protected:
@@ -69,6 +66,7 @@ protected:
 
     ImTextureID OnTarget(int width, int height) override;
     void OnRender(const Math::mat4& view, const Math::mat4& projection) override;
+    bool OnGameView(Game::Entity& camera, Math::mat4& view, Math::mat4& projection, float aspect) override;
     void OnLockMouse(bool locked) override;
     void OnWarpMouse(const Math::vec2& pos) override;
     Math::vec2 OnMouseDelta() const override;
@@ -92,11 +90,9 @@ private:
     int scriptWidth;
     int scriptHeight;
 
-    /// show the game's frame script with the panel's camera, or give the game's view its camera back
-    void ShowGameScript(bool show);
-    /// the game's view while it draws with the panel's camera, and the camera it had
-    bool showsGameScript;
-    Graphics::GraphicsEntityId gameViewCamera;
+    /// a camera the Game mode builds an authored camera's projection on, so the game view's own
+    /// camera is left alone
+    Graphics::GraphicsEntityId probeCamera;
 
     static GraphicsViewportPanel* instance;
 };

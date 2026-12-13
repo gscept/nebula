@@ -38,6 +38,9 @@ namespace GraphicsFeature
             set => Native.SetFullscreen(value);
         }
 
+        /// <summary>Write the frame the window last showed, panels included, to a PNG file.</summary>
+        public static void Screenshot(string path) => Native.Screenshot(path);
+
         private static class Native
         {
             [DllImport("__Internal", EntryPoint = "Window_GetSize")]
@@ -53,6 +56,9 @@ namespace GraphicsFeature
             [DllImport("__Internal", EntryPoint = "Window_IsFullscreen")]
             [return: MarshalAs(UnmanagedType.U1)]
             public static extern bool IsFullscreen();
+
+            [DllImport("__Internal", EntryPoint = "Window_Screenshot")]
+            public static extern void Screenshot([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
         }
     }
 }

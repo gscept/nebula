@@ -34,6 +34,7 @@ ToImagePrimitive(CoreGraphics::PixelFormat::Code code)
         case PixelFormat::R8G8B8X8:
         case PixelFormat::R8G8B8A8:
         case PixelFormat::B8G8R8A8:
+        case PixelFormat::SRGBA8:
             return ImageChannelPrimitive::Bit8UInt;
         case PixelFormat::R16F:
         case PixelFormat::R16G16F:
@@ -263,7 +264,7 @@ half_to_float(uint16_t h)
     if (h_exp == 0) {
         // Zero or subnormal
         if ((h & 0x7FFFu) == 0) {
-            // ±0
+            // ï¿½0
             uint32_t f = f_sgn;
             float out;
             memcpy(&out, &f, sizeof(f));

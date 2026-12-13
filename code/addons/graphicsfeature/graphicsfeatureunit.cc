@@ -141,11 +141,15 @@ GraphicsFeatureUnit::OnActivate()
 
     SizeT width = this->GetCmdLineArgs().GetInt("-w", 1280);
     SizeT height = this->GetCmdLineArgs().GetInt("-h", 1024);
+    // the window's corner on screen, given by -x and -y. Without them the window is put
+    // in the middle of the primary monitor, which is where an author expects to find it
+    const int xpos = this->GetCmdLineArgs().GetInt("-x", -1);
+    const int ypos = this->GetCmdLineArgs().GetInt("-y", -1);
 
     //FIXME
     CoreGraphics::WindowCreateInfo wndInfo =
     {
-        CoreGraphics::DisplayMode {100, 100, width, height},
+        CoreGraphics::DisplayMode {xpos, ypos, width, height},
         this->title,
         "icon.png",
         CoreGraphics::AntiAliasQuality::None,
