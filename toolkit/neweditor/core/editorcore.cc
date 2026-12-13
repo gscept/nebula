@@ -2094,16 +2094,23 @@ EditorCore::RequestQuit(bool force)
 void
 EditorCore::ConfirmQuitSave()
 {
-    // The features' work first, it has no dialog that would stop the walk. A save that fails keeps
-    // the editor open, like a scene that fails does
+    // The features' work first, it has no dialog that would stop the walk. Every feature gets to
+    // save, so one that fails does not leave the others' work unwritten. A save that fails keeps the
+    // editor open, like a scene that fails does
     const Util::Array<EditorUnsavedWork>& unsaved = EditorFeatureRegistry::GetUnsavedWork();
+    bool saved = true;
     for (IndexT i = 0; i < unsaved.Size(); i++)
     {
         if (!unsaved[i].save())
         {
-            this->pendingQuit = false;
-            return;
+            saved = false;
         }
+    }
+    if (!saved)
+    {
+        this->pendingQuit = false;
+        this->Log(LogMessageType::N_WARNING, "Not exiting: some changes could not be saved, the log above says which");
+        return;
     }
 
     for (IndexT i = 0; i < this->scenes.Size(); i++)

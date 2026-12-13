@@ -373,16 +373,7 @@ AssetEditorPanel::Draw()
                 shown = document;
                 this->SetActive(document);
 
-                // saves only this asset, Ctrl+S does the same while the asset editor is the panel last worked in
-                const bool canSave = document->CanSave();
-                ImGui::BeginDisabled(!canSave || !document->IsDirty());
-                if (IconButton(IconGlyph("save"), "Save"))
-                    document->Save();
-                ImGui::EndDisabled();
-                if (!canSave && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("This asset is only shown here, it is changed by importing it again");
-                ImGui::SameLine();
-                ImGui::TextDisabled("%s", asset.AsString().AsCharPtr());
+                this->DrawToolbar(document);
                 ImGui::Separator();
 
                 if (document->IsReady())
@@ -407,6 +398,58 @@ AssetEditorPanel::Draw()
     // closed after the tabs, as closing changes the list they are drawn from
     for (AssetDocument* document : closeRequests)
         this->RequestClose(document);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The same for every type, a document only says whether it can save. The buttons carry their names
+    so they are found without hovering, and act on this asset only. Ctrl+S saves the same way while
+    the asset editor is the panel last worked in.
+*/
+void
+AssetEditorPanel::DrawToolbar(AssetDocument* document)
+{
+    const IO::Path& asset = document->GetAsset();
+    const bool canSave = document->CanSave();
+    const bool dirty = document->IsDirty();
+    const char* saveGlyph = IconGlyph("save");
+    const char* revertGlyph = IconGlyph("undo-2");
+
+    ImGui::BeginDisabled(!canSave || !dirty);
+    const Util::String saveLabel = Util::Format("%s%sSave", saveGlyph != nullptr ? saveGlyph : "", saveGlyph != nullptr ? " " : "");
+    if (ImGui::Button(saveLabel.AsCharPtr()))
+    {
+        if (document->Save())
+        {
+            this->SetStatus(Util::Format("Saved %s", asset.GetFolderAndFile().AsCharPtr()), 3.0f);
+        }
+    }
+    ImGui::SetItemTooltip(canSave ? "Write the changes to the work file and batch it (Ctrl+S)" : "This asset is only shown here, it is changed by importing it again");
+    ImGui::SameLine();
+    const Util::String revertLabel = Util::Format("%s%sRevert", revertGlyph != nullptr ? revertGlyph : "", revertGlyph != nullptr ? " " : "");
+    if (ImGui::Button(revertLabel.AsCharPtr()))
+    {
+        document->Revert();
+    }
+    ImGui::SetItemTooltip("Throw the changes away and show the asset as the work file has it");
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    if (!canSave)
+    {
+        ImGui::TextDisabled("Read only");
+    }
+    else if (dirty)
+    {
+        ImGui::TextColored(ImGui::GetStyle().Colors[ImGuiCol_PlotHistogram], "Unsaved changes");
+    }
+    else
+    {
+        ImGui::TextDisabled("Saved");
+    }
+
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", asset.AsString().AsCharPtr());
 }
 
 //------------------------------------------------------------------------------

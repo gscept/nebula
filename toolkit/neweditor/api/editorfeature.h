@@ -145,7 +145,9 @@ struct EditorModal
 /**
     Work a feature holds that is not saved, like an asset open in its own editor. The exit question
     covers it along with the scenes: list names what has changes, and save writes them when the
-    question is answered with Save. A save that fails returns false and the editor stays open.
+    question is answered with Save. Save is called whether or not the feature has changes, so with
+    nothing to write it returns true. A save that fails returns false, says why in the log, and the
+    editor stays open.
 */
 struct EditorUnsavedWork
 {

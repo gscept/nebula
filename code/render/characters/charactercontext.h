@@ -205,6 +205,10 @@ private:
         bool paused;
         /// the base time is set once the clip starts playing, a clip replacing the playing one starts on the next update
         bool started;
+        /// StopTrack ends the clip, it fades out to the pose under it and isn't held
+        bool stopping;
+        /// a clip that ended holds its last pose in the fading slot until a clip takes the track over
+        bool held;
 #if NEBULA_DEBUG
         Util::StringAtom name;
 #endif
@@ -216,7 +220,7 @@ private:
     friend void EvalCharacter(SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset, void* ctx);
     friend void TakeOverTrack(CharacterContext::AnimationRuntime& playing, CharacterContext::AnimationRuntime& fading, CharacterContext::AnimationRuntime& next, const bool appended);
     friend void AdvanceRuntime(CharacterContext::AnimationRuntime& runtime, const Timing::Tick ticks);
-    friend float FadeWeight(const CharacterContext::AnimationRuntime& runtime);
+    friend float FadeWeight(const CharacterContext::AnimationRuntime& runtime, const bool fadeOut);
 
     static const SizeT MaxNumTracks = 16;
     struct AnimationTracks

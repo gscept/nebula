@@ -166,12 +166,21 @@ CurveEditorPanel::ListUnsaved(Util::Array<Util::String>& out)
 //------------------------------------------------------------------------------
 /**
     A curve with no file cannot be written without being told where it goes, so it is not saved here.
+    Nothing to write is not a failure: the exit asks every feature, and a false from one with no
+    changes would stop it saving the others.
 */
 bool
 CurveEditorPanel::SaveUnsaved()
 {
-    if (!this->dirty || this->filePath.IsEmpty())
+    if (!this->dirty)
+    {
+        return true;
+    }
+    if (this->filePath.IsEmpty())
+    {
+        this->core->Log(LogMessageType::N_WARNING, "The curve has no file yet, save it from the curve editor first");
         return false;
+    }
 
     this->SaveFile(this->filePath);
     return !this->dirty;
