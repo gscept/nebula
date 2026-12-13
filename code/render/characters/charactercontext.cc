@@ -56,7 +56,9 @@ FetchJointMasks(const Graphics::GraphicsEntityId id, Util::FixedArray<CoreAnimat
 {
     const Models::ModelId model = Models::ModelContext::GetModel(id);
     if (model == Models::InvalidModelId)
+    {
         return;
+    }
     const Util::FixedArray<Models::JointMask>& masks = Models::ModelGetJointMasks(model);
     outMasks.Resize(masks.Size());
     for (IndexT i = 0; i < masks.Size(); i++)
@@ -88,13 +90,17 @@ CharacterContext::Create()
         for (IndexT i = 0; i < resources.Size(); i++)
         {
             if (resources[i].loaderInstanceId != id.loaderInstanceId || resources[i].loaderIndex != id.loaderIndex)
+            {
                 continue;
+            }
 
             const CoreAnimation::AnimationId animation = CoreAnimation::AnimationResourceGetAnimation(id, characterContextAllocator.Get<AnimationIndex>(i));
             characterContextAllocator.Set<Animation>(i, animation);
             CoreAnimation::AnimSampleBuffer& sampleBuffer = characterContextAllocator.Get<SampleBuffer>(i);
             if (sampleBuffer.IsValid())
+            {
                 sampleBuffer.Discard();
+            }
             sampleBuffer.Setup(animation);
 
             AnimationTracks& tracks = characterContextAllocator.Get<TrackController>(i);
@@ -117,7 +123,9 @@ CharacterContext::Create()
         for (IndexT i = 0; i < entities.Size(); i++)
         {
             if (entities[i] == Graphics::InvalidGraphicsEntityId || Models::ModelContext::GetModel(entities[i]) != reloaded)
+            {
                 continue;
+            }
 
             Util::FixedArray<CoreAnimation::AnimSampleMask>& masks = characterContextAllocator.Get<JointMasks>(i);
             Util::FixedArray<CoreAnimation::AnimSampleMask> newMasks;
@@ -130,12 +138,16 @@ CharacterContext::Create()
             auto remap = [&](AnimationRuntime& runtime)
             {
                 if (runtime.mask == nullptr || masks.IsEmpty() || runtime.mask < masks.Begin() || runtime.mask >= masks.End())
+                {
                     return;
+                }
                 IndexT found = InvalidIndex;
                 for (IndexT m = 0; m < newMasks.Size() && found == InvalidIndex; m++)
                 {
                     if (newMasks[m].name == runtime.mask->name)
+                    {
                         found = m;
+                    }
                 }
                 runtimes.Append(&runtime);
                 newIndices.Append(found);
@@ -145,11 +157,15 @@ CharacterContext::Create()
                 remap(tracks.playingAnimations[track]);
                 remap(tracks.fadingAnimations[track]);
                 for (IndexT p = 0; p < tracks.pendingAnimations[track].Size(); p++)
+                {
                     remap(tracks.pendingAnimations[track][p]);
+                }
             }
             masks = newMasks;
             for (IndexT r = 0; r < runtimes.Size(); r++)
+            {
                 runtimes[r]->mask = newIndices[r] != InvalidIndex ? &masks[newIndices[r]] : nullptr;
+            }
         }
     });
 #endif
@@ -303,19 +319,24 @@ AdvanceRuntime(CharacterContext::AnimationRuntime& runtime, const Timing::Tick t
 //------------------------------------------------------------------------------
 /**
     How far a clip is faded in, and out as it ends if it isn't infinite, from 0 to 1. The fades go by the time since
-    the clip started, not its own time, so they take as long whatever the clip's speed
+    the clip started, not its own time, so they take as long whatever the clip's speed. A clip only fades out if it's
+    stopped or a clip follows it, otherwise it holds its last pose once it ends
 */
 float
-FadeWeight(const CharacterContext::AnimationRuntime& runtime)
+FadeWeight(const CharacterContext::AnimationRuntime& runtime, const bool fadeOut)
 {
     float weight = 1.0f;
     if (runtime.fadeInTime > 0 && runtime.evalTime < runtime.fadeInTime)
+    {
         weight *= Math::max(runtime.evalTime, 0) / (float)runtime.fadeInTime;
-    if (runtime.fadeOutTime > 0 && runtime.duration > 0)
+    }
+    if (fadeOut && runtime.fadeOutTime > 0 && runtime.duration > 0)
     {
         const Timing::Tick remaining = runtime.duration - runtime.evalTime;
         if (remaining < runtime.fadeOutTime)
+        {
             weight *= Math::max(remaining, 0) / (float)runtime.fadeOutTime;
+        }
     }
     return weight;
 }
@@ -333,9 +354,13 @@ CharacterContext::SetupFromModel(const Graphics::GraphicsEntityId id, const IO::
     const Models::ModelContext::ModelInstance::Renderable& renderables = Models::ModelContext::GetModelRenderables();
     bool skinned = false;
     for (SizeT i = nodeRange.begin; i < nodeRange.end && !skinned; i++)
+    {
         skinned = renderables.nodeTypes[i] == Models::CharacterSkinNodeType;
+    }
     if (!skinned)
+    {
         return false;
+    }
 
     const IO::URI skeleton = IO::Path::File(model.GetFolder(), model.GetFile(), "ske").ExportURI();
     const IO::URI animation = IO::Path::File(model.GetFolder(), model.GetFile(), "ani").ExportURI();
@@ -397,7 +422,9 @@ CharacterContext::PlayClip(
     runtime.curveSampleIndices.Resize(clip.numCurves);
     runtime.curveSampleIndices.Fill(0, clip.numCurves, 0x0);
     runtime.mask = mask;
+#if NEBULA_DEBUG
     runtime.name = clip.name;
+#endif
 
     runtime.baseTime = 0;
     runtime.duration = 0;
@@ -406,6 +433,8 @@ CharacterContext::PlayClip(
     runtime.sampleTime = runtime.prevSampleTime = -1;
     runtime.paused = false;
     runtime.started = false;
+    runtime.stopping = false;
+    runtime.held = false;
     runtime.duration = Timing::Tick(clip.duration * loopCount * (1 / timeFactor));
 
     // a replacing clip takes the track over right away, the others are queued
@@ -415,14 +444,18 @@ CharacterContext::PlayClip(
         TakeOverTrack(tracks.playingAnimations[track], tracks.fadingAnimations[track], runtime, false);
     }
     else if (mode == Append)
+    {
         characterContextAllocator.Get<TrackController>(cid.id).pendingAnimations[track].Append(std::move(runtime));
+    }
     else if (mode == IgnoreIfSame)
     {
         const AnimationRuntime& current = characterContextAllocator.Get<TrackController>(cid.id).playingAnimations[track];
 
         // if clip index doesn't match, append animation
         if (current.clip != clipIndex)
+        {
             characterContextAllocator.Get<TrackController>(cid.id).pendingAnimations[track].Append(std::move(runtime));
+        }
     }
 
     return false;
@@ -438,13 +471,15 @@ CharacterContext::StopTrack(const Graphics::GraphicsEntityId id, const IndexT tr
     const ContextEntityId cid = GetContextId(id);
     AnimationTracks& tracks = characterContextAllocator.Get<TrackController>(cid.id);
 
+    // a pose held from a clip that ended goes as well
     tracks.pendingAnimations[track].Clear();
     tracks.fadingAnimations[track].clip = -1;
     AnimationRuntime& playing = tracks.playingAnimations[track];
     const Timing::Tick fadeTime = Timing::SecondsToTicks(Math::max(fadeOut, 0.0f));
     if (fadeTime > 0 && playing.clip != -1 && playing.started)
     {
-        // the clip ends once it's faded out from where it is, unless it ends before
+        // the clip ends once it's faded out from where it is, unless it ends before, and isn't held
+        playing.stopping = true;
         const Timing::Tick end = playing.prevEvalTime + fadeTime;
         if (playing.duration <= 0 || end < playing.duration)
         {
@@ -489,7 +524,9 @@ CharacterContext::PauseTrack(const Graphics::GraphicsEntityId id, const IndexT t
     // set for all pending tracks, and the current track
     IndexT i;
     for (i = 0; i < tracks.pendingAnimations[track].Size(); i++)
+    {
         tracks.pendingAnimations[track][i].paused = !tracks.pendingAnimations[track][i].paused;
+    }
 
     tracks.playingAnimations[track].paused = !tracks.playingAnimations[track].paused;
     tracks.fadingAnimations[track].paused = tracks.playingAnimations[track].paused;
@@ -526,7 +563,9 @@ CharacterContext::IsPlaying(const Graphics::GraphicsEntityId id)
     // if any track is playing, this entity is playing
     bool ret = false;
     for (IndexT i = 0; i < MaxNumTracks; i++)
+    {
         ret |= characterContextAllocator.Get<TrackController>(cid.id).playingAnimations[i].clip != -1;
+    }
 
     return ret;
 }
@@ -543,7 +582,9 @@ CharacterContext::SetTrackWeight(const Graphics::GraphicsEntityId id, const Inde
     // set for all pending tracks, and the current track
     IndexT i;
     for (i = 0; i < tracks.pendingAnimations[track].Size(); i++)
+    {
         tracks.pendingAnimations[track][i].blend = weight;
+    }
 
     tracks.playingAnimations[track].blend = weight;
 }
@@ -560,7 +601,9 @@ CharacterContext::SetTrackTimeFactor(const Graphics::GraphicsEntityId id, const 
     // set for all pending tracks, and the current track
     IndexT i;
     for (i = 0; i < tracks.pendingAnimations[track].Size(); i++)
+    {
         tracks.pendingAnimations[track][i].timeFactor = factor;
+    }
 
     // the playing clip goes on from the time it's at, the time since it started and its duration are scaled to the new rate
     AnimationRuntime& playing = tracks.playingAnimations[track];
@@ -569,7 +612,9 @@ CharacterContext::SetTrackTimeFactor(const Graphics::GraphicsEntityId id, const 
         const float scale = playing.timeFactor / factor;
         const Timing::Tick evalTime = Timing::Tick(playing.prevEvalTime * scale);
         if (playing.started)
+        {
             playing.baseTime += playing.prevEvalTime - evalTime;
+        }
         playing.prevEvalTime = evalTime;
         playing.evalTime = evalTime;
         playing.duration = Timing::Tick(playing.duration * scale);
@@ -654,15 +699,21 @@ CharacterContext::GetTrackTime(const Graphics::GraphicsEntityId id, const IndexT
     const AnimationRuntime& playing = characterContextAllocator.Get<TrackController>(cid.id).playingAnimations[track];
     const CoreAnimation::AnimationId anim = characterContextAllocator.Get<Animation>(cid.id);
     if (playing.clip == -1 || anim == CoreAnimation::InvalidAnimationId)
+    {
         return 0.0;
+    }
 
     const Timing::Tick duration = CoreAnimation::AnimGetClip(anim, playing.clip).duration;
     if (duration <= 0)
+    {
         return 0.0;
+    }
     Timing::Tick time = Timing::Tick(Math::max(playing.prevEvalTime, 0) * playing.timeFactor) + playing.timeOffset;
     time %= duration;
     if (time < 0)
+    {
         time += duration;
+    }
     return Timing::TicksToSeconds(time);
 }
 
@@ -676,12 +727,13 @@ CharacterContext::GetTrackFadeWeight(const Graphics::GraphicsEntityId id, const 
 {
     n_assert(track < MaxNumTracks);
     const ContextEntityId cid = GetContextId(id);
-    const AnimationRuntime& playing = characterContextAllocator.Get<TrackController>(cid.id).playingAnimations[track];
+    const AnimationTracks& tracks = characterContextAllocator.Get<TrackController>(cid.id);
+    const AnimationRuntime& playing = tracks.playingAnimations[track];
     if (playing.clip == -1)
     {
         return 0.0f;
     }
-    return FadeWeight(playing);
+    return FadeWeight(playing, playing.stopping || !tracks.pendingAnimations[track].IsEmpty());
 }
 
 //------------------------------------------------------------------------------
@@ -697,7 +749,9 @@ CharacterContext::SeekTrack(const Graphics::GraphicsEntityId id, const IndexT tr
     AnimationTracks& tracks = characterContextAllocator.Get<TrackController>(cid.id);
     AnimationRuntime& playing = tracks.playingAnimations[track];
     if (playing.clip == -1)
+    {
         return;
+    }
 
     // moving the clip ends a fade from the clip before it
     tracks.fadingAnimations[track].clip = -1;
@@ -707,7 +761,9 @@ CharacterContext::SeekTrack(const Graphics::GraphicsEntityId id, const IndexT tr
 
     // a clip that hasn't started yet gets its start from this when it does
     if (playing.started)
+    {
         playing.baseTime += playing.prevEvalTime - evalTime;
+    }
     playing.prevEvalTime = evalTime;
     playing.evalTime = evalTime;
 
@@ -954,15 +1010,25 @@ EvalCharacter(SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocat
             CharacterContext::AnimationRuntime& fading = trackController.fadingAnimations[j];
             Util::StackArray<CharacterContext::AnimationRuntime, 8>& pending = trackController.pendingAnimations[j];
 
-            // a clip that ended fires the events up to its end, the runtimes keep their times in ticks
+            // a clip that ended fires the events up to its end, the runtimes keep their times in ticks. Unless it was
+            // stopped it holds its last pose in the fading slot, the clip that takes the track over fades in from that
             if (playing.clip != -1 && playing.started && IsExpired(playing, context->ticks))
             {
                 const Timing::Tick end = Timing::Tick(playing.duration * playing.timeFactor) + playing.timeOffset;
                 CollectFiredEvents(anim, playing.clip, j, playing.sampleTime, end, firedEvents);
+                if (!playing.stopping)
+                {
+                    fading = std::move(playing);
+                    fading.held = true;
+                    fading.sampleTime = fading.prevSampleTime = Math::max(end - 1, fading.timeOffset);
+                }
                 playing.clip = -1;
             }
-            if (playing.clip == -1)
+            const bool holding = fading.clip != -1 && fading.held;
+            if (playing.clip == -1 && !holding)
+            {
                 fading.clip = -1;
+            }
 
             // the clip queued first takes the track over, right away if none is playing or the playing one is infinite,
             // otherwise once the playing one starts fading out, or ends if it doesn't. Clips already playing are skipped
@@ -1002,18 +1068,31 @@ EvalCharacter(SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocat
             }
 
             if (playing.clip == -1)
+            {
+                // nothing plays, the pose of the clip that ended stays
+                if (fading.clip != -1 && fading.held)
+                {
+                    sampleClip(fading, fading.blend, fading.sampleTime);
+                }
                 continue;
+            }
 
-            // the events passed since the last update, none while it's paused
+            // the events passed since the last update, none while it's paused. With nothing queued after it the clip
+            // doesn't fade out, it holds its last pose once it ends
             AdvanceRuntime(playing, context->ticks);
             CollectFiredEvents(anim, playing.clip, j, playing.prevSampleTime, playing.sampleTime, firedEvents);
-            const float fadeWeight = FadeWeight(playing);
+            const float fadeWeight = FadeWeight(playing, playing.stopping || !pending.IsEmpty());
 
             // the clip the playing one took over from plays on under it until it's faded in. It doesn't fade out
             // itself, the one over it does that, and it holds its last pose if it ends before
             if (fading.clip != -1 && (playing.fadeInTime <= 0 || playing.evalTime >= playing.fadeInTime))
                 fading.clip = -1;
-            if (fading.clip != -1)
+            if (fading.clip != -1 && fading.held)
+            {
+                // a held pose stays where its clip ended, its events have fired
+                sampleClip(fading, fading.blend, fading.sampleTime);
+            }
+            else if (fading.clip != -1)
             {
                 AdvanceRuntime(fading, context->ticks);
                 Timing::Tick sampleTime = fading.sampleTime;
@@ -1200,7 +1279,9 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
 
                 const Graphics::GraphicsEntityId entity = entities[index];
                 if (entity == Graphics::InvalidGraphicsEntityId)
+                {
                     continue;
+                }
 
                 const Models::NodeInstanceRange& range = Models::ModelContext::GetModelRenderableRange(entity);
                 const Models::ModelContext::ModelInstance::Renderable& renderables = Models::ModelContext::GetModelRenderables();
@@ -1211,13 +1292,19 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
                 for (IndexT node = range.begin; node < range.end; node++)
                 {
                     if (renderables.nodeTypes[node] != Models::NodeType::CharacterSkinNodeType)
+                    {
                         continue;
+                    }
                     Models::CharacterSkinNode* sparent = reinterpret_cast<Models::CharacterSkinNode*>(renderables.nodes[node]);
                     if (sparent->skinFragments.IsEmpty())
+                    {
                         continue;
+                    }
                     // Without a skeleton there is no palette yet, the node keeps the identity joints the model context set
                     if (jointPalette.IsEmpty())
+                    {
                         continue;
+                    }   
 
                     const Util::Array<IndexT>& usedIndices = sparent->skinFragments[0].jointPalette;
                     Util::FixedArray<Math::mat4, true> usedMatrices(usedIndices.Size());
@@ -1240,7 +1327,9 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
         }, characterSkinNodeIndices.Size(), 64, { &animationCounter, &Models::ModelContext::ConstantsUpdateCounter }, &ConstantUpdateCounter, &CharacterContext::totalCompletionEvent);
     }
     else // If we have no jobs, just signal completion event
+    {
         CharacterContext::totalCompletionEvent.Signal();
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -1289,7 +1378,9 @@ CharacterContext::OnRenderDebug(uint32_t flags)
     for (i = 0; i < jointPalettes.Size(); i++)
     {
         if (modelContexts[i] == Graphics::InvalidGraphicsEntityId)
+        {
             continue;
+        }
 
         const Util::FixedArray<Math::mat4>& jointsPalette = jointPalettes[i];
         const Math::mat4& transform = Models::ModelContext::GetTransform(modelContexts[i]);

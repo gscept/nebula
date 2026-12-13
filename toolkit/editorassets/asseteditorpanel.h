@@ -64,6 +64,8 @@ protected:
 private:
     /// open what was queued
     void OpenPending();
+    /// the line above a document: save, revert, whether it has changes, and its URN
+    void DrawToolbar(AssetDocument* document);
     /// close a tab, asking first when it has changes
     void RequestClose(AssetDocument* document);
     /// close a tab now, whatever its changes

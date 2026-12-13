@@ -247,15 +247,20 @@ GetCrowd(Game::World* world, Navigation::NavMeshId navMesh)
         return nullptr;
     }
 
-    // the costs of the area table, every flag
-    const QueryFilter source = DefaultQueryFilter();
-    dtQueryFilter* filter = detourCrowd->getEditableFilter(0);
-    for (int i = 0; i < 64; i++)
+    // the costs of the area table, every flag but closed doors; filter g is agent group g's, without the doors closed to it
+    static_assert(Navigation::Build::MaxAgentGroups < DT_CROWD_MAX_QUERY_FILTER_TYPE, "a crowd has a filter for each agent group");
+    for (int group = 0; group <= Navigation::Build::MaxAgentGroups; group++)
     {
-        filter->setAreaCost(i, source.areaCost[i]);
+        const QueryFilter groupFilter = DefaultQueryFilter(group);
+        dtQueryFilter* filter = detourCrowd->getEditableFilter(group);
+        for (int i = 0; i < 64; i++)
+        {
+            filter->setAreaCost(i, groupFilter.areaCost[i]);
+        }
+        filter->setIncludeFlags(groupFilter.includeFlags);
+        filter->setExcludeFlags(groupFilter.excludeFlags);
     }
-    filter->setIncludeFlags(source.includeFlags);
-    filter->setExcludeFlags(source.excludeFlags);
+    const QueryFilter source = DefaultQueryFilter();
     // area 0 isn't walkable, its cost doesn't count
     bool mixedCosts = false;
     for (int i = 1; i < 64; i++)
@@ -313,7 +318,7 @@ JoinCrowd(AgentManager::AgentRecord* agent, const NavAgent& component)
         params.updateFlags |= DT_CROWD_OPTIMIZE_VIS;
     }
     params.obstacleAvoidanceType = 0;
-    params.queryFilterType = 0;
+    params.queryFilterType = (unsigned char)Math::clamp(component.group, 0, Navigation::Build::MaxAgentGroups);
 
     const Math::vec3 position = agent->world->GetComponent<Game::Position>(agent->entity);
     const float pos[3] = { position.x, position.y, position.z };
@@ -1020,6 +1025,39 @@ SetAgentMaxSpeed(Game::World* world, Game::Entity entity, float maxSpeed)
         dtCrowdAgentParams params = agent->crowd->crowd->getAgent(agent->index)->params;
         params.maxSpeed = component.maxSpeed;
         agent->crowd->crowd->updateAgentParameters(agent->index, &params);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Like the speed, the group is put in the NavAgent and in the crowd. The path is searched again,
+    the corridor it has may go through doors closed to the new group
+*/
+void
+SetAgentGroup(Game::World* world, Game::Entity entity, int group)
+{
+    if (!world->HasComponent<NavAgent>(entity))
+    {
+        return;
+    }
+    NavAgent component = world->GetComponent<NavAgent>(entity);
+    component.group = Math::clamp(group, 0, Navigation::Build::MaxAgentGroups);
+    world->SetComponent<NavAgent>(entity, component);
+
+    AgentManager::WaitForCrowds();
+    AgentManager::AgentRecord* agent = FindAgent(world, entity);
+    if (agent != nullptr && agent->crowd != nullptr)
+    {
+        dtCrowdAgentParams params = agent->crowd->crowd->getAgent(agent->index)->params;
+        if (params.queryFilterType != (unsigned char)component.group)
+        {
+            params.queryFilterType = (unsigned char)component.group;
+            agent->crowd->crowd->updateAgentParameters(agent->index, &params);
+            if (agent->hasTarget)
+            {
+                agent->requested = false;
+            }
+        }
     }
 }
 

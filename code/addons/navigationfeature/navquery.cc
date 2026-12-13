@@ -28,9 +28,10 @@ static constexpr int MaxPathPoints = 512;
 /**
 */
 QueryFilter
-DefaultQueryFilter()
+DefaultQueryFilter(int agentGroup)
 {
     QueryFilter filter;
+    filter.excludeFlags |= Navigation::Build::ClosedToGroupFlag(agentGroup);
     for (int i = 0; i < Navigation::Build::MaxAreas; i++)
     {
         filter.areaCost[i] = 1.0f;
@@ -153,7 +154,7 @@ RemoveObstacle(Navigation::NavMeshId navMesh, ObstacleId obstacle)
 /**
 */
 DoorId
-AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::point& center, const Math::vec3& halfExtents, float yRotation, bool open)
+AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::point& center, const Math::vec3& halfExtents, float yRotation, bool open, unsigned int closedToGroups)
 {
     Navigation::Build::TileCacheNavMesh* tileCache = GetTileCache(navMesh);
     if (tileCache == nullptr)
@@ -167,7 +168,7 @@ AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::poi
         n_warning("AddDoor: there is no area '%s' in the area table\n", area.AsCharPtr());
         return 0;
     }
-    return tileCache->AddDoor(Math::vec3(center.x, center.y, center.z), halfExtents, yRotation, definition->id, open);
+    return tileCache->AddDoor(Math::vec3(center.x, center.y, center.z), halfExtents, yRotation, definition->id, open, closedToGroups);
 }
 
 //------------------------------------------------------------------------------

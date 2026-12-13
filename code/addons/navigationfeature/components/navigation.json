@@ -39,6 +39,11 @@
         "type": "float",
         "default": 0.2,
         "description": "How close to the target the agent stops."
+      },
+      "group": {
+        "type": "int",
+        "default": 0,
+        "description": "The agent group, 1 to 8, doors can be closed to some groups only (a team's gate to the other team). 0 is in no group."
       }
     },
     "NavArea": {

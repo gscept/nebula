@@ -93,6 +93,20 @@ Nav_SetMaxSpeed(uint64_t entity, float maxSpeed)
 
 //------------------------------------------------------------------------------
 /**
+*/
+void
+Nav_SetAgentGroup(uint64_t entity, int group)
+{
+    Game::Entity e;
+    Game::World* world = WorldOf(entity, e);
+    if (world != nullptr)
+    {
+        SetAgentGroup(world, e, group);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
     The navmesh of an agent kind in the default world, invalid if none is loaded
 */
 static Navigation::NavMeshId
@@ -152,14 +166,14 @@ Nav_RemoveObstacle(const char* agentKind, uint32_t obstacle)
 /**
 */
 uint32_t
-Nav_AddDoor(const char* agentKind, const char* area, Math::vec3 center, Math::vec3 halfExtents, float yRotation, bool open)
+Nav_AddDoor(const char* agentKind, const char* area, Math::vec3 center, Math::vec3 halfExtents, float yRotation, bool open, uint32_t closedToGroups)
 {
     Navigation::NavMeshId navMesh = NavMeshOf(agentKind);
     if (navMesh == Navigation::InvalidNavMeshId || area == nullptr)
     {
         return 0;
     }
-    return AddDoor(navMesh, area, Math::point(center), halfExtents, yRotation, open);
+    return AddDoor(navMesh, area, Math::point(center), halfExtents, yRotation, open, closedToGroups);
 }
 
 //------------------------------------------------------------------------------
@@ -186,7 +200,7 @@ Nav_RemoveDoor(const char* agentKind, uint32_t door)
 /**
 */
 int
-Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outPoints, int maxPoints, int* outStatus)
+Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outPoints, int maxPoints, int* outStatus, int agentGroup)
 {
     Navigation::NavMeshId navMesh = NavMeshOf(agentKind);
     if (navMesh == Navigation::InvalidNavMeshId)
@@ -195,7 +209,8 @@ Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* out
             *outStatus = (int)PathStatus::Failed;
         return 0;
     }
-    NavPath path = FindPath(navMesh, Math::point(start), Math::point(end));
+    const QueryFilter filter = DefaultQueryFilter(agentGroup);
+    NavPath path = FindPath(navMesh, Math::point(start), Math::point(end), &filter);
     if (outStatus != nullptr)
         *outStatus = (int)path.status;
     const int count = Math::min((int)path.points.Size(), maxPoints);
@@ -212,7 +227,7 @@ Nav_FindPath(const char* agentKind, Math::vec3 start, Math::vec3 end, float* out
 /**
 */
 bool
-Nav_Raycast(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outHit)
+Nav_Raycast(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outHit, int agentGroup)
 {
     Navigation::NavMeshId navMesh = NavMeshOf(agentKind);
     if (navMesh == Navigation::InvalidNavMeshId)
@@ -220,7 +235,8 @@ Nav_Raycast(const char* agentKind, Math::vec3 start, Math::vec3 end, float* outH
         return false;
     }
     Math::point hit;
-    bool blocked = Raycast(navMesh, Math::point(start), Math::point(end), hit);
+    const QueryFilter filter = DefaultQueryFilter(agentGroup);
+    bool blocked = Raycast(navMesh, Math::point(start), Math::point(end), hit, &filter);
     if (outHit != nullptr)
     {
         outHit[0] = hit.x;

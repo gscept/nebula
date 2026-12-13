@@ -60,7 +60,20 @@ enum PolyFlags : unsigned short
     PolyFlag_Walk = 1 << 0,
     /// NavAreaFlags::Disabled, set at runtime on the polygons of a closed door; the default query filter excludes it
     PolyFlag_Disabled = 1 << 3,
+    /// closed to agent group 1, the groups up to MaxAgentGroups follow; set at runtime by doors closed to some groups only
+    PolyFlag_ClosedToGroup1 = 1 << 4,
 };
+
+/// agent groups which doors can be closed to, 1 to MaxAgentGroups; group 0 is in none
+static constexpr int MaxAgentGroups = 8;
+/// the flag of polygons closed to an agent group, 0 for group 0
+inline unsigned short
+ClosedToGroupFlag(int group)
+{
+    return group >= 1 && group <= MaxAgentGroups ? (unsigned short)(PolyFlag_ClosedToGroup1 << (group - 1)) : 0;
+}
+/// every flag a door sets
+static constexpr unsigned short PolyFlag_DoorMask = PolyFlag_Disabled | (((1 << MaxAgentGroups) - 1) << 4);
 
 /// triangle geometry placed in the world
 struct MeshSource

@@ -54,7 +54,7 @@ private:
     void NewCurve();
     /// what the window holds that is not in a file yet, which the exit asks about
     void ListUnsaved(Util::Array<Util::String>& out);
-    /// write that work to its file. False when there is nothing to write or the file is not known
+    /// write that work to its file. True when there is nothing to write, false when it could not be written or the file is not known
     bool SaveUnsaved();
 
     /// the curve being worked on
