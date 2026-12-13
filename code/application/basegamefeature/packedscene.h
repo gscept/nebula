@@ -66,12 +66,16 @@ public:
     /// instantiates the scene into the world it was preloaded against, as the file stands
     Util::Array<Game::Entity> Instantiate() const;
 
-    /// instantiates the scene, then moves what it placed: the root entities (those without a
-    /// parent) land so that the file's origin comes to position, turned by orientation, and their
-    /// children follow them. The roots come back first
+    /// instantiates the scene where it is placed: the root entities (those without a parent) land
+    /// so that the file's origin comes to position, turned by orientation, and their children follow
+    /// them. The roots come back first
     Util::Array<Game::Entity> Instantiate(const Math::vec3& position, const Math::quat& orientation) const;
 
 private:
+    /// puts the rows in the world, moves the roots to their place and then sets the components up,
+    /// so a component that reads its entity's transform when it is set up reads where it was placed
+    Util::Array<Game::Entity> Create(const Math::vec3& position, const Math::quat& orientation) const;
+
     friend class World;
 
     PackedScene() {}; // only worlds may create this

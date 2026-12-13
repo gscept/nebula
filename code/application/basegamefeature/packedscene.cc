@@ -38,6 +38,15 @@ PackedScene::~PackedScene()
 Util::Array<Game::Entity>
 PackedScene::Instantiate() const
 {
+    return this->Create(Math::vec3(0, 0, 0), Math::quat(0, 0, 0, 1));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+Util::Array<Game::Entity>
+PackedScene::Create(const Math::vec3& position, const Math::quat& orientation) const
+{
     // the world this was preloaded against can go away before this does, and outliving it makes
     // the scene unusable rather than dangerous
     if (this->world == nullptr)
@@ -147,6 +156,35 @@ PackedScene::Instantiate() const
         groupRowOffset += dataTable.numRows;
     }
 
+    // the roots are the entities nothing parents, and their children follow them through the
+    // hierarchy. The roots are moved before their components are set up: a particle effect or a
+    // physics actor reads its entity's transform when it is set up, and would start at the file's
+    // origin and be moved there a frame later
+    if (position != Math::vec3(0, 0, 0) || orientation != Math::quat(0, 0, 0, 1))
+    {
+        for (Game::Entity entity : entities)
+        {
+            if (this->world->HasComponent<Game::HTransform>(entity))
+            {
+                const Game::HTransform h = this->world->GetComponent<Game::HTransform>(entity);
+                if (this->world->IsValid(h.parent))
+                    continue; // a child comes to its place through its parent instead
+            }
+
+            if (this->world->HasComponent<Game::Position>(entity))
+            {
+                const Math::vec3 p = this->world->GetComponent<Game::Position>(entity);
+                this->world->SetComponent<Game::Position>(entity,
+                    Game::Position(position + Math::rotate(orientation, p)));
+            }
+            if (this->world->HasComponent<Game::Orientation>(entity))
+            {
+                const Math::quat q = this->world->GetComponent<Game::Orientation>(entity);
+                this->world->SetComponent<Game::Orientation>(entity, Game::Orientation(orientation * q));
+            }
+        }
+    }
+
     // Components are set up now that their entity fields point at real entities of this world
     if (this->world->componentInitializationEnabled)
     {
@@ -206,37 +244,9 @@ PackedScene::Instantiate() const
 Util::Array<Game::Entity>
 PackedScene::Instantiate(const Math::vec3& position, const Math::quat& orientation) const
 {
-    Util::Array<Game::Entity> entities = this->Instantiate();
+    Util::Array<Game::Entity> entities = this->Create(position, orientation);
     if (entities.IsEmpty())
         return entities;
-
-    // the roots are the entities nothing parents, and their children follow them through the
-    // hierarchy. moving the roots before the world's transform update runs puts everything this
-    // instantiation created where the scene was placed, rather than at the file's origin
-    if (position != Math::vec3(0, 0, 0) || orientation != Math::quat(0, 0, 0, 1))
-    {
-        for (Game::Entity entity : entities)
-        {
-            if (this->world->HasComponent<Game::HTransform>(entity))
-            {
-                const Game::HTransform h = this->world->GetComponent<Game::HTransform>(entity);
-                if (this->world->IsValid(h.parent))
-                    continue; // a child comes to its place through its parent instead
-            }
-
-            if (this->world->HasComponent<Game::Position>(entity))
-            {
-                const Math::vec3 p = this->world->GetComponent<Game::Position>(entity);
-                this->world->SetComponent<Game::Position>(entity,
-                    Game::Position(position + Math::rotate(orientation, p)));
-            }
-            if (this->world->HasComponent<Game::Orientation>(entity))
-            {
-                const Math::quat q = this->world->GetComponent<Game::Orientation>(entity);
-                this->world->SetComponent<Game::Orientation>(entity, Game::Orientation(orientation * q));
-            }
-        }
-    }
 
     // whoever spawns a scene wants its root first, so the roots come before the children this
     // instantiation also created
