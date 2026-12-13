@@ -397,7 +397,9 @@ CharacterContext::PlayClip(
     runtime.curveSampleIndices.Resize(clip.numCurves);
     runtime.curveSampleIndices.Fill(0, clip.numCurves, 0x0);
     runtime.mask = mask;
+#if NEBULA_DEBUG
     runtime.name = clip.name;
+#endif
 
     runtime.baseTime = 0;
     runtime.duration = 0;

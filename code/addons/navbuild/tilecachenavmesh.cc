@@ -94,8 +94,7 @@ TileCacheNavMesh::MeshProcess::process(struct dtNavMeshCreateParams* params, uns
         {
             if (!door.open && door.area == area && InDoor(door, centre))
             {
-                polyFlags[i] |= PolyFlag_Disabled;
-                break;
+                polyFlags[i] |= door.closedFlags;
             }
         }
     }
@@ -357,7 +356,7 @@ TileCacheNavMesh::Update(float dt, int maxTiles)
 /**
 */
 TileCacheNavMesh::DoorId
-TileCacheNavMesh::AddDoor(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians, unsigned char area, bool open)
+TileCacheNavMesh::AddDoor(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians, unsigned char area, bool open, unsigned int closedToGroups)
 {
     if (area == DT_TILECACHE_NULL_AREA || area > DT_TILECACHE_WALKABLE_AREA)
     {
@@ -376,6 +375,18 @@ TileCacheNavMesh::AddDoor(const Math::vec3& center, const Math::vec3& halfExtent
     door.cosYaw = Math::cos(yRadians);
     door.sinYaw = Math::sin(yRadians);
     door.area = area;
+    door.closedFlags = 0;
+    for (int group = 1; group <= MaxAgentGroups; group++)
+    {
+        if (closedToGroups & (1u << (group - 1)))
+        {
+            door.closedFlags |= ClosedToGroupFlag(group);
+        }
+    }
+    if (door.closedFlags == 0)
+    {
+        door.closedFlags = PolyFlag_Disabled;
+    }
     door.open = open;
     door.dirty = !open;
     door.removing = false;
@@ -488,7 +499,7 @@ TileCacheNavMesh::ApplyDoor(const Door& door)
                     {
                         continue;
                     }
-                    const unsigned short flags = door.open ? (poly.flags & ~PolyFlag_Disabled) : (poly.flags | PolyFlag_Disabled);
+                    const unsigned short flags = door.open ? (poly.flags & ~door.closedFlags) : (poly.flags | door.closedFlags);
                     this->navMesh->setPolyFlags(base | (dtPolyRef)i, flags);
                     found++;
                 }

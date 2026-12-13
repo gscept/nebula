@@ -60,6 +60,9 @@ namespace NavigationFeature
         /// <summary>Change how fast the agent walks, in units per second.</summary>
         public static void SetMaxSpeed(Entity entity, float maxSpeed) => Native.SetMaxSpeed(entity.Id, maxSpeed);
 
+        /// <summary>Puts the agent in an agent group, 1 to 8 (0 is none): it doesn't walk through doors closed to its group.</summary>
+        public static void SetAgentGroup(Entity entity, int group) => Native.SetAgentGroup(entity.Id, group);
+
         /// <summary>
         /// Cuts a box out of the navmesh of an agent kind (baked with a tile cache), turned by yRotation radians
         /// around the up axis like an entity is (local x points along (cos, 0, -sin)). Agents see it from the next frame. Returns the obstacle, 0 if it can't.
@@ -72,11 +75,11 @@ namespace NavigationFeature
             => Native.AddCylinderObstacle(agentKind, bottom, radius, height);
 
         /// <summary>The corners of a path on the navmesh of an agent kind, from start to end, and how the search ended.</summary>
-        public static Vector3[] FindPath(string agentKind, Vector3 start, Vector3 end, out PathStatus status)
+        public static Vector3[] FindPath(string agentKind, Vector3 start, Vector3 end, out PathStatus status, int agentGroup = 0)
         {
             const int max = 256;
             var floats = new float[max * 3];
-            int count = System.Math.Min(Native.FindPath(agentKind, start, end, floats, max, out int raw), max);
+            int count = System.Math.Min(Native.FindPath(agentKind, start, end, floats, max, out int raw, agentGroup), max);
             status = (PathStatus)raw;
             var points = new Vector3[count];
             for (int i = 0; i < count; i++)
@@ -87,10 +90,10 @@ namespace NavigationFeature
         }
 
         /// <summary>Walks along the navmesh from start towards end. True, and where it stops, if an edge is in the way.</summary>
-        public static bool Raycast(string agentKind, Vector3 start, Vector3 end, out Vector3 hit)
+        public static bool Raycast(string agentKind, Vector3 start, Vector3 end, out Vector3 hit, int agentGroup = 0)
         {
             var floats = new float[3];
-            bool blocked = Native.Raycast(agentKind, start, end, floats);
+            bool blocked = Native.Raycast(agentKind, start, end, floats, agentGroup);
             hit = new Vector3(floats[0], floats[1], floats[2]);
             return blocked;
         }
@@ -104,8 +107,9 @@ namespace NavigationFeature
         /// and agents walk around it, without rebuilding the navmesh, so it is cheap to open and close often. The area
         /// has to be marked over the box when the navmesh is baked. Takes effect from the next frame. Returns the door, 0 if it can't.
         /// </summary>
-        public static uint AddDoor(string agentKind, string area, Vector3 center, Vector3 halfExtents, float yRotation, bool open)
-            => Native.AddDoor(agentKind, area, center, halfExtents, yRotation, open);
+        /// <param name="closedToGroups">Bit g-1 for each agent group g the door is closed to, 0 closes it to every agent.</param>
+        public static uint AddDoor(string agentKind, string area, Vector3 center, Vector3 halfExtents, float yRotation, bool open, uint closedToGroups = 0)
+            => Native.AddDoor(agentKind, area, center, halfExtents, yRotation, open, closedToGroups);
 
         /// <summary>Opens or closes a door.</summary>
         public static bool SetDoorOpen(string agentKind, uint door, bool open) => Native.SetDoorOpen(agentKind, door, open);
@@ -131,6 +135,9 @@ namespace NavigationFeature
             [DllImport("__Internal", EntryPoint = "Nav_SetMaxSpeed")]
             public static extern void SetMaxSpeed(ulong entity, float maxSpeed);
 
+            [DllImport("__Internal", EntryPoint = "Nav_SetAgentGroup")]
+            public static extern void SetAgentGroup(ulong entity, int group);
+
             [DllImport("__Internal", EntryPoint = "Nav_AddBoxObstacle")]
             public static extern uint AddBoxObstacle([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 center, Vector3 halfExtents, float yRotation);
 
@@ -138,15 +145,15 @@ namespace NavigationFeature
             public static extern uint AddCylinderObstacle([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 bottom, float radius, float height);
 
             [DllImport("__Internal", EntryPoint = "Nav_FindPath")]
-            public static extern int FindPath([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 start, Vector3 end, [Out] float[] points, int maxPoints, out int status);
+            public static extern int FindPath([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 start, Vector3 end, [Out] float[] points, int maxPoints, out int status, int agentGroup);
 
             [DllImport("__Internal", EntryPoint = "Nav_Raycast")]
             [return: MarshalAs(UnmanagedType.U1)]
-            public static extern bool Raycast([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 start, Vector3 end, [Out] float[] hit);
+            public static extern bool Raycast([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, Vector3 start, Vector3 end, [Out] float[] hit, int agentGroup);
 
             [DllImport("__Internal", EntryPoint = "Nav_AddDoor")]
             public static extern uint AddDoor([MarshalAs(UnmanagedType.LPUTF8Str)] string agentKind, [MarshalAs(UnmanagedType.LPUTF8Str)] string area,
-                Vector3 center, Vector3 halfExtents, float yRotation, [MarshalAs(UnmanagedType.U1)] bool open);
+                Vector3 center, Vector3 halfExtents, float yRotation, [MarshalAs(UnmanagedType.U1)] bool open, uint closedToGroups);
 
             [DllImport("__Internal", EntryPoint = "Nav_SetDoorOpen")]
             [return: MarshalAs(UnmanagedType.U1)]

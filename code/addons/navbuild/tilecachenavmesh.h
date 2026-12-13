@@ -19,7 +19,8 @@
     burst of big obstacles but never leaves an obstacle out of the navmesh.
 
     Doors close a part of the navmesh without rebuilding it: a door is a box, and its polygons
-    of one area, the ones whose centre is in the box, get the Disabled flag while it is closed.
+    of one area, the ones whose centre is in the box, get the Disabled flag while it is closed,
+    or, for a door closed to some agent groups only, the flags of those groups.
     The area has to be marked when the navmesh is baked, so the door's polygons are apart from
     the ones around them. Opening and closing a door is queued like an obstacle and applied by
     Update; tiles which are rebuilt later get the flags of the doors as they are then.
@@ -87,7 +88,8 @@ public:
     /// remove an obstacle, false if it doesn't exist or the request queue is full
     bool Remove(ObstacleId obstacle);
     /// add a door over the polygons of an area whose centre is in a box turned by yRadians around the vertical axis, returns 0 for an invalid area
-    DoorId AddDoor(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians, unsigned char area, bool open);
+    /// closedToGroups has bit g-1 for agent group g, 0 closes the door to every agent
+    DoorId AddDoor(const Math::vec3& center, const Math::vec3& halfExtents, float yRadians, unsigned char area, bool open, unsigned int closedToGroups = 0);
     /// open or close a door, false if it doesn't exist
     bool SetDoorOpen(DoorId door, bool open);
     /// remove a door, which opens its polygons, false if it doesn't exist
@@ -119,6 +121,8 @@ private:
         float halfExtents[3];
         float cosYaw, sinYaw;
         unsigned char area;
+        /// the flags the polygons get while it is closed
+        unsigned short closedFlags;
         bool open;
         /// the polygons don't have the flags of open yet
         bool dirty;

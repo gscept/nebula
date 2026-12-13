@@ -78,8 +78,8 @@ struct NavPath
     int polygons = 0;
 };
 
-/// a filter with the area costs of the area table, every flag included
-QueryFilter DefaultQueryFilter();
+/// a filter with the area costs of the area table, every flag included but the closed doors, those closed to an agent group too if one is given
+QueryFilter DefaultQueryFilter(int agentGroup = 0);
 /// set the cost of an area by name, false if the area table has no such area
 bool SetAreaCost(QueryFilter& filter, const Util::String& area, float cost);
 
@@ -106,7 +106,8 @@ bool ObstaclesUpToDate(Navigation::NavMeshId navMesh);
 /// a door over the polygons of an area whose centre is in a box turned by yRotation radians around the vertical axis.
 /// While it is closed they get the Disabled flag, which the default filter leaves out, without a tile rebuild. The area
 /// has to be baked in, so the door's polygons are apart. Returns 0 if the navmesh has no tile cache or there is no such area
-DoorId AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::point& center, const Math::vec3& halfExtents, float yRotation, bool open);
+/// closedToGroups has bit g-1 for the agent group g (NavAgent::group) the door is closed to, 0 closes it to every agent
+DoorId AddDoor(Navigation::NavMeshId navMesh, const Util::String& area, const Math::point& center, const Math::vec3& halfExtents, float yRotation, bool open, unsigned int closedToGroups = 0);
 /// open or close a door, false if there is no such door
 bool SetDoorOpen(Navigation::NavMeshId navMesh, DoorId door, bool open);
 /// remove a door, its polygons are open again
