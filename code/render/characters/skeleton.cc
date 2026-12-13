@@ -66,7 +66,8 @@ SkeletonGetBindPose(const SkeletonId id)
 const IndexT 
 SkeletonGetJointIndex(const SkeletonId id, const Util::StringAtom& name)
 {
-    return skeletonAllocator.Get<Skeleton_JointNameMap>(id.id)[name];
+    const Util::HashTable<Util::StringAtom, IndexT>& joints = skeletonAllocator.Get<Skeleton_JointNameMap>(id.id);
+    return joints.Contains(name) ? joints[name] : InvalidIndex;
 }
 
 //------------------------------------------------------------------------------

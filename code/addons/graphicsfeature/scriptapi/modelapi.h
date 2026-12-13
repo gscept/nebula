@@ -3,7 +3,7 @@
 /**
     GraphicsFeature::ScriptApi
 
-    The script facing side of an entity's Model: showing and hiding it, material variants.
+    The script facing side of an entity's Model: showing and hiding it, material variants, joint transforms.
 
     Compiled as an object library the app puts into its executable, like the animation api.
 
@@ -26,6 +26,10 @@ NEBULA_EXPORT bool Model_SetVisible(uint64_t entity, bool visible);
 /// its extension ("_team0"), where that variant exists; an empty suffix goes back to the model's own materials.
 /// Returns how many nodes draw the asked for material, or -1 while the model is still loading
 NEBULA_EXPORT int Model_SetMaterialVariant(uint64_t entity, const char* suffix);
+/// the animated transform of a joint of the entity's character in model space, relative to the entity, as the
+/// last animation update left it. Writes 16 floats, column major, to out.
+/// Returns false without a character, while its skeleton is still loading, or when it has no joint of that name
+NEBULA_EXPORT bool Model_GetJointTransform(uint64_t entity, const char* joint, float* out);
 
 } // namespace ScriptApi
 } // namespace GraphicsFeature

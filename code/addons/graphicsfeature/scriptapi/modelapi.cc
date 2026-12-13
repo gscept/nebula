@@ -7,6 +7,8 @@
 #include "game/world.h"
 #include "graphicsfeature/components/model.h"
 #include "models/modelcontext.h"
+#include "characters/charactercontext.h"
+#include "characters/skeleton.h"
 #include "models/nodes/shaderstatenode.h"
 #include "resources/resourceserver.h"
 #include "materials/material.h"
@@ -146,6 +148,42 @@ Model_SetMaterialVariant(uint64_t entity, const char* suffix)
         changed++;
     }
     return changed;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The scaled palette is the joints in model space, before the inverse bind pose, which is where an attachment
+    goes: a sword at the hand joint is placed by that joint's matrix. It stays in model space, relative to the
+    entity, so a child entity (Game::HTransform) can take it as its local transform and move with the entity
+    without waiting for the model's transform to catch up
+*/
+bool
+Model_GetJointTransform(uint64_t entity, const char* joint, float* out)
+{
+    const Game::Entity e = Game::Entity::FromId(entity);
+    Game::World* world = Game::GetWorld(e.world);
+    if (world == nullptr || joint == nullptr || out == nullptr || !world->IsValid(e) || !world->HasComponent<Model>(e))
+    {
+        return false;
+    }
+    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<Model>(e).graphicsEntityId;
+    if (id == Graphics::InvalidGraphicsEntityId || !Characters::CharacterContext::IsEntityRegistered(id))
+    {
+        return false;
+    }
+    const Characters::SkeletonId skeleton = Characters::CharacterContext::GetSkeleton(id);
+    if (skeleton == Characters::InvalidSkeletonId)
+    {
+        return false;
+    }
+    const IndexT index = Characters::SkeletonGetJointIndex(skeleton, joint);
+    const Util::FixedArray<Math::mat4>& joints = Characters::CharacterContext::GetJointTransforms(id);
+    if (index == InvalidIndex || index >= joints.Size())
+    {
+        return false;
+    }
+    joints[index].storeu(out);
+    return true;
 }
 
 } // namespace ScriptApi

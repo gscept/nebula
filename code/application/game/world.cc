@@ -2051,7 +2051,9 @@ World::SetComponentValue(Game::Entity entity, Game::ComponentId component, void*
     {
         if (component == Game::GetComponentId<Game::HTransform>())
         {
-            this->hierarchy->SetLocalTransform(entity);
+            // the write may name another parent (a script hanging an entity under another one), which relinks
+            // it; with the same parent this only computes it, like a local transform write
+            this->hierarchy->SetParent(entity, reinterpret_cast<Game::HTransform*>(valuePtr)->parent);
         }
         else if (component == Game::GetComponentId<Game::Position>() ||
                  component == Game::GetComponentId<Game::Orientation>() ||

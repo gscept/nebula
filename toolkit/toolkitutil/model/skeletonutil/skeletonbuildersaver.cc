@@ -113,7 +113,13 @@ SkeletonBuilderSaver::WriteJoints(const Ptr<IO::Stream>& stream, const ToolkitUt
         {
             const auto& joint = builder->joints[jointIndex];
             Nsk3Joint nsk3Joint;
-            joint->name.CopyToBuffer(&(nsk3Joint.name[0]), sizeof(nsk3Joint.name));
+            Memory::Clear(&nsk3Joint, sizeof(nsk3Joint));
+            // the name fills the field without a terminator when it is as long, a longer one is cut
+            if (joint->name.Length() > Nsk3JointNameLength)
+            {
+                n_warning("Skeleton joint name '%s' is longer than %d characters, it is cut\n", joint->name.AsCharPtr(), Nsk3JointNameLength);
+            }
+            Memory::Copy(joint->name.AsCharPtr(), nsk3Joint.name, Math::min(joint->name.Length(), (SizeT)Nsk3JointNameLength));
             nsk3Joint.index = joint->index;
             nsk3Joint.parent = joint->parent;
             Math::affine(joint->bind.scale, joint->bind.rotation, joint->bind.position).storeu(nsk3Joint.bind);

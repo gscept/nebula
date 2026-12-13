@@ -45,7 +45,7 @@ const Util::FixedArray<CharacterJoint>& SkeletonGetJoints(const SkeletonId id);
 
 /// get bind pose
 const Util::FixedArray<Math::mat4>& SkeletonGetBindPose(const SkeletonId id);
-/// get joint index
+/// get joint index, InvalidIndex if the skeleton has no joint of that name
 const IndexT SkeletonGetJointIndex(const SkeletonId id, const Util::StringAtom& name);
 /// Get idle samples
 const Util::FixedArray<Math::vec4>& SkeletonGetIdleSamples(const SkeletonId id);

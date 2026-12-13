@@ -3,11 +3,12 @@
 //  (C) 2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 using System.Runtime.InteropServices;
+using Nebula;
 using Nebula.Game;
 
 namespace GraphicsFeature
 {
-    /// <summary>Entity models: showing and hiding them, material variants (Model is the component).</summary>
+    /// <summary>Entity models: showing and hiding them, material variants, joint transforms (Model is the component).</summary>
     public static class Models
     {
         /// <summary>
@@ -25,8 +26,25 @@ namespace GraphicsFeature
         /// </summary>
         public static int SetMaterialVariant(Entity entity, string suffix) => Native.SetMaterialVariant(entity.Id, suffix ?? "");
 
+        /// <summary>
+        /// The animated transform of a joint of the entity's character in model space, relative to the entity, as
+        /// the last animation update left it: the local transform (Game.HTransform) of an attachment on that joint.
+        /// False without a character, while its skeleton is still loading, or when it has no joint of that name.
+        /// </summary>
+        public static unsafe bool GetJointTransform(Entity entity, string joint, out Matrix transform)
+        {
+            Matrix result = default;
+            bool found = Native.GetJointTransform(entity.Id, joint, (float*)&result);
+            transform = result;
+            return found;
+        }
+
         private static class Native
         {
+            [DllImport("__Internal", EntryPoint = "Model_GetJointTransform")]
+            [return: MarshalAs(UnmanagedType.U1)]
+            public static extern unsafe bool GetJointTransform(ulong entity, [MarshalAs(UnmanagedType.LPUTF8Str)] string joint, float* transform);
+
             [DllImport("__Internal", EntryPoint = "Model_SetMaterialVariant")]
             public static extern int SetMaterialVariant(ulong entity, [MarshalAs(UnmanagedType.LPUTF8Str)] string suffix);
 

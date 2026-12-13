@@ -73,13 +73,20 @@ SkeletonLoader::InitializeResource(const ResourceLoadJob& job, const Ptr<IO::Str
                 else
                     joints[jointIndex].parentJoint = nullptr;
 
+                // at most the field's length: a name that fills it has no terminator
+                SizeT nameLength = 0;
+                while (nameLength < Nsk3JointNameLength && joint->name[nameLength] != 0)
+                    nameLength++;
+                Util::String name;
+                name.Set(joint->name, nameLength);
+
 #if NEBULA_DEBUG
-                joints[jointIndex].name = joint->name;
+                joints[jointIndex].name = name;
 #endif
 
                 // setup bind pose and mapping
                 bindPoses[jointIndex].loadu(joint->bind);
-                jointIndexMap.Add(joint->name, jointIndex);
+                jointIndexMap.Add(name, jointIndex);
 
                 idleSamples[jointIndex * 3 + 0].loadu(joint->translation);
                 idleSamples[jointIndex * 3 + 0].w = 0.0f;
