@@ -177,6 +177,13 @@ namespace Nebula
 
             [DllImport("__Internal", EntryPoint = "TimeGetGlobalTimeFactor")]
             public static extern float GetGlobalTimeFactor();
+
+            [DllImport("__Internal", EntryPoint = "AppRequestQuit")]
+            public static extern void RequestQuit();
+
+            [DllImport("__Internal", EntryPoint = "AppQuitRequested")]
+            [return: MarshalAs(UnmanagedType.U1)]
+            public static extern bool QuitRequested();
         }
 
         public class NebulaApp
@@ -194,6 +201,22 @@ namespace Nebula
             {
                 this.isRunning = false;
             }
+
+            /// <summary>
+            /// Ask the application to quit at the end of the frame. The game loop unwinds on its
+            /// own, so the feature units deactivate and this app sees its OnShutdown.
+            /// </summary>
+            public void RequestQuit()
+            {
+                NebulaApiV1.RequestQuit();
+            }
+
+            /// <summary>
+            /// True once a quit has been requested, the app's own or a window close. The frame
+            /// loop still runs when this first reads true, so it is the last point where the
+            /// world can still be read before the shutdown tears it down.
+            /// </summary>
+            public bool QuitRequested => NebulaApiV1.QuitRequested();
 
             internal void Resume()
             {

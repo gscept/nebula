@@ -354,6 +354,13 @@ String::Strip(const String& charSet)
 IndexT
 String::FindStringIndex(const String& s, IndexT startIndex) const
 {
+    // an empty string holds no substring at any index, same answer FindCharIndex gives.
+    // Without this the assert below fires on the common call pattern of searching a
+    // string that happened to come out empty
+    if (this->strLen == 0)
+    {
+        return InvalidIndex;
+    }
     n_assert(startIndex < this->strLen);
     n_assert(s.IsValid());
     IndexT i;

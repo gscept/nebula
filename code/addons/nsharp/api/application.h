@@ -50,6 +50,22 @@ NEBULA_EXPORT float CVarGetFloat(const char* name, float defaultValue);
 */
 NEBULA_EXPORT int CVarGetString(const char* name, char* buffer, int bufferSize);
 
+//------------------------------------------------------------------------------
+/**
+    Ask the running application to quit at the end of the frame, the same request a window
+    close makes. The game loop unwinds on its own, so feature units deactivate and the
+    application shuts down through its own path rather than through a kill.
+*/
+NEBULA_EXPORT void AppRequestQuit();
+
+//------------------------------------------------------------------------------
+/**
+    True once a quit has been requested, either through AppRequestQuit or the window close.
+    The frame loop is still running when this first reads true, which is the last safe point
+    for a game to finish its own business, like writing a save, before the shutdown begins.
+*/
+NEBULA_EXPORT bool AppQuitRequested();
+
 } // namespace Api
 
 } // namespace Scripting

@@ -55,7 +55,6 @@ CVarCreate(CVarCreateInfo const& info)
     n_assert2(!Util::String(info.name).ContainsCharFromSet(" "), "CVar name cannot contain spaces.");
         
     ptr->name = info.name;
-    ptr->value.type = info.type;
     ptr->modified = false;
     if (info.description != nullptr)
     {
@@ -63,7 +62,38 @@ CVarCreate(CVarCreateInfo const& info)
     }
     if (needsInit)
     {
+        ptr->value.type = info.type;
         CVarParseWrite(ptr, info.defaultValue);
+    }
+    else if (ptr->value.type != info.type)
+    {
+        // The type and the value share one tagged union. Changing only the type would leave the
+        // old value read back as the wrong kind, a float's bits handed out as a pointer among
+        // them. Carry the current value over as text, so re-declaring a cvar keeps its value.
+        Util::String text;
+        switch (ptr->value.type)
+        {
+        case CVar_Int:
+            text.Format("%d", ptr->value.i);
+            break;
+        case CVar_Float:
+            text.Format("%g", ptr->value.f);
+            break;
+        case CVar_String:
+            if (ptr->value.cstr != nullptr)
+            {
+                text = ptr->value.cstr;
+                Memory::Free(Memory::HeapType::StringDataHeap, ptr->value.cstr);
+            }
+            break;
+        default:
+            break;
+        }
+        // Clear the value slot before switching: a number's bits would otherwise be freed as if
+        // they were a string allocation, and read back as a stale pointer.
+        ptr->value.cstr = nullptr;
+        ptr->value.type = info.type;
+        CVarParseWrite(ptr, text.AsCharPtr());
     }
     return ptr;
 }

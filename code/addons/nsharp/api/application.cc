@@ -7,6 +7,7 @@
 #include "io/assignregistry.h"
 #include "io/uri.h"
 #include "core/cvar.h"
+#include "appgame/gameapplication.h"
 
 namespace Scripting
 {
@@ -97,6 +98,25 @@ CVarGetString(const char* name, char* buffer, int bufferSize)
         buffer[copy] = 0;
     }
     return length;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+AppRequestQuit()
+{
+    if (App::GameApplication::HasInstance())
+        App::GameApplication::Instance()->SetQuitRequested(true);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+AppQuitRequested()
+{
+    return App::GameApplication::HasInstance() && App::GameApplication::Instance()->IsQuitRequested();
 }
 
 } // namespace Api

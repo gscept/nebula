@@ -116,6 +116,11 @@ StringTest::Run()
     VERIFY(str.FindStringIndex("string", 12) == 32);
     VERIFY(str.FindStringIndex("rotten", 0) == -1);
 
+    // FindStringIndex on an empty string: no substring at any index, and no assert.
+    // (MSBuild output lines feed this call, and those come out empty.)
+    str = "";
+    VERIFY(str.FindStringIndex(": error ", 0) == -1);
+
     // FindCharIndex
     str = "ABCDEFGHIJKJIHGFEDCBA";
     VERIFY(str.FindCharIndex('G', 0) == 6);

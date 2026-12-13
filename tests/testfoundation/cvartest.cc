@@ -63,6 +63,45 @@ CVarTest::Run()
     const char* newStr = "Testing, testing... Everything seems to be in order.";
     CVarWriteString(strVar, newStr);
     VERIFY(0 == Util::String::StrCmp(newStr, CVarReadString(strVar)));
+
+    // Re-declaring an existing cvar with another type must carry the value across. Writing only
+    // the type tag left the old value to be read as the wrong kind, a float's bits handed back
+    // as a string pointer, which crashes whoever reads it.
+    CVarCreateInfo asFloat;
+    asFloat.name = "testRedeclare";
+    asFloat.defaultValue = "1.5";
+    asFloat.type = CVar_Float;
+    CVar* redeclared = CVarCreate(asFloat);
+    VERIFY(1.5f == CVarReadFloat(redeclared));
+
+    CVarCreateInfo asInt;
+    asInt.name = "testRedeclare";
+    asInt.defaultValue = "0";
+    asInt.type = CVar_Int;
+    redeclared = CVarCreate(asInt);
+    VERIFY(1 == CVarReadInt(redeclared)); // 1.5 carried across and parsed as int
+
+    CVarCreateInfo againSameType;
+    againSameType.name = "testRedeclare";
+    againSameType.defaultValue = "7";
+    againSameType.type = CVar_Int;
+    redeclared = CVarCreate(againSameType);
+    VERIFY(1 == CVarReadInt(redeclared)); // same type re-declaration keeps the value set
+
+    CVarCreateInfo asString;
+    asString.name = "testRedeclare";
+    asString.defaultValue = "";
+    asString.type = CVar_String;
+    redeclared = CVarCreate(asString);
+    VERIFY(0 == Util::String::StrCmp("1", CVarReadString(redeclared))); // the number, as text
+
+    CVarWriteString(redeclared, "stored");
+    CVarCreateInfo backToFloat;
+    backToFloat.name = "testRedeclare";
+    backToFloat.defaultValue = "0";
+    backToFloat.type = CVar_Float;
+    redeclared = CVarCreate(backToFloat);
+    VERIFY(0.0f == CVarReadFloat(redeclared)); // unparseable text falls back to 0, and the old string is gone, not leaked or freed as a number
 }
 
 }; 

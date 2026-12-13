@@ -476,5 +476,25 @@ WorldUnloadScene(uint32_t worldId, uint64_t scene)
     world->UnloadScene(Ptr<Game::PackedScene>(reinterpret_cast<Game::PackedScene*>(uintptr_t(scene))));
 }
 
+//------------------------------------------------------------------------------
+/**
+*/
+int
+AtomReadString(const void* atomValue, char* buffer, int bufferSize)
+{
+    if (atomValue == nullptr)
+        return 0;
+    // a Util::StringAtom in component data is the interned text pointer
+    const Util::String text(reinterpret_cast<const char*>(atomValue));
+    const int length = text.Length();
+    if (buffer != nullptr && bufferSize > 0)
+    {
+        const int copy = length < bufferSize - 1 ? length : bufferSize - 1;
+        Memory::Copy(text.AsCharPtr(), buffer, copy);
+        buffer[copy] = 0;
+    }
+    return length;
+}
+
 } // namespace Api
 } // namespace Scripting

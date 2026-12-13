@@ -84,6 +84,29 @@ namespace Nebula
         {
             // represented in native code as Util::StringAtom
             public readonly IntPtr descriptor;
+
+            [DllImport("__Internal", EntryPoint = "AtomReadString")]
+            private static extern int ReadStringNative(IntPtr atomValue, byte[] buffer, int bufferSize);
+
+            /// <summary>
+            /// The text the atom stands for. Empty for an atom that holds nothing. This builds a string,
+            /// so it belongs on setup and log paths, not in a frame loop.
+            /// </summary>
+            public string AsString()
+            {
+                if (this.descriptor == IntPtr.Zero)
+                {
+                    return "";
+                }
+                byte[] buffer = new byte[128];
+                int length = ReadStringNative(this.descriptor, buffer, buffer.Length);
+                if (length >= buffer.Length)
+                {
+                    buffer = new byte[length + 1];
+                    length = ReadStringNative(this.descriptor, buffer, buffer.Length);
+                }
+                return System.Text.Encoding.UTF8.GetString(buffer, 0, length);
+            }
         }
     }
 }

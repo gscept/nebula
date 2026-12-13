@@ -136,7 +136,7 @@ namespace Nebula
             Nebula.Runtime.OverrideNebulaApp(this.application);
             if (resume)
             {
-                this.application.Resume();
+                Nebula.Runtime.ResumeApp();
             }
             else
             {

@@ -176,6 +176,15 @@ NEBULA_EXPORT void PackedSceneRelease(uint64_t scene);
 */
 NEBULA_EXPORT void WorldUnloadScene(uint32_t worldId, uint64_t scene);
 
+/**
+    Read the text of a component's string atom field. The bytes of a Util::StringAtom stored in component
+    data are the interned text pointer, so this takes that pointer (the descriptor field of a managed
+    component struct) and writes the text into buffer as UTF-8 with a terminating zero. Returns the length
+    the text needs without the zero, which can be more than the buffer holds; the caller then asks again
+    with a bigger one. Returns 0 when the atom is empty.
+*/
+NEBULA_EXPORT int AtomReadString(const void* atomValue, char* buffer, int bufferSize);
+
 } // namespace Api
 
 } // namespace Scripting

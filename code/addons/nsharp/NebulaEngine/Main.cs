@@ -27,6 +27,7 @@ namespace Nebula
         {
             public NebulaApp App = new NebulaApp();
             public bool EngineSetup;
+            public bool Closed;
         }
         private static readonly RuntimeData runtimeData = new RuntimeData();
         private static bool faultHandlersRegistered;
@@ -57,7 +58,13 @@ namespace Nebula
         {
             RegisterFaultHandlers();
 
-            NativeLibrary.SetDllImportResolver(currentAssembly, Nebula.Runtime.ImportResolver);
+            try
+            {
+                NativeLibrary.SetDllImportResolver(currentAssembly, Nebula.Runtime.ImportResolver);
+            }
+            catch (InvalidOperationException)
+            {
+            }
 
             Nebula.Game.ComponentManager componentManager = Nebula.Game.ComponentManager.Instance;
 
@@ -111,6 +118,10 @@ namespace Nebula
         /// </summary>
         public static void Start()
         {
+            // A fresh application is openable again: the hot reload path closes the old app
+            // through GamePluginContext.Unload, and a new app that never cleared the flag
+            // would miss its OnShutdown when the game later quits for real
+            runtimeData.Closed = false;
             runtimeData.App.OnStart();
         }
 
@@ -119,7 +130,22 @@ namespace Nebula
         /// </summary>
         public static void Close()
         {
+            // The native side can hand the exit entry more than once on the shutdown path,
+            // and OnShutdown is a one-time lifecycle call
+            if (runtimeData.Closed)
+            {
+                return;
+            }
+            runtimeData.Closed = true;
             runtimeData.App.OnShutdown();
+        }
+
+        internal static void ResumeApp()
+        {
+            // Same reasoning as Start: the reload closed the old app, and the app that takes
+            // its place has to be able to see its OnShutdown at the next real quit
+            runtimeData.Closed = false;
+            runtimeData.App.Resume();
         }
 
         public static void OnBeginFrame()
@@ -230,6 +256,8 @@ namespace NebulaEngine
         {
             try
             {
+                Nebula.Runtime.Close();
+
 #if NEBULA_HOTRELOAD
                 if (hotReloadManager != null)
                 {
