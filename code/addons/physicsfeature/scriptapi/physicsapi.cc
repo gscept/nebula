@@ -10,6 +10,7 @@
 #include "physicsfeature/managers/physicsmanager.h"
 #include "physics/actorcontext.h"
 #include "physics/charactercontext.h"
+#include "physics/jointcontext.h"
 #include "physics/scenequery.h"
 #include "physics/utils.h"
 #include "game/world.h"
@@ -612,6 +613,55 @@ Physics_SetCharacterHeight(uint32_t characterId, float newHeight)
         return;
 
     Physics::CharacterContext::SetCharacterHeight(id, newHeight);
+}
+
+//------------------------------------------------------------------------------
+/**
+    A joint id a script hands in can name a joint which broke or was rebuilt since the script read it, so it
+    is checked against the pool like an actor id.
+*/
+bool
+Physics_IsJointValid(uint32_t jointId)
+{
+    return Physics::JointContext::IsValid(Physics::ConstraintId(jointId));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+float
+Physics_GetJointAngle(uint32_t jointId)
+{
+    Physics::ConstraintId const id(jointId);
+    if (!Physics::JointContext::IsValid(id))
+    {
+        return 0.0f;
+    }
+
+    if (Physics::JointContext::GetJoint(id).desc.type == Physics::JointType_Distance)
+    {
+        return 0.0f;
+    }
+
+    return Math::rad2deg(Physics::JointContext::GetTwistAngle(id));
+}
+
+//------------------------------------------------------------------------------
+/**
+    The entity names its world, so a script working in any world reaches the right one. An entity which is
+    gone is ignored, like the other calls ignore an id which names nothing.
+*/
+void
+Physics_MarkComponentChanged(uint64_t entity, uint32_t componentId)
+{
+    Game::Entity const e = Game::Entity::FromId(entity);
+    Game::World* world = Game::GetWorld(e.world);
+    if (world == nullptr || !world->IsValid(e))
+    {
+        return;
+    }
+
+    PhysicsFeature::PhysicsManager::MarkComponentChange(world, e, Game::ComponentId(componentId));
 }
 
 } // namespace ScriptApi

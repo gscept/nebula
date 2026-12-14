@@ -12,8 +12,15 @@
 #include "physics/callbacks.h"
 #include "ids/idgenerationpool.h"
 #include "util/set.h"
+#include "system/library.h"
 
 #define MAX_SHAPE_OVERLAPS 256
+
+namespace physx
+{
+class PxOmniPvd;
+}
+class OmniPvdSocketStream;
 
 namespace Physics
 {
@@ -25,6 +32,10 @@ public:
     physx::PxPhysics * physics;
     physx::PxPvd *pvd;
     physx::PxPvdTransport *transport;
+    /// OmniPVD streaming to opvd-viewer, when one was listening at startup
+    physx::PxOmniPvd* omniPvd;
+    OmniPvdSocketStream* omniPvdStream;
+    System::Library omniPvdRuntime;
     Util::Delegate<void(ActorId*, SizeT)> onSleepCallback;
     Util::Delegate<void(ActorId*, SizeT)> onWakeCallback;
     Physics::Allocator allocator;
@@ -65,10 +76,14 @@ public:
     void ConnectPVD();
     /// disconnect from pvd again
     void DisconnectPVD();
+    /// connect to opvd-viewer and create OmniPVD if it answers, must happen before PxCreatePhysics
+    bool SetupOmniPvd(Util::String const& address);
+    /// send what OmniPVD recorded during the last step
+    void FlushOmniPvd();
 
     /// these are implementations of PxSimulationEventCallback
     ///
-    void onConstraintBreak(physx::PxConstraintInfo* constraints, physx::PxU32 count) {}
+    void onConstraintBreak(physx::PxConstraintInfo* constraints, physx::PxU32 count);
     ///
     void onWake(physx::PxActor** actors, physx::PxU32 count);
     ///

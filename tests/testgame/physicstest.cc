@@ -15,6 +15,8 @@
 #include "memdb/attributeregistry.h"
 #include "physics/actorcontext.h"
 #include "physics/charactercontext.h"
+#include "physics/jointcontext.h"
+#include "PxPhysicsAPI.h"
 
 namespace Test
 {
@@ -709,6 +711,304 @@ PhysicsManagerTest::Run()
         VERIFY(Physics::ActorContext::GetShape(Physics::ShapeId(handle.shapeId)).isTrigger);
 
         world->DeleteEntity(marker);
+        StepPhysicsFrames(1);
+    }
+
+    // Joint components build their joints in the same pass as the bodies they join
+    {
+        // A hinge motor on a body without gravity turns it around the hinge axis. The axis is Z, so the
+        // body turns around world Z by the right hand rule
+        Game::Entity const wheel = world->CreateEntity();
+        world->SetComponent<Game::Position>(wheel, Game::Position(100.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(wheel, Game::Orientation(Math::quat()));
+        PhysicsFeature::Rigidbody* wheelBody = world->AddComponent<PhysicsFeature::Rigidbody>(wheel);
+        wheelBody->useGravity = false;
+        world->AddComponent<PhysicsFeature::BoxCollider>(wheel);
+        PhysicsFeature::HingeJoint* hinge = world->AddComponent<PhysicsFeature::HingeJoint>(wheel);
+        hinge->axis = Math::vec3(0.0f, 0.0f, 1.0f);
+        hinge->useMotor = true;
+        hinge->motorVelocity = 90.0f;
+        hinge->motorForce = 1000.0f;
+
+        StepPhysicsFrames(1);
+        Physics::ConstraintId const hingeId(world->GetComponent<PhysicsFeature::HingeJoint>(wheel).jointId);
+        VERIFY(Physics::JointContext::IsValid(hingeId));
+        VERIFY(PendingOf(world, wheel) == 0);
+        VERIFY(Physics::JointContext::GetJoint(hingeId).desc.actor.id == BodyActorOf(world, wheel).id);
+
+        StepPhysicsFrames(30);
+        Math::vector const spin = Physics::ActorContext::GetAngularVelocity(BodyActorOf(world, wheel));
+        VERIFY(Math::nearequal(spin.z, Math::deg2rad(90.0f), 0.05f));
+        VERIFY(Math::nearequal(spin.x, 0.0f, 0.01f));
+        VERIFY(Math::nearequal(spin.y, 0.0f, 0.01f));
+        // 31 steps at a quarter turn per second
+        float const wheelAngle = Physics::JointContext::GetTwistAngle(hingeId);
+        VERIFY(wheelAngle > 0.75f && wheelAngle < 0.85f);
+
+        // A pendulum hinged a meter to the side of its center swings down, and stays a meter from the pivot
+        Game::Entity const pendulum = world->CreateEntity();
+        world->SetComponent<Game::Position>(pendulum, Game::Position(110.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(pendulum, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::Rigidbody>(pendulum);
+        world->AddComponent<PhysicsFeature::BoxCollider>(pendulum);
+        PhysicsFeature::HingeJoint* pivot = world->AddComponent<PhysicsFeature::HingeJoint>(pendulum);
+        pivot->anchor = Math::vec3(-1.0f, 0.0f, 0.0f);
+        pivot->axis = Math::vec3(0.0f, 0.0f, 1.0f);
+
+        StepPhysicsFrames(20);
+        Math::vec3 const swung = world->GetComponent<Game::Position>(pendulum);
+        VERIFY(swung.y < -0.2f);
+        VERIFY(Math::nearequal(Math::length(swung - Math::vec3(109.0f, 0.0f, 0.0f)), 1.0f, 0.02f));
+        VERIFY(Math::nearequal(swung.z, 0.0f, 0.01f));
+
+        // A fixed joint holds a body with gravity to a static body two meters away
+        Game::Entity const post = world->CreateEntity();
+        world->SetComponent<Game::Position>(post, Game::Position(120.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(post, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::StaticBody>(post);
+        world->AddComponent<PhysicsFeature::BoxCollider>(post);
+
+        Game::Entity const sign = world->CreateEntity();
+        world->SetComponent<Game::Position>(sign, Game::Position(122.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(sign, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::Rigidbody>(sign);
+        world->AddComponent<PhysicsFeature::BoxCollider>(sign);
+        PhysicsFeature::FixedJoint* weld = world->AddComponent<PhysicsFeature::FixedJoint>(sign);
+        weld->connectedBody = post;
+
+        StepPhysicsFrames(30);
+        Physics::ConstraintId const weldId(world->GetComponent<PhysicsFeature::FixedJoint>(sign).jointId);
+        VERIFY(Physics::JointContext::IsValid(weldId));
+        VERIFY(Physics::JointContext::GetJoint(weldId).desc.connectedActor.id == BodyActorOf(world, post).id);
+        VERIFY(Math::nearequal(world->GetComponent<Game::Position>(sign).y, 0.0f, 0.01f));
+
+        // The connected body is rebuilt as another kind of actor, which releases the joints attached to it.
+        // The joint is built again on the new actor in the same pass
+        Game::Entity const hook = world->CreateEntity();
+        world->SetComponent<Game::Position>(hook, Game::Position(130.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(hook, Game::Orientation(Math::quat()));
+        PhysicsFeature::Rigidbody* hookBody = world->AddComponent<PhysicsFeature::Rigidbody>(hook);
+        hookBody->useGravity = false;
+        world->AddComponent<PhysicsFeature::BoxCollider>(hook);
+
+        Game::Entity const load = world->CreateEntity();
+        world->SetComponent<Game::Position>(load, Game::Position(130.0f, -2.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(load, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::Rigidbody>(load);
+        world->AddComponent<PhysicsFeature::BoxCollider>(load);
+        PhysicsFeature::DistanceJoint* rope = world->AddComponent<PhysicsFeature::DistanceJoint>(load);
+        rope->connectedBody = hook;
+        rope->maxDistance = 2.0f;
+        rope->stiffness = 0.0f;
+        rope->autoConnectedAnchor = false;
+
+        StepPhysicsFrames(1);
+        Physics::ActorId const oldHook = BodyActorOf(world, hook);
+        VERIFY(Physics::JointContext::IsValid(Physics::ConstraintId(world->GetComponent<PhysicsFeature::DistanceJoint>(load).jointId)));
+
+        PhysicsFeature::Rigidbody staticHook = world->GetComponent<PhysicsFeature::Rigidbody>(hook);
+        staticHook.actorType = PhysicsFeature::ActorType::Static;
+        world->SetComponent(hook, staticHook);
+        PhysicsFeature::PhysicsManager::MarkBodyChanged(world, hook);
+        StepPhysicsFrames(1);
+
+        VERIFY(!Physics::ActorContext::IsValid(oldHook));
+        Physics::ConstraintId const ropeId(world->GetComponent<PhysicsFeature::DistanceJoint>(load).jointId);
+        VERIFY(Physics::JointContext::IsValid(ropeId));
+        VERIFY(Physics::JointContext::GetJoint(ropeId).desc.connectedActor.id == BodyActorOf(world, hook).id);
+        VERIFY(PendingOf(world, load) == 0);
+
+        // Without an automatic anchor the connected anchor is the origin of the hook, so the rope holds the load
+        // two meters below it
+        StepPhysicsFrames(30);
+        float const ropeLength = Math::length(world->GetComponent<Game::Position>(load) - Math::vec3(130.0f, 0.0f, 0.0f));
+        VERIFY(ropeLength < 2.05f);
+        VERIFY(ropeLength > 1.9f);
+
+        // A joint too weak for its load breaks. The component keeps its values and says that it broke
+        Game::Entity const weak = world->CreateEntity();
+        world->SetComponent<Game::Position>(weak, Game::Position(140.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(weak, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::Rigidbody>(weak);
+        world->AddComponent<PhysicsFeature::BoxCollider>(weak);
+        PhysicsFeature::FixedJoint* glue = world->AddComponent<PhysicsFeature::FixedJoint>(weak);
+        glue->breakForce = 0.5f;
+
+        StepPhysicsFrames(5);
+        PhysicsFeature::FixedJoint brokenGlue = world->GetComponent<PhysicsFeature::FixedJoint>(weak);
+        VERIFY(brokenGlue.broken);
+        VERIFY(brokenGlue.jointId == Ids::InvalidId32);
+        VERIFY(Physics::ActorContext::GetActor(BodyActorOf(world, weak)).joints.IsEmpty());
+
+        // A joint which broke stays broken through other changes, and is built again once the field is cleared
+        PhysicsFeature::PhysicsManager::MarkJointChanged(world, weak);
+        StepPhysicsFrames(1);
+        VERIFY(world->GetComponent<PhysicsFeature::FixedJoint>(weak).jointId == Ids::InvalidId32);
+
+        brokenGlue.broken = false;
+        brokenGlue.breakForce = 0.0f;
+        world->SetComponent(weak, brokenGlue);
+        PhysicsFeature::PhysicsManager::MarkComponentChange(world, weak, Game::GetComponentId<PhysicsFeature::FixedJoint>());
+        StepPhysicsFrames(1);
+        VERIFY(Physics::JointContext::IsValid(Physics::ConstraintId(world->GetComponent<PhysicsFeature::FixedJoint>(weak).jointId)));
+
+        // Removing the component releases its joint
+        world->RemoveComponent<PhysicsFeature::HingeJoint>(wheel);
+        StepPhysicsFrames(1);
+        VERIFY(!Physics::JointContext::IsValid(hingeId));
+        VERIFY(Physics::ActorContext::GetActor(BodyActorOf(world, wheel)).joints.IsEmpty());
+
+        // Deleting the connected entity releases the joint, and the body it held falls
+        world->DeleteEntity(post);
+        StepPhysicsFrames(2);
+        VERIFY(!Physics::JointContext::IsValid(weldId));
+        VERIFY(world->GetComponent<PhysicsFeature::FixedJoint>(sign).jointId == Ids::InvalidId32);
+        StepPhysicsFrames(20);
+        VERIFY(world->GetComponent<Game::Position>(sign).y < -0.2f);
+
+        // Deleting the entity of a joint releases it with its actor
+        Physics::ConstraintId const pivotId(world->GetComponent<PhysicsFeature::HingeJoint>(pendulum).jointId);
+        VERIFY(Physics::JointContext::IsValid(pivotId));
+        world->DeleteEntity(pendulum);
+        StepPhysicsFrames(1);
+        VERIFY(!Physics::JointContext::IsValid(pivotId));
+
+        world->DeleteEntity(wheel);
+        world->DeleteEntity(sign);
+        world->DeleteEntity(hook);
+        world->DeleteEntity(load);
+        world->DeleteEntity(weak);
+        StepPhysicsFrames(1);
+        VERIFY(!Physics::JointContext::IsValid(ropeId));
+    }
+
+    // A constant force pushes its body on every physics step. The bodies weigh 2 kg and are one meter cubes, so
+    // the moment of inertia is 2 / 6, and 30 steps are half a second
+    {
+        // a world space force of 4 N and a torque of 1 Nm add 1 m/s and 1.5 rad/s in half a second
+        Game::Entity const lift = world->CreateEntity();
+        world->SetComponent<Game::Position>(lift, Game::Position(300.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(lift, Game::Orientation(Math::quat()));
+        PhysicsFeature::Rigidbody* liftBody = world->AddComponent<PhysicsFeature::Rigidbody>(lift);
+        liftBody->mass = 2.0f;
+        liftBody->useGravity = false;
+        world->AddComponent<PhysicsFeature::BoxCollider>(lift);
+        PhysicsFeature::ConstantForce* liftForce = world->AddComponent<PhysicsFeature::ConstantForce>(lift);
+        liftForce->force = Math::vec3(0.0f, 4.0f, 0.0f);
+        liftForce->torque = Math::vec3(0.0f, 0.0f, 1.0f);
+
+        // the relative force is along the body's X, which a quarter turn around Z points up
+        Game::Entity const pushed = world->CreateEntity();
+        world->SetComponent<Game::Position>(pushed, Game::Position(310.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(pushed, Game::Orientation(Math::rotationquataxis(Math::vec3(0.0f, 0.0f, 1.0f), Math::deg2rad(90.0f))));
+        PhysicsFeature::Rigidbody* pushedBody = world->AddComponent<PhysicsFeature::Rigidbody>(pushed);
+        pushedBody->mass = 2.0f;
+        pushedBody->useGravity = false;
+        world->AddComponent<PhysicsFeature::BoxCollider>(pushed);
+        world->AddComponent<PhysicsFeature::ConstantForce>(pushed)->relativeForce = Math::vec3(4.0f, 0.0f, 0.0f);
+
+        // the relative torque is around the body's Y, which a quarter turn around X points along Z
+        Game::Entity const spun = world->CreateEntity();
+        world->SetComponent<Game::Position>(spun, Game::Position(320.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(spun, Game::Orientation(Math::rotationquataxis(Math::vec3(1.0f, 0.0f, 0.0f), Math::deg2rad(90.0f))));
+        PhysicsFeature::Rigidbody* spunBody = world->AddComponent<PhysicsFeature::Rigidbody>(spun);
+        spunBody->mass = 2.0f;
+        spunBody->useGravity = false;
+        world->AddComponent<PhysicsFeature::BoxCollider>(spun);
+        world->AddComponent<PhysicsFeature::ConstantForce>(spun)->relativeTorque = Math::vec3(0.0f, 1.0f, 0.0f);
+
+        // a balloon whose lift is its weight hovers under gravity
+        Game::Entity const balloon = world->CreateEntity();
+        world->SetComponent<Game::Position>(balloon, Game::Position(330.0f, 5.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(balloon, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::Rigidbody>(balloon)->mass = 2.0f;
+        world->AddComponent<PhysicsFeature::BoxCollider>(balloon);
+        world->AddComponent<PhysicsFeature::ConstantForce>(balloon)->force = Math::vec3(0.0f, 2.0f * 9.81f, 0.0f);
+
+        // a kinematic body takes no force, and the processor must not hand it to PhysX
+        Game::Entity const driven = world->CreateEntity();
+        world->SetComponent<Game::Position>(driven, Game::Position(340.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(driven, Game::Orientation(Math::quat()));
+        world->AddComponent<PhysicsFeature::Rigidbody>(driven)->actorType = PhysicsFeature::ActorType::Kinematic;
+        world->AddComponent<PhysicsFeature::BoxCollider>(driven);
+        world->AddComponent<PhysicsFeature::ConstantForce>(driven)->force = Math::vec3(0.0f, 100.0f, 0.0f);
+
+        // a body with all vectors zero is never woken by the processor
+        Game::Entity const idle = world->CreateEntity();
+        world->SetComponent<Game::Position>(idle, Game::Position(350.0f, 0.0f, 0.0f));
+        world->SetComponent<Game::Orientation>(idle, Game::Orientation(Math::quat()));
+        PhysicsFeature::Rigidbody* idleBody = world->AddComponent<PhysicsFeature::Rigidbody>(idle);
+        idleBody->mass = 2.0f;
+        idleBody->useGravity = false;
+        world->AddComponent<PhysicsFeature::BoxCollider>(idle);
+        world->AddComponent<PhysicsFeature::ConstantForce>(idle);
+
+        // the first frame builds the actors, and the speeds are measured from there
+        StepPhysicsFrames(1);
+        Math::vector const liftSpeed = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, lift));
+        Math::vector const liftSpin = Physics::ActorContext::GetAngularVelocity(BodyActorOf(world, lift));
+        Math::vector const pushedSpeed = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, pushed));
+        Math::vector const spunSpin = Physics::ActorContext::GetAngularVelocity(BodyActorOf(world, spun));
+
+        StepPhysicsFrames(30);
+        Math::vector const liftGain = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, lift)) - liftSpeed;
+        VERIFY(Math::nearequal(liftGain.y, 1.0f, 0.01f));
+        VERIFY(Math::nearequal(liftGain.x, 0.0f, 0.01f));
+        Math::vector const liftSpinGain = Physics::ActorContext::GetAngularVelocity(BodyActorOf(world, lift)) - liftSpin;
+        VERIFY(Math::nearequal(liftSpinGain.z, 1.5f, 0.02f));
+
+        Math::vector const pushedGain = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, pushed)) - pushedSpeed;
+        VERIFY(Math::nearequal(pushedGain.y, 1.0f, 0.01f));
+        VERIFY(Math::nearequal(pushedGain.x, 0.0f, 0.01f));
+
+        Math::vector const spunGain = Physics::ActorContext::GetAngularVelocity(BodyActorOf(world, spun)) - spunSpin;
+        VERIFY(Math::nearequal(spunGain.z, 1.5f, 0.02f));
+        VERIFY(Math::nearequal(spunGain.y, 0.0f, 0.02f));
+
+        VERIFY(Math::nearequal(Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, balloon)).y, 0.0f, 0.01f));
+        VERIFY(Math::nearequal(world->GetComponent<Game::Position>(balloon).y, 5.0f, 0.01f));
+
+        VERIFY(Math::nearequal(world->GetComponent<Game::Position>(driven).y, 0.0f, 0.0001f));
+        VERIFY(!Physics::ActorContext::ApplyForce(BodyActorOf(world, driven), Math::vector(0.0f, 1.0f, 0.0f), Math::vector(0.0f)));
+
+        // a script changes the force by writing the component, without marking it
+        PhysicsFeature::ConstantForce reversed = world->GetComponent<PhysicsFeature::ConstantForce>(lift);
+        reversed.force = Math::vec3(0.0f, -4.0f, 0.0f);
+        reversed.torque = Math::vec3(0.0f);
+        world->SetComponent<PhysicsFeature::ConstantForce>(lift, reversed);
+        Math::vector const turnSpeed = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, lift));
+        StepPhysicsFrames(30);
+        Math::vector const reverseGain = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, lift)) - turnSpeed;
+        VERIFY(Math::nearequal(reverseGain.y, -1.0f, 0.01f));
+        VERIFY(PendingOf(world, lift) == 0);
+
+        // 61 steps are past the PhysX wake counter, so a body nothing pushes is asleep, and one which is pushed is not
+        VERIFY(Physics::ActorContext::GetPxDynamic(BodyActorOf(world, idle))->isSleeping());
+        VERIFY(world->HasComponent<Game::Static>(idle));
+        VERIFY(!Physics::ActorContext::GetPxDynamic(BodyActorOf(world, balloon))->isSleeping());
+
+        // a force set on a sleeping body wakes it, like a balloon which starts to inflate
+        PhysicsFeature::ConstantForce inflate = world->GetComponent<PhysicsFeature::ConstantForce>(idle);
+        inflate.force = Math::vec3(0.0f, 50.0f, 0.0f);
+        world->SetComponent<PhysicsFeature::ConstantForce>(idle, inflate);
+        StepPhysicsFrames(10);
+        VERIFY(!Physics::ActorContext::GetPxDynamic(BodyActorOf(world, idle))->isSleeping());
+        VERIFY(!world->HasComponent<Game::Static>(idle));
+        VERIFY(world->GetComponent<Game::Position>(idle).y > 0.01f);
+
+        // removing the component stops the push, and the body keeps the speed it has
+        world->RemoveComponent<PhysicsFeature::ConstantForce>(lift);
+        StepPhysicsFrames(1);
+        Math::vector const coastSpeed = Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, lift));
+        StepPhysicsFrames(10);
+        VERIFY(Math::nearequal(Physics::ActorContext::GetLinearVelocity(BodyActorOf(world, lift)).y, coastSpeed.y, 0.001f));
+
+        world->DeleteEntity(lift);
+        world->DeleteEntity(pushed);
+        world->DeleteEntity(spun);
+        world->DeleteEntity(balloon);
+        world->DeleteEntity(driven);
+        world->DeleteEntity(idle);
         StepPhysicsFrames(1);
     }
 }

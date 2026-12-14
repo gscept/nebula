@@ -109,27 +109,32 @@ void
 PhysicsManager::Mark(Game::World* world, Game::Entity entity, uint32_t pending)
 {
     if (entity == Game::Entity::Invalid() || !world->IsValid(entity))
-        return;
-
-    // HasComponent also answers for a handle that is staged, and a staged one can't be written. The
-    // entity's table is what says the handle is there yet
-    const bool hasHandle = world->HasInstance(entity) &&
-        world->GetDatabase()->GetTable(world->GetEntityMapping(entity).table).HasAttribute(Game::GetComponentId<PhysicsFeature::PhysicsActor>());
-    
-    n_assert(PhysicsManager::HasInstance());
-
-    PhysicsFeature::PhysicsActor* self = (PhysicsFeature::PhysicsActor*)
-        world->FindComponentData(entity, Game::GetComponentId<PhysicsFeature::PhysicsActor>());
-    if (!hasHandle || self == nullptr)
     {
-        // the entity has no handle yet, which means its body or collider components were added this
-        // frame and are not in the tables yet. Their inits ensure a handle, and a fresh handle
-        // queues everything, so this mark is covered by that build
         return;
     }
 
+    n_assert(PhysicsManager::HasInstance());
+
+    // The handle is written where FindComponentData finds it: the entity's table, or the chain of staged
+    // commands before the add queue has run. The queue copies a staged handle into the table, so the mark is
+    // still on it there. A staged handle which is dropped rather than copied is not reachable here, because
+    // freeing the id of a deleted entity cuts its chain and leaves the entity invalid, and the queue cuts the
+    // chain of a batch before it copies it
+    PhysicsFeature::PhysicsActor* self = (PhysicsFeature::PhysicsActor*)
+        world->FindComponentData(entity, Game::GetComponentId<PhysicsFeature::PhysicsActor>());
+    if (self == nullptr)
+    {
+        // the entity has no handle, staged or in a table. The init of a body or collider component
+        // ensures a handle, and a fresh handle queues everything, so this mark is covered by that build
+        return;
+    }
+
+    // the init of a handle queues it with everything marked, and the drain clears the mark when it takes
+    // the entity out of the queue, so only an empty mark means the entity has to be queued
     if (self->pending == 0)
+    {
         PhysicsManager::Instance()->rebuildQueue.Append(entity);
+    }
 
     self->pending |= pending;
 }
@@ -177,6 +182,15 @@ PhysicsManager::MarkCharacterChanged(Game::World* world, Game::Entity entity)
 /**
 */
 void
+PhysicsManager::MarkJointChanged(Game::World* world, Game::Entity entity)
+{
+    PhysicsManager::Mark(world, entity, PendingJoint);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 PhysicsManager::MarkComponentChange(Game::World* world, Game::Entity entity, Game::ComponentId component)
 {
     if (component == Game::GetComponentId<PhysicsFeature::PhysicsResource>() ||
@@ -202,6 +216,15 @@ PhysicsManager::MarkComponentChange(Game::World* world, Game::Entity entity, Gam
     if (component == Game::GetComponentId<PhysicsFeature::Character>())
     {
         PhysicsManager::MarkCharacterChanged(world, entity);
+        return;
+    }
+
+    if (component == Game::GetComponentId<PhysicsFeature::FixedJoint>() ||
+        component == Game::GetComponentId<PhysicsFeature::DistanceJoint>() ||
+        component == Game::GetComponentId<PhysicsFeature::HingeJoint>() ||
+        component == Game::GetComponentId<PhysicsFeature::D6Joint>())
+    {
+        PhysicsManager::MarkJointChanged(world, entity);
         return;
     }
 
@@ -539,6 +562,47 @@ MarkOwnedShapes(Game::World* world, Physics::ActorId actorId)
 
 //------------------------------------------------------------------------------
 /**
+    Queues the entities whose joints are attached to an actor which is about to be released. Releasing the
+    actor releases the joints on either side of it, and their owners build them again once there are actors
+    on both sides again.
+*/
+static void
+MarkAttachedJoints(Game::World* world, Physics::ActorId actorId)
+{
+    Physics::Actor const& actor = Physics::ActorContext::GetActor(actorId);
+    for (Physics::ConstraintId const jointId : actor.joints)
+    {
+        Game::Entity const owner = Game::Entity::FromId((Ids::Id64)Physics::JointContext::GetJoint(jointId).desc.userData);
+        PhysicsManager::Mark(world, owner, PendingJoint);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    The transform from an entity into the space of the body it hangs off, which is the entity local
+    transforms from the body down to the entity. The body itself is the identity.
+*/
+static Math::transform
+TransformToBody(Game::World* world, Game::Entity entity, Game::Entity bodyEntity)
+{
+    Math::transform result;
+    Game::Entity current = entity;
+    while (current != bodyEntity && current != Game::Entity::Invalid())
+    {
+        if (!world->HasComponent<Game::HTransform>(current))
+        {
+            break;
+        }
+
+        Game::HTransform const& ht = world->GetComponent<Game::HTransform>(current);
+        result = Math::transform(ht.localPosition, ht.localOrientation) * result;
+        current = ht.parent;
+    }
+    return result;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 static void
 BuildActorFromPhysicsResource(Game::World* world, Game::Entity entity, PhysicsFeature::PhysicsActor& self)
@@ -551,6 +615,7 @@ BuildActorFromPhysicsResource(Game::World* world, Game::Entity entity, PhysicsFe
     {
         // the entity went from a described body to a resource driven one, which is a different kind
         MarkOwnedShapes(world, current);
+        MarkAttachedJoints(world, current);
         Physics::DestroyActorInstance(current);
     }
 
@@ -636,6 +701,7 @@ BuildRigidbody(Game::World* world, Game::Entity entity, PhysicsFeature::PhysicsA
             // PhysX cannot turn a static actor into a rigid body, and a resource driven actor is not
             // a described one, so the actor is released and built again below
             MarkOwnedShapes(world, current);
+            MarkAttachedJoints(world, current);
             Physics::DestroyActorInstance(current);
             current = Physics::ActorId(Ids::InvalidId32);
         }
@@ -687,6 +753,7 @@ BuildStaticBody(Game::World* world, Game::Entity entity, PhysicsFeature::Physics
         if (actor.res != Physics::ActorResourceId::Invalid() || ActorIsDynamic(current))
         {
             MarkOwnedShapes(world, current);
+            MarkAttachedJoints(world, current);
             Physics::DestroyActorInstance(current);
             current = Physics::ActorId(Ids::InvalidId32);
         }
@@ -749,17 +816,7 @@ BuildCollider(Game::World* world, Game::Entity entity, PhysicsFeature::PhysicsAc
     // the shape pose is the collider offset composed with the entity local transforms from the body down to the collider
     if (entity != bodyEntity)
     {
-        Game::Entity current = entity;
-        while (current != bodyEntity && current != Game::Entity::Invalid())
-        {
-            if (!world->HasComponent<Game::HTransform>(current))
-                break;
-
-            Game::HTransform const& ht = world->GetComponent<Game::HTransform>(current);
-            Math::transform const entityLocal(ht.localPosition, ht.localOrientation);
-            desc.transform = entityLocal * desc.transform;
-            current = ht.parent;
-        }
+        desc.transform = TransformToBody(world, entity, bodyEntity) * desc.transform;
     }
 
     desc.userData = userData;
@@ -1008,6 +1065,374 @@ BuildCharacter(Game::World* world, Game::Entity entity, PhysicsFeature::PhysicsA
 
 //------------------------------------------------------------------------------
 /**
+    The joint a joint component names, or invalid when the id names nothing or a joint of another entity,
+    which is the case for a component copied from another world.
+*/
+static Physics::ConstraintId
+ResolveJoint(Game::Entity entity, uint32_t jointId)
+{
+    Physics::ConstraintId const id(jointId);
+    if (!Physics::JointContext::IsValid(id) || Physics::JointContext::GetJoint(id).desc.userData != (uint64_t)Ids::Id64(entity))
+    {
+        return Physics::ConstraintId();
+    }
+    return id;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+PhysicsManager::ReleaseJoint(Game::Entity entity, uint32_t jointId)
+{
+    Physics::ConstraintId const id = ResolveJoint(entity, jointId);
+    if (id.id != Ids::InvalidId32)
+    {
+        Physics::JointContext::DestroyJoint(id);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    The body a joint on the entity is held by: the entity itself when it is a body of any kind, otherwise
+    the body it hangs off as a collider.
+*/
+static Game::Entity
+ResolveJointBody(Game::World* world, Game::Entity entity)
+{
+    if (world->HasComponent<PhysicsFeature::PhysicsResource>(entity))
+    {
+        return entity;
+    }
+    return ResolveBodyEntity(world, entity);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The rotation of a joint frame whose X axis is the axis and whose Y axis is the part of the secondary axis
+    at a right angle to it. A zero axis is X, and a secondary axis along the axis is replaced by whichever of
+    Y and Z is further from it.
+*/
+static Math::quat
+JointRotation(Math::vec3 const& axis, Math::vec3 const& secondary)
+{
+    Math::vec3 const x = Math::length(axis) > 0.0001f ? Math::normalize(axis) : Math::vec3(1.0f, 0.0f, 0.0f);
+
+    Math::vec3 y = secondary - x * Math::dot(secondary, x);
+    if (Math::length(y) < 0.0001f)
+    {
+        Math::vec3 const fallback = Math::abs(x.y) < 0.9f ? Math::vec3(0.0f, 1.0f, 0.0f) : Math::vec3(0.0f, 0.0f, 1.0f);
+        y = fallback - x * Math::dot(fallback, x);
+    }
+    y = Math::normalize(y);
+    Math::vec3 const z = Math::cross(x, y);
+
+    // the rows of a rotation matrix are the axes it rotates X, Y and Z onto
+    Math::mat4 const basis(Math::vec4(x, 0.0f), Math::vec4(y, 0.0f), Math::vec4(z, 0.0f), Math::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    return Math::normalize(Math::rotationmatrix(basis));
+}
+
+//------------------------------------------------------------------------------
+/**
+    Where a joint component puts its joint. Every joint type has one, but each reads it from its own fields.
+*/
+struct JointPlacement
+{
+    /// the joint frame in the local space of the joint entity
+    Math::transform frame;
+    /// whether the connected frame is put where the joint frame is when the joint is built
+    bool autoConnectedAnchor = true;
+    /// the origin of the connected frame in the local space of the connected entity, or in world space
+    Math::vec3 connectedAnchor;
+};
+
+//------------------------------------------------------------------------------
+/**
+    A fixed joint holds the bodies the way they are to each other when it is built, so where the joint is
+    does not matter to it.
+*/
+static JointPlacement
+DescribeJoint(PhysicsFeature::FixedJoint const&, Physics::JointDescription& desc)
+{
+    desc.type = Physics::JointType_Fixed;
+    return JointPlacement();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static JointPlacement
+DescribeJoint(PhysicsFeature::DistanceJoint const& joint, Physics::JointDescription& desc)
+{
+    desc.type = Physics::JointType_Distance;
+    desc.distance.minDistance = joint.minDistance;
+    desc.distance.maxDistance = joint.maxDistance;
+    desc.distance.stiffness = joint.stiffness;
+    desc.distance.damping = joint.damping;
+    desc.distance.tolerance = joint.tolerance;
+
+    JointPlacement placement;
+    placement.frame = Math::transform(joint.anchor);
+    placement.autoConnectedAnchor = joint.autoConnectedAnchor;
+    placement.connectedAnchor = joint.connectedAnchor;
+    return placement;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The spring and the motor are one drive in the physics layer, and the motor replaces the spring when both
+    are on.
+*/
+static JointPlacement
+DescribeJoint(PhysicsFeature::HingeJoint const& joint, Physics::JointDescription& desc)
+{
+    desc.type = Physics::JointType_Hinge;
+    desc.hinge.limitEnabled = joint.useLimits;
+    desc.hinge.lowerLimit = Math::deg2rad(joint.lowerLimit);
+    desc.hinge.upperLimit = Math::deg2rad(joint.upperLimit);
+    desc.hinge.limitBounce = joint.bounciness;
+
+    if (joint.useSpring && !joint.useMotor)
+    {
+        desc.hinge.stiffness = joint.spring;
+        desc.hinge.damping = joint.damper;
+        desc.hinge.targetAngle = Math::deg2rad(joint.targetAngle);
+    }
+
+    desc.hinge.motorEnabled = joint.useMotor;
+    desc.hinge.motorVelocity = Math::deg2rad(joint.motorVelocity);
+    desc.hinge.motorForce = joint.motorForce;
+
+    JointPlacement placement;
+    placement.frame = Math::transform(joint.anchor, JointRotation(joint.axis, Math::vec3(0.0f, 1.0f, 0.0f)));
+    placement.autoConnectedAnchor = joint.autoConnectedAnchor;
+    placement.connectedAnchor = joint.connectedAnchor;
+    return placement;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static JointPlacement
+DescribeJoint(PhysicsFeature::D6Joint const& joint, Physics::JointDescription& desc)
+{
+    desc.type = Physics::JointType_D6;
+    desc.d6.linearX = (Physics::JointMotion)joint.linearX;
+    desc.d6.linearY = (Physics::JointMotion)joint.linearY;
+    desc.d6.linearZ = (Physics::JointMotion)joint.linearZ;
+    desc.d6.angularX = (Physics::JointMotion)joint.angularX;
+    desc.d6.angularY = (Physics::JointMotion)joint.angularY;
+    desc.d6.angularZ = (Physics::JointMotion)joint.angularZ;
+    desc.d6.linearLimit = joint.linearLimit;
+    desc.d6.linearLimitStiffness = joint.linearLimitStiffness;
+    desc.d6.linearLimitDamping = joint.linearLimitDamping;
+    desc.d6.twistLowerLimit = Math::deg2rad(joint.angularXLowerLimit);
+    desc.d6.twistUpperLimit = Math::deg2rad(joint.angularXUpperLimit);
+    desc.d6.swingYLimit = Math::deg2rad(joint.angularYLimit);
+    desc.d6.swingZLimit = Math::deg2rad(joint.angularZLimit);
+
+    JointPlacement placement;
+    placement.frame = Math::transform(joint.anchor, JointRotation(joint.axis, joint.secondaryAxis));
+    placement.autoConnectedAnchor = joint.autoConnectedAnchor;
+    placement.connectedAnchor = joint.connectedAnchor;
+    return placement;
+}
+
+//------------------------------------------------------------------------------
+/**
+    Builds, updates or releases the joint of one joint component. Returns true while the joint waits for an
+    actor which is not built yet.
+
+    The connected frame is where the joint is on the connected side when the joint is built, which is what
+    makes the joint start out satisfied, and its angles start at 0. It is kept as long as the joint joins the
+    same actors at the same place on its own body, because working it out again from where the bodies are
+    now would move the rest pose of the joint to wherever the bodies have swung to.
+*/
+template <typename JOINT>
+static bool
+BuildJoint(Game::World* world, Game::Entity entity)
+{
+    JOINT joint = world->GetComponent<JOINT>(entity);
+
+    Physics::JointDescription desc;
+    JointPlacement const placement = DescribeJoint(joint, desc);
+    desc.breakForce = joint.breakForce;
+    desc.breakTorque = joint.breakTorque;
+    desc.collideConnected = joint.collideConnected;
+    desc.userData = (uint64_t)Ids::Id64(entity);
+
+    Game::Entity const bodyEntity = ResolveJointBody(world, entity);
+    Physics::ActorId const actor = bodyEntity != Game::Entity::Invalid() ? ResolveActorHandle(world, bodyEntity) : Physics::ActorId();
+
+    // an entity which is gone takes its side of the joint with it, which is not a mistake in the content
+    bool const connectedGone = joint.connectedBody != Game::Entity::Invalid() && !world->IsValid(joint.connectedBody);
+    Game::Entity connectedEntity = Game::Entity::Invalid();
+    Physics::ActorId connectedActor;
+    if (joint.connectedBody != Game::Entity::Invalid() && !connectedGone)
+    {
+        connectedEntity = ResolveJointBody(world, joint.connectedBody);
+        if (connectedEntity != Game::Entity::Invalid())
+        {
+            connectedActor = ResolveActorHandle(world, connectedEntity);
+        }
+    }
+
+    char const* problem = nullptr;
+    bool waiting = false;
+    if (joint.broken || connectedGone)
+    {
+        // not built, and nothing to say about it
+    }
+    else if (bodyEntity == Game::Entity::Invalid())
+    {
+        problem = "the entity is not a body and does not hang off one";
+    }
+    else if (joint.connectedBody != Game::Entity::Invalid() && connectedEntity == Game::Entity::Invalid())
+    {
+        problem = "the connected entity is not a body and does not hang off one";
+    }
+    else if (connectedEntity == bodyEntity)
+    {
+        problem = "both sides are the same body";
+    }
+    else if (actor.id == Ids::InvalidId32 || (connectedEntity != Game::Entity::Invalid() && connectedActor.id == Ids::InvalidId32))
+    {
+        // the body is rebuilt by its own pass in the same queue, which may not have run yet
+        waiting = true;
+    }
+    else if (!ActorIsDynamic(actor) && (connectedActor.id == Ids::InvalidId32 || !ActorIsDynamic(connectedActor)))
+    {
+        problem = "neither side is a dynamic body";
+    }
+
+    if (problem != nullptr)
+    {
+        n_warning("PhysicsManager: the joint of entity %u is not built, %s\n", (uint32_t)entity.index, problem);
+    }
+
+    Physics::ConstraintId current = ResolveJoint(entity, joint.jointId);
+    if (waiting || problem != nullptr || joint.broken || connectedGone)
+    {
+        if (current.id != Ids::InvalidId32)
+        {
+            Physics::JointContext::DestroyJoint(current);
+        }
+        if (joint.jointId != Ids::InvalidId32)
+        {
+            joint.jointId = Ids::InvalidId32;
+            world->SetComponent(entity, joint);
+        }
+        return waiting;
+    }
+
+    desc.actor = actor;
+    desc.connectedActor = connectedActor;
+    desc.frame = TransformToBody(world, entity, bodyEntity) * placement.frame;
+
+    Physics::Constraint const* existing = current.id != Ids::InvalidId32 ? &Physics::JointContext::GetJoint(current) : nullptr;
+    if (existing != nullptr && existing->desc.actor.id == actor.id && existing->desc.connectedActor.id == connectedActor.id &&
+        existing->desc.frame.position == desc.frame.position && existing->desc.frame.rotation == desc.frame.rotation)
+    {
+        desc.connectedFrame = existing->desc.connectedFrame;
+    }
+    else
+    {
+        Math::transform actorPose;
+        Physics::ActorContext::GetPositionOrientation(actor, actorPose.position, actorPose.rotation);
+        Math::transform connectedPose;
+        if (connectedActor.id != Ids::InvalidId32)
+        {
+            Physics::ActorContext::GetPositionOrientation(connectedActor, connectedPose.position, connectedPose.rotation);
+        }
+
+        // the joint frame in the space of the connected actor. Transform::GetRelative is not used, because it
+        // divides by the scale with an approximate reciprocal, and a joint frame has to have a scale of exactly 1
+        Math::transform const jointPose = actorPose * desc.frame;
+        Math::quat const toConnected = Math::inverse(connectedPose.rotation);
+        desc.connectedFrame = Math::transform(
+            Math::rotate(toConnected, jointPose.position - connectedPose.position),
+            toConnected * jointPose.rotation
+        );
+    }
+
+    if (!placement.autoConnectedAnchor)
+    {
+        Math::transform const connectedToBody = connectedEntity != Game::Entity::Invalid()
+            ? TransformToBody(world, joint.connectedBody, connectedEntity)
+            : Math::transform();
+        desc.connectedFrame.position = (connectedToBody * Math::transform(placement.connectedAnchor)).position;
+    }
+
+    if (current.id != Ids::InvalidId32)
+    {
+        Physics::JointContext::UpdateJoint(current, desc);
+    }
+    else
+    {
+        current = Physics::JointContext::CreateJoint(desc);
+    }
+
+    if (joint.jointId != current.id)
+    {
+        joint.jointId = current.id;
+        world->SetComponent(entity, joint);
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+    A joint which broke is released, and the component which built it says so. The component keeps its
+    values, so clearing the broken field and marking the joint changed builds it again.
+*/
+template <typename JOINT>
+static void
+BreakJointComponent(Game::World* world, Game::Entity entity, Physics::JointBreakEvent const& event)
+{
+    if (!world->HasComponent<JOINT>(entity))
+    {
+        return;
+    }
+
+    JOINT joint = world->GetComponent<JOINT>(entity);
+    if (joint.jointId != event.joint.id)
+    {
+        return;
+    }
+
+    Physics::JointContext::DestroyJoint(event.joint);
+    joint.jointId = Ids::InvalidId32;
+    joint.broken = true;
+    world->SetComponent(entity, joint);
+
+    PhysicsFeature::JointBreakEventMessage::Send(entity, Game::GetComponentId<JOINT>(), event);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+PhysicsManager::OnJointBreak(Util::Array<Physics::JointBreakEvent> const& events)
+{
+    Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+    for (Physics::JointBreakEvent const& event : events)
+    {
+        Game::Entity const entity = Game::Entity::FromId((Ids::Id64)event.userData);
+        if (!Physics::JointContext::IsValid(event.joint) || !world->IsValid(entity))
+        {
+            continue;
+        }
+
+        // only the component which built the joint names it
+        BreakJointComponent<PhysicsFeature::FixedJoint>(world, entity, event);
+        BreakJointComponent<PhysicsFeature::DistanceJoint>(world, entity, event);
+        BreakJointComponent<PhysicsFeature::HingeJoint>(world, entity, event);
+        BreakJointComponent<PhysicsFeature::D6Joint>(world, entity, event);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
     Creates, updates and releases physx actors and shapes for one entity, according to what is queued
     for it. Returns true if a shape build needs another pass.
 */
@@ -1043,6 +1468,7 @@ RebuildPhysicsEntity(Game::World* world, Game::Entity entity, PhysicsFeature::Ph
             if (current.id != Ids::InvalidId32)
             {
                 MarkOwnedShapes(world, current);
+                MarkAttachedJoints(world, current);
                 Physics::DestroyActorInstance(current);
                 actor.actorId = Ids::InvalidId32;
                 actor.body = Game::Entity::Invalid();
@@ -1150,13 +1576,57 @@ PhysicsManager::RebuildQueued()
         bool const retry = RebuildPhysicsEntity(world, entity, actor, pending);
 
         // merge what the rebuild changed in the handle with what was marked while it ran, and keep the
-        // entity queued as long as anything is left to do
+        // entity queued as long as anything is left to do. A queued joint is left in the mark, because the
+        // joints are built after this loop
         PhysicsFeature::PhysicsActor after = world->GetComponent<PhysicsFeature::PhysicsActor>(entity);
-        actor.pending = after.pending | (retry ? PendingShape : PendingNone);
+        actor.pending = after.pending | (retry ? PendingShape : PendingNone) | (pending & PendingJoint);
         if (actor.pending != 0 && after.pending == 0)
             this->rebuildQueue.Append(entity);
 
         world->SetComponent(entity, actor);
+    }
+
+    // The joints are built once every body of the pass has its actor, because a joint needs the actors on
+    // both of its sides. Releasing an actor above released the joints attached to it and queued their owners,
+    // so those are in the queue now as well. Building a joint releases no actor, so nothing is queued while
+    // this runs
+    for (IndexT i = 0; i < this->rebuildQueue.Size(); i++)
+    {
+        Game::Entity const entity = this->rebuildQueue[i];
+        if (!world->IsValid(entity) || !world->HasComponent<PhysicsFeature::PhysicsActor>(entity))
+        {
+            continue;
+        }
+
+        PhysicsFeature::PhysicsActor actor = world->GetComponent<PhysicsFeature::PhysicsActor>(entity);
+        if ((actor.pending & PendingJoint) == 0)
+        {
+            continue;
+        }
+
+        bool waiting = false;
+        if (world->HasComponent<PhysicsFeature::FixedJoint>(entity))
+        {
+            waiting = BuildJoint<PhysicsFeature::FixedJoint>(world, entity) || waiting;
+        }
+        if (world->HasComponent<PhysicsFeature::DistanceJoint>(entity))
+        {
+            waiting = BuildJoint<PhysicsFeature::DistanceJoint>(world, entity) || waiting;
+        }
+        if (world->HasComponent<PhysicsFeature::HingeJoint>(entity))
+        {
+            waiting = BuildJoint<PhysicsFeature::HingeJoint>(world, entity) || waiting;
+        }
+        if (world->HasComponent<PhysicsFeature::D6Joint>(entity))
+        {
+            waiting = BuildJoint<PhysicsFeature::D6Joint>(world, entity) || waiting;
+        }
+
+        if (!waiting)
+        {
+            actor.pending &= ~PendingJoint;
+            world->SetComponent(entity, actor);
+        }
     }
 }
 
@@ -1350,6 +1820,7 @@ PhysicsManager::OnDecay()
         Physics::ActorId const actorId(handle.actorId);
         if (Physics::ActorContext::IsValid(actorId))
         {
+            MarkAttachedJoints(world, actorId);
             Physics::DestroyActorInstance(actorId);
         }
 
@@ -1440,6 +1911,42 @@ WriteKinematicRigidbody(
 
 //------------------------------------------------------------------------------
 /**
+    PhysX clears the forces of a body after each step, so the force is added again inside the physics frame,
+    which runs once for every step
+*/
+void
+ApplyConstantForce(
+    Game::World* world, Game::Entity entity, PhysicsFeature::ConstantForce const& constantForce, PhysicsFeature::PhysicsActor const& handle)
+{
+    Physics::ActorId const actorId = GetValidateActorId(entity, handle);
+    if (actorId.id == Ids::InvalidId32)
+    {
+        return;
+    }
+
+    Math::vec3 const zero(0.0f);
+    Math::vec3 force = constantForce.force;
+    Math::vec3 torque = constantForce.torque;
+    if (constantForce.relativeForce != zero || constantForce.relativeTorque != zero)
+    {
+        Math::vec3 position;
+        Math::quat orientation;
+        Physics::ActorContext::GetPositionOrientation(actorId, position, orientation);
+        force += Math::rotate(orientation, constantForce.relativeForce);
+        torque += Math::rotate(orientation, constantForce.relativeTorque);
+    }
+
+    // a force wakes the body, so a body with nothing to add is left to fall asleep
+    if (force == zero && torque == zero)
+    {
+        return;
+    }
+
+    Physics::ActorContext::ApplyForce(actorId, force, torque);
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 PhysicsManager::InitPhysicsFrameEvent()
@@ -1448,7 +1955,8 @@ PhysicsManager::InitPhysicsFrameEvent()
     Game::FrameEvent* event = world->GetFramePipeline().GetFrameEvent("OnPhysicsFrame");
 
     // PhysX only allows reads and writes to the actors before simulate() and after fetchResults(), so the order
-    // inside the physics frame is: drain the queue, write the kinematic poses, step, poll the dynamic poses
+    // inside the physics frame is: drain the queue, write the kinematic poses, add the constant forces, step, poll
+    // the dynamic poses
     event->AddCallback(100, Game::BothPhases, [this](Game::World* world) { this->RebuildQueued(); });
 
     Game::ProcessorBuilder(world, "PhysicsManager.PassKinematicTransforms"_atm)
@@ -1462,6 +1970,15 @@ PhysicsManager::InitPhysicsFrameEvent()
         .On("OnPhysicsFrame")
         .Order(115)
         .Func(&WriteKinematicRigidbody)
+        .Build();
+
+    // A sleeping body is tagged Game::Static, and it is still visited, because the force a script sets is what
+    // wakes it again
+    Game::ProcessorBuilder(world, "PhysicsManager.ApplyConstantForce"_atm)
+        .Excluding<PhysicsFeature::Character>()
+        .On("OnPhysicsFrame")
+        .Order(120)
+        .Func(&ApplyConstantForce)
         .Build();
 
     Game::ProcessorBuilder(world, "PhysicsManager.PollPhysicsResourceTransforms"_atm)

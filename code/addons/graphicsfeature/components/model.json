@@ -1,5 +1,8 @@
 {
   "namespace": "GraphicsFeature",
+  "includes": [
+    "util/stringatom.h"
+  ],
   "components": {
     "Model": {
       "resource": {
@@ -34,6 +37,17 @@
         "type": "bool",
         "default": false,
         "description": "Repeat the animation instead of playing it once"
+      }
+    },
+    "SkeletonBone": {
+      "character": {
+        "type": "entity",
+        "description": "The entity with the skinned Model whose joint this entity moves."
+      },
+      "joint": {
+        "type": "Util::StringAtom",
+        "default": "",
+        "description": "The name of the joint in the character's skeleton. After the physics of each frame the joint is set to this entity's world transform, scale included, in place of the pose the character's clips give it."
       }
     }
   }

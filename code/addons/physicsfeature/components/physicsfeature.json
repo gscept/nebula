@@ -147,6 +147,11 @@
 			"None": 0,
 			"Full": 1,
 			"Single": 2
+		},
+		"JointMotion": {
+			"Locked": 0,
+			"Limited": 1,
+			"Free": 2
 		}
 	},
 	
@@ -312,6 +317,28 @@
 				"type": "bitfield16",
 				"default": 0,
 				"description": "The world space axes the body is locked along or around. Bit 0 locks movement along X, 1 along Y and 2 along Z, and bits 3, 4 and 5 lock rotation around those axes. Only a dynamic body has lock flags, so a static body reads none of them."
+			}
+		},
+		"ConstantForce": {
+			"force": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "World space force in newtons, applied on every physics step. Only the entity's own dynamic body is pushed, not the body a collider entity hangs off. The vectors are read on every step, so a script can change them without marking the component, and a body whose vectors are all zero is left to fall asleep."
+			},
+			"relativeForce": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Force in newtons along the body's own axes, which turns with the body."
+			},
+			"torque": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "World space torque in newton meters."
+			},
+			"relativeTorque": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Torque in newton meters around the body's own axes, which turn with the body."
 			}
 		},
 		"StaticBody": {
@@ -496,6 +523,339 @@
 				"default": true,
 				"description": "Whether the volume reports the overlap ending as well as it starting"
 			}
+		},
+		"FixedJoint": {
+			"connectedBody": {
+				"type": "entity",
+				"description": "The body this entity's body is held to. Invalid holds it to the world. A collider entity names the body it hangs off"
+			},
+			"breakForce": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The force in newtons that breaks the joint. 0 means it never breaks"
+			},
+			"breakTorque": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The torque in newton meters that breaks the joint. 0 means it never breaks"
+			},
+			"collideConnected": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the two bodies collide with each other"
+			},
+			"broken": {
+				"type": "bool",
+				"default": false,
+				"hideInInspector": true,
+				"description": "Set when the joint broke. A broken joint is not built again until this is cleared"
+			},
+			"jointId": {
+				"type": "uint",
+				"default": -1,
+				"hideInInspector": true
+			}
+		},
+		"DistanceJoint": {
+			"connectedBody": {
+				"type": "entity",
+				"description": "The body the anchor is held to. Invalid holds it to the world. A collider entity names the body it hangs off"
+			},
+			"anchor": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Where the joint is, in the local space of this entity"
+			},
+			"autoConnectedAnchor": {
+				"type": "bool",
+				"default": true,
+				"description": "Puts the connected anchor where the anchor is when the joint is built, so that the two anchors start out together"
+			},
+			"connectedAnchor": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Where the other end of the joint is, in the local space of the connected entity, or in world space without one. Only read when autoConnectedAnchor is off"
+			},
+			"minDistance": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The distance between the anchors below which the spring pushes them apart. 0 lets them come together"
+			},
+			"maxDistance": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The distance between the anchors above which the spring pulls them together. Without a spring this is a rope"
+			},
+			"stiffness": {
+				"type": "float",
+				"default": 10.0,
+				"description": "The spring force per meter outside the range. 0 makes the limits hard"
+			},
+			"damping": {
+				"type": "float",
+				"default": 0.2,
+				"description": "The damping of the spring"
+			},
+			"tolerance": {
+				"type": "float",
+				"default": 0.025,
+				"description": "How far outside the range the anchors can be before the spring acts"
+			},
+			"breakForce": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The force in newtons that breaks the joint. 0 means it never breaks"
+			},
+			"breakTorque": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The torque in newton meters that breaks the joint. 0 means it never breaks"
+			},
+			"collideConnected": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the two bodies collide with each other"
+			},
+			"broken": {
+				"type": "bool",
+				"default": false,
+				"hideInInspector": true,
+				"description": "Set when the joint broke. A broken joint is not built again until this is cleared"
+			},
+			"jointId": {
+				"type": "uint",
+				"default": -1,
+				"hideInInspector": true
+			}
+		},
+		"HingeJoint": {
+			"connectedBody": {
+				"type": "entity",
+				"description": "The body the hinge turns on. Invalid turns it on the world. A collider entity names the body it hangs off"
+			},
+			"anchor": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Where the hinge is, in the local space of this entity"
+			},
+			"axis": {
+				"type": "vec3",
+				"default": [1, 0, 0],
+				"description": "The axis the body turns around, in the local space of this entity. A positive angle or velocity turns the body by the right hand rule around the axis"
+			},
+			"autoConnectedAnchor": {
+				"type": "bool",
+				"default": true,
+				"description": "Puts the connected anchor where the anchor is when the joint is built"
+			},
+			"connectedAnchor": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Where the hinge is on the connected entity, in its local space, or in world space without one. Only read when autoConnectedAnchor is off"
+			},
+			"useLimits": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the angle is held between the lower and the upper limit"
+			},
+			"lowerLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The lowest angle in degrees. The angle is 0 where the body is when the joint is built"
+			},
+			"upperLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The highest angle in degrees"
+			},
+			"bounciness": {
+				"type": "float",
+				"default": 0.0,
+				"description": "How much the body bounces back from a limit, from 0 to 1"
+			},
+			"useSpring": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether a spring turns the body towards the target angle. The motor replaces the spring when both are on"
+			},
+			"spring": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The spring torque per radian away from the target angle"
+			},
+			"damper": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The damping of the spring, as torque per radian per second"
+			},
+			"targetAngle": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The angle in degrees the spring turns the body towards"
+			},
+			"useMotor": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the motor drives the body"
+			},
+			"motorVelocity": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The speed in degrees per second the motor turns the body at"
+			},
+			"motorForce": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The largest torque the motor uses to reach the speed"
+			},
+			"breakForce": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The force in newtons that breaks the joint. 0 means it never breaks"
+			},
+			"breakTorque": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The torque in newton meters that breaks the joint. 0 means it never breaks"
+			},
+			"collideConnected": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the two bodies collide with each other"
+			},
+			"broken": {
+				"type": "bool",
+				"default": false,
+				"hideInInspector": true,
+				"description": "Set when the joint broke. A broken joint is not built again until this is cleared"
+			},
+			"jointId": {
+				"type": "uint",
+				"default": -1,
+				"hideInInspector": true
+			}
+		},
+		"D6Joint": {
+			"connectedBody": {
+				"type": "entity",
+				"description": "The body this entity's body is held to. Invalid holds it to the world. A collider entity names the body it hangs off"
+			},
+			"anchor": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Where the joint is, in the local space of this entity"
+			},
+			"axis": {
+				"type": "vec3",
+				"default": [1, 0, 0],
+				"description": "The X axis of the joint, which the angular X motion turns around, in the local space of this entity"
+			},
+			"secondaryAxis": {
+				"type": "vec3",
+				"default": [0, 1, 0],
+				"description": "The Y axis of the joint, in the local space of this entity. Only the part of it at a right angle to the axis counts. The Z axis is at a right angle to both"
+			},
+			"autoConnectedAnchor": {
+				"type": "bool",
+				"default": true,
+				"description": "Puts the connected anchor where the anchor is when the joint is built"
+			},
+			"connectedAnchor": {
+				"type": "vec3",
+				"default": [0, 0, 0],
+				"description": "Where the joint is on the connected entity, in its local space, or in world space without one. Only read when autoConnectedAnchor is off"
+			},
+			"linearX": {
+				"type": "PhysicsFeature::JointMotion",
+				"default": 0,
+				"description": "Movement along the X axis of the joint"
+			},
+			"linearY": {
+				"type": "PhysicsFeature::JointMotion",
+				"default": 0,
+				"description": "Movement along the Y axis of the joint"
+			},
+			"linearZ": {
+				"type": "PhysicsFeature::JointMotion",
+				"default": 0,
+				"description": "Movement along the Z axis of the joint"
+			},
+			"angularX": {
+				"type": "PhysicsFeature::JointMotion",
+				"default": 0,
+				"description": "Rotation around the X axis of the joint"
+			},
+			"angularY": {
+				"type": "PhysicsFeature::JointMotion",
+				"default": 0,
+				"description": "Rotation around the Y axis of the joint"
+			},
+			"angularZ": {
+				"type": "PhysicsFeature::JointMotion",
+				"default": 0,
+				"description": "Rotation around the Z axis of the joint"
+			},
+			"linearLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "How far the anchors can move apart along the limited axes, as one distance for all of them"
+			},
+			"linearLimitStiffness": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The spring force per meter past the linear limit. 0 makes the limit hard"
+			},
+			"linearLimitDamping": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The damping of the linear limit spring"
+			},
+			"angularXLowerLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The lowest angle in degrees around the X axis, when it is limited"
+			},
+			"angularXUpperLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The highest angle in degrees around the X axis, when it is limited"
+			},
+			"angularYLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "How far in degrees the joint can turn around the Y axis either way, when it is limited"
+			},
+			"angularZLimit": {
+				"type": "float",
+				"default": 0.0,
+				"description": "How far in degrees the joint can turn around the Z axis either way, when it is limited"
+			},
+			"breakForce": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The force in newtons that breaks the joint. 0 means it never breaks"
+			},
+			"breakTorque": {
+				"type": "float",
+				"default": 0.0,
+				"description": "The torque in newton meters that breaks the joint. 0 means it never breaks"
+			},
+			"collideConnected": {
+				"type": "bool",
+				"default": false,
+				"description": "Whether the two bodies collide with each other"
+			},
+			"broken": {
+				"type": "bool",
+				"default": false,
+				"hideInInspector": true,
+				"description": "Set when the joint broke. A broken joint is not built again until this is cleared"
+			},
+			"jointId": {
+				"type": "uint",
+				"default": -1,
+				"hideInInspector": true
+			}
 		}
 	},
 	"messages": {
@@ -518,6 +878,14 @@
 			"args": {
 				"entity":  "Game::Entity",
 				"event": "const Physics::CharacterHitEvent&"
+			}
+		},
+		"JointBreakEventMessage": {
+			"fourcc": "JBEM",
+			"args": {
+				"entity":  "Game::Entity",
+				"component": "Game::ComponentId",
+				"event": "const Physics::JointBreakEvent&"
 			}
 		}
 	}

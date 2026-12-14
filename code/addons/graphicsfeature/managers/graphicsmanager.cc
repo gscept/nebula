@@ -448,6 +448,79 @@ GraphicsManager::InitUpdateModelTransformProcessor()
 
 //------------------------------------------------------------------------------
 /**
+    The graphics entity of a skeleton bone's character and the index of its joint, false while the character isn't
+    set up with its skeleton or has no joint of the name
+*/
+static bool
+FindSkeletonBoneJoint(Game::World* world, SkeletonBone const& bone, Graphics::GraphicsEntityId& outCharacter, IndexT& outJoint)
+{
+    if (!world->IsValid(bone.character) || !world->HasComponent<Model>(bone.character))
+    {
+        return false;
+    }
+    const Graphics::GraphicsEntityId gid = world->GetComponent<Model>(bone.character).graphicsEntityId;
+    if (gid == Graphics::InvalidGraphicsEntityId || !Characters::CharacterContext::IsEntityRegistered(gid))
+    {
+        return false;
+    }
+    const Characters::SkeletonId skeleton = Characters::CharacterContext::GetSkeleton(gid);
+    if (skeleton == Characters::InvalidSkeletonId)
+    {
+        return false;
+    }
+    outCharacter = gid;
+    outJoint = Characters::SkeletonGetJointIndex(skeleton, bone.joint);
+    return outJoint != InvalidIndex;
+}
+
+//------------------------------------------------------------------------------
+/**
+    A skeleton bone sets its joint after the physics of the frame. The joint is set in the model space of the
+    transform the model context has for the character, which is the one the next frame draws it with, so the skin
+    is drawn where the bone entity is. The joints are read by the next frame's character update
+*/
+void
+GraphicsManager::InitUpdateSkeletonBoneProcessor()
+{
+    Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+    Game::ProcessorBuilder(world, "GraphicsManager.UpdateSkeletonBones"_atm)
+        .On("OnEndFrame")
+        .Func(
+            [](Game::World* world,
+               Game::Position const& pos,
+               Game::Orientation const& orient,
+               Game::Scale const& scale,
+               GraphicsFeature::SkeletonBone const& bone)
+            {
+                Graphics::GraphicsEntityId character;
+                IndexT joint;
+                if (!FindSkeletonBoneJoint(world, bone, character, joint))
+                {
+                    return;
+                }
+                const Math::mat4 model = Models::ModelContext::GetTransform(character);
+                Characters::CharacterContext::SetJointOverride(character, joint, Math::inverse(model) * Math::trs(pos, orient, scale));
+            }
+        )
+        .Build();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecaySkeletonBone(Game::World* world, Game::Entity entity, SkeletonBone* bone)
+{
+    Graphics::GraphicsEntityId character;
+    IndexT joint;
+    if (FindSkeletonBoneJoint(world, *bone, character, joint))
+    {
+        Characters::CharacterContext::ClearJointOverride(character, joint);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
     A particle effect follows its entity like a model, the particle context reads the world
     transform from the model context
 */
@@ -606,6 +679,7 @@ GraphicsManager::OnActivate()
 {
     Manager::OnActivate();
     this->InitUpdateModelTransformProcessor();
+    this->InitUpdateSkeletonBoneProcessor();
     this->InitUpdateParticleTransformProcessor();
     this->InitUpdateLightTransformProcessor();
     this->InitUpdateDecalTransformProcessor();

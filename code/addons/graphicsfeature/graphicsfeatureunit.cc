@@ -102,6 +102,7 @@ GraphicsFeatureUnit::OnAttach()
     this->RegisterComponentType<AreaLight>({.decay = true, .OnInit = &GraphicsManager::InitAreaLight });
     this->RegisterComponentType<DDGIVolume>({.decay = true, .OnInit = &GraphicsManager::InitDDGIVolume});
     this->RegisterComponentType<Model>({.decay = true, .OnInit = &GraphicsManager::InitModel });
+    this->RegisterComponentType<SkeletonBone>({.OnDecay = &GraphicsManager::DecaySkeletonBone });
     this->RegisterComponentType<Particle>({.decay = true, .OnInit = &GraphicsManager::InitParticle });
     this->RegisterComponentType<Decal>({.decay = true, .OnInit = &GraphicsManager::InitDecal});
     this->RegisterComponentType<Terrain>({ .decay = true, .OnInit = &GraphicsManager::InitTerrain });

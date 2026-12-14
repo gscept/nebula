@@ -7,6 +7,7 @@
 #include "physicsinterface.h"
 #include "physics/physxstate.h"
 #include "physics/actorcontext.h"
+#include "physics/jointcontext.h"
 #include "physics/utils.h"
 #include "PxPhysicsAPI.h"
 #include "pvd/PxPvd.h"
@@ -15,6 +16,13 @@
 #include "pvd/PxPvdTransport.h"
 #include "PxSimulationEventCallback.h"
 #include "profiling/profiling.h"
+#include "omnipvd/PxOmniPvd.h"
+#if N_PHYSX_OMNIPVD
+#include "OmniPvdWriter.h"
+#include "physics/omnipvdsocketstream.h"
+#endif
+#include "app/application.h"
+#include "io/assignregistry.h"
 
 using namespace physx;
 
@@ -23,7 +31,7 @@ namespace Physics
 //------------------------------------------------------------------------------
 /**
 */
-PhysxState::PhysxState() : foundation(nullptr), physics(nullptr), pvd(nullptr), transport(nullptr)
+PhysxState::PhysxState() : foundation(nullptr), physics(nullptr), pvd(nullptr), transport(nullptr), omniPvd(nullptr), omniPvdStream(nullptr)
 {
     // empty
 }
@@ -39,8 +47,28 @@ PhysxState::Setup()
 
     this->pvd = PxCreatePvd(*this->foundation);    
 
-    this->physics = PxCreatePhysics(PX_PHYSICS_VERSION, *this->foundation, PxTolerancesScale(), false, this->pvd);
+    // OmniPVD streams to opvd-viewer whenever one is listening (off with -noomnipvd). It has no
+    // late join, so the viewer has to run before the game: PhysX samples from PxCreatePhysics on
+    Util::String omniPvdAddress = "127.0.0.1:5426";
+    bool omniPvdEnabled = true;
+    if (App::Application::HasInstance())
+    {
+        const Util::CommandLineArgs& args = App::Application::Instance()->GetCmdLineArgs();
+        omniPvdEnabled = !args.GetBoolFlag("-noomnipvd");
+        omniPvdAddress = args.GetString("-omnipvdaddress", omniPvdAddress);
+    }
+    if (omniPvdEnabled)
+    {
+        this->SetupOmniPvd(omniPvdAddress);
+    }
+
+    this->physics = PxCreatePhysics(PX_PHYSICS_VERSION, *this->foundation, PxTolerancesScale(), false, this->pvd, this->omniPvd);
     n_assert2(this->physics, "PxCreatePhysics failed!");
+
+    if (this->omniPvd != nullptr && !this->omniPvd->startSampling())
+    {
+        n_warning("OmniPVD: could not start sampling\n");
+    }
 
     if (!PxInitExtensions(*this->physics, this->pvd))
     {
@@ -61,6 +89,20 @@ void PhysxState::Shutdown()
     PxCloseExtensions();
     this->physics->release();
     this->physics = nullptr;
+    if (this->omniPvd != nullptr)
+    {
+        this->omniPvd->release();
+        this->omniPvd = nullptr;
+    }
+#if N_PHYSX_OMNIPVD
+    if (this->omniPvdStream != nullptr)
+    {
+        this->omniPvdStream->closeStream();
+        delete this->omniPvdStream;
+        this->omniPvdStream = nullptr;
+    }
+#endif
+    this->omniPvdRuntime.Close();
     if (this->pvd != nullptr)
     {
         this->DisconnectPVD();
@@ -85,6 +127,96 @@ PhysxState::ConnectPVD()
         }
         this->pvd->connect(*this->transport, PxPvdInstrumentationFlag::eALL);
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Streams OmniPVD to opvd-viewer at address (host:port), if one is listening
+    there. PhysX loads the OmniPVD runtime library by its bare file name, which
+    the executable's search path does not cover on Linux, so it is loaded from
+    bin: first and PhysX then finds it among the loaded libraries.
+*/
+bool
+PhysxState::SetupOmniPvd(Util::String const& address)
+{
+    n_assert(this->physics == nullptr);
+#if !N_PHYSX_OMNIPVD
+    n_warning("OmniPVD: not available, nebula was built without the PhysX sources next to it\n");
+    return false;
+#else
+    Util::String host = address;
+    uint16_t port = OmniPvdSocketStream::defaultPort;
+    const IndexT colon = address.FindCharIndex(':');
+    if (colon != InvalidIndex)
+    {
+        host = address.ExtractRange(0, colon);
+        port = uint16_t(address.ExtractToEnd(colon + 1).AsInt());
+    }
+
+    // connect first: without a viewer OmniPVD is not created at all and costs nothing
+    this->omniPvdStream = new OmniPvdSocketStream(host.AsCharPtr(), port);
+    this->omniPvdStream->setQuiet(true);
+    if (!this->omniPvdStream->openStream())
+    {
+        delete this->omniPvdStream;
+        this->omniPvdStream = nullptr;
+        return false;
+    }
+
+#if __WIN32__
+    const char* runtimeName = "PVDRuntime_64.dll";
+#else
+    const char* runtimeName = "libPVDRuntime_64.so";
+#endif
+    OmniPvdWriter* writer = nullptr;
+    this->omniPvdRuntime.SetPath(IO::URI(IO::AssignRegistry::Instance()->ResolveAssignsInString(Util::String::Sprintf("bin:%s", runtimeName))));
+    if (!this->omniPvdRuntime.Load())
+    {
+        n_warning("OmniPVD: opvd-viewer is listening, but %s is not next to the executable\n", runtimeName);
+    }
+    else
+    {
+        this->omniPvd = PxCreateOmniPvd(*this->foundation);
+        if (this->omniPvd == nullptr)
+        {
+            n_warning("OmniPVD: opvd-viewer is listening, but PhysX was built without OmniPVD support\n");
+        }
+        else
+        {
+            writer = this->omniPvd->getWriter();
+            if (writer == nullptr)
+            {
+                n_warning("OmniPVD: could not get a writer from %s\n", runtimeName);
+                this->omniPvd->release();
+                this->omniPvd = nullptr;
+            }
+        }
+    }
+    if (writer == nullptr)
+    {
+        this->omniPvdStream->closeStream();
+        delete this->omniPvdStream;
+        this->omniPvdStream = nullptr;
+        return false;
+    }
+    writer->setWriteStream(*this->omniPvdStream);
+    n_printf("OmniPVD: streaming to opvd-viewer at %s:%d (-noomnipvd turns it off)\n", host.AsCharPtr(), port);
+    return true;
+#endif
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+PhysxState::FlushOmniPvd()
+{
+#if N_PHYSX_OMNIPVD
+    if (this->omniPvdStream != nullptr)
+    {
+        this->omniPvdStream->flush();
+    }
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -258,6 +390,41 @@ PhysxState::onTrigger(physx::PxTriggerPair* pairs, physx::PxU32 count)
     }
 }
 
+//------------------------------------------------------------------------------
+/**
+    PhysX reports a break from inside fetchResults, where the joint must not be released, so the break
+    is only recorded here and handed on after the step. A joint created outside of the joint context does
+    not name a record in its user data and is not reported.
+*/
+void
+PhysxState::onConstraintBreak(physx::PxConstraintInfo* constraints, physx::PxU32 count)
+{
+    for (physx::PxU32 i = 0; i < count; i++)
+    {
+        if (constraints[i].type != PxConstraintExtIDs::eJOINT)
+        {
+            continue;
+        }
+
+        PxJoint* pxJoint = static_cast<PxJoint*>(constraints[i].externalReference);
+        ConstraintId const id((Ids::Id32)(uintptr_t)pxJoint->userData);
+        if (!JointContext::IsValid(id) || JointContext::GetJoint(id).joint != pxJoint)
+        {
+            continue;
+        }
+
+        PxScene* pxScene = pxJoint->getScene();
+        n_assert(pxScene != nullptr);
+        SizeT sceneIdx = (SizeT)(uint64_t)pxScene->userData;
+        n_assert(this->activeSceneIds.FindIndex(sceneIdx) != InvalidIndex && this->activeScenes.IsValidIndex(sceneIdx));
+        Scene& scene = this->activeScenes[sceneIdx];
+
+        JointBreakEvent& event = scene.jointBreakBuffer.Emplace();
+        event.joint = id;
+        event.userData = JointContext::GetJoint(id).desc.userData;
+    }
+}
+
 
 #pragma warning(pop)
 
@@ -349,6 +516,7 @@ PreSceneUpdates(Physics::Scene& scene)
     scene.activeActors.Clear();
     scene.eventBuffer.Reset();
     scene.triggerEventBuffer.Reset();
+    scene.jointBreakBuffer.Reset();
 }
 
 //------------------------------------------------------------------------------
@@ -373,7 +541,10 @@ PostSceneUpdates(Physics::Scene& scene)
     {
         (*scene.triggerEventCallback)(scene.triggerEventBuffer);
     }
-
+    if (scene.jointBreakCallback != nullptr && !scene.jointBreakBuffer.IsEmpty())
+    {
+        (*scene.jointBreakCallback)(scene.jointBreakBuffer);
+    }
 }
 //------------------------------------------------------------------------------
 /**
@@ -408,6 +579,7 @@ PhysxState::Step(Timing::Time delta, IndexT sceneId)
     PreSceneUpdates(scene);
     scene.scene->simulate(delta);
     scene.scene->fetchResults(true);
+    this->FlushOmniPvd();
     if (scene.updateFunction != nullptr)
     {
         CollectActiveActors(scene);

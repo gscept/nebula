@@ -58,9 +58,12 @@ public:
     static void InitTerrain(Game::World* world, Game::Entity entity, Terrain* terrain);
     /// Called automatically when an environment needs to be initialized
     static void InitEnvironment(Game::World* world, Game::Entity entity, Environment* environment);
+    /// called automatically when a skeleton bone is removed, its joint goes back to the character's clips
+    static void DecaySkeletonBone(Game::World* world, Game::Entity entity, SkeletonBone* bone);
 
 private:
     void InitUpdateModelTransformProcessor();
+    void InitUpdateSkeletonBoneProcessor();
     void InitUpdateParticleTransformProcessor();
     void InitUpdateLightTransformProcessor();
     void InitUpdateDecalTransformProcessor();

@@ -166,6 +166,7 @@ CreateScene()
     scene.foundation = state.foundation;
     scene.eventBuffer.Reserve(256);
     scene.triggerEventBuffer.Reserve(256);
+    scene.jointBreakBuffer.Reserve(16);
     return idx;
 }
 
@@ -212,7 +213,11 @@ DestroyScene(IndexT sceneId)
     scene.updateFunction = nullptr;
     scene.updateFunction = nullptr;
     scene.eventCallback = nullptr;
+    scene.triggerEventCallback = nullptr;
+    scene.jointBreakCallback = nullptr;
     scene.eventBuffer.Clear();
+    scene.triggerEventBuffer.Clear();
+    scene.jointBreakBuffer.Clear();
     scene.activeActors.Clear();
 
     state.deadSceneIds.Append(sceneId);
@@ -247,6 +252,16 @@ SetTriggerEventCallback(TriggerEventCallbackType callback, IndexT sceneId)
 {
     Scene& scene = GetScene(sceneId);
     scene.triggerEventCallback = callback;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+SetJointBreakCallback(JointBreakCallbackType callback, IndexT sceneId)
+{
+    Scene& scene = GetScene(sceneId);
+    scene.jointBreakCallback = callback;
 }
 
 //------------------------------------------------------------------------------
@@ -407,6 +422,15 @@ void
 Step(Timing::Time delta, IndexT scene)
 {
     state.Step(delta, scene);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+FlushOmniPvd()
+{
+    state.FlushOmniPvd();
 }
 
 //------------------------------------------------------------------------------

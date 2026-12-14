@@ -113,8 +113,12 @@ CameraManager::InitUpdateCameraProcessor()
                     Graphics::GraphicsEntityId gid = Singleton->viewHandleMap[Ids::Index(camera.viewHandle)].gid;
                     Camera& settings = Singleton->viewHandleMap[Ids::Index(camera.viewHandle)].currentSettings;
                     UpdateCameraSettings(gid, settings, camera);
-                    Math::mat4 parentTransform = Math::translation(parentPosition) * Math::rotationquat(parentOrientation);
-                    Graphics::CameraContext::SetView(gid, settings.localTransform * parentTransform);
+                    // The entity places the camera in the world, and localTransform is a view matrix in the
+                    // entity's space: the view takes world points into the entity's space first, with the
+                    // inverse of the entity's transform, then through localTransform. The right matrix of a
+                    // product applies first
+                    Math::mat4 entityWorld = Math::translation(parentPosition) * Math::rotationquat(parentOrientation);
+                    Graphics::CameraContext::SetView(gid, settings.localTransform * Math::inverse(entityWorld));
                 }
             }
         )
