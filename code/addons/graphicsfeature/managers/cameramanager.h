@@ -3,15 +3,19 @@
 /**
     @class  GraphicsFeature::CameraManager
 
-    Handles camera related properties.
+    Picks which camera entity drives which view, and writes its projection and view onto the
+    camera entity the view draws with. A view gets the enabled Camera component with the highest
+    priority; a tie keeps the camera that is already driving it, so two cameras with the same
+    priority do not move the view between frames.
 
     @copyright
-    (C) 2020 Individual contributors, see AUTHORS file
+    (C) 2020-2026 Individual contributors, see AUTHORS file
 */
 //------------------------------------------------------------------------------
 #include "core/refcounted.h"
 #include "core/singleton.h"
 #include "game/manager.h"
+#include "game/entity.h"
 #include "ids/idgenerationpool.h"
 #include "graphics/graphicsentity.h"
 #include "math/vec3.h"
@@ -38,26 +42,37 @@ public:
 
     void OnActivate() override;
     void OnDeactivate() override;
+    void OnFrame() override;
 
     /// register a view
     static ViewHandle RegisterView(const Graphics::ViewId view);
 
     /// check if viewhandle is valid
     static bool IsViewHandleValid(ViewHandle handle);
-    
+
     /// getter for projection matrix
     static Math::mat4 GetProjection(ViewHandle handle);
 
     static Math::mat4 GetLocalTransform(ViewHandle handle);
 
+    /// the game entity whose Camera component drives this view, Invalid when the world has no
+    /// enabled camera to put on it
+    static Game::Entity GetActiveCamera(ViewHandle handle);
+
 private:
-    void InitUpdateCameraProcessor();
+    /// one entity's Camera, against the best the manager has for every view
+    void ResolveCamera(Game::World* world, Game::Entity entity);
 
     struct ViewData
     {
+        /// the camera entity the view draws with, registered with the camera and observer contexts
         Graphics::GraphicsEntityId gid;
         Graphics::ViewId view;
-        Camera currentSettings;
+        /// the entity whose camera drove this view last frame, the starting point of the choice
+        Game::Entity entity = Game::Entity::Invalid();
+        /// the best camera for this view this frame, seeded with the entity that drove it before
+        Game::Entity candidate = Game::Entity::Invalid();
+        int candidatePriority = 0;
     };
 
     Util::Array<ViewData> viewHandleMap;

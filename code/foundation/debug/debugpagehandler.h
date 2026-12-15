@@ -12,6 +12,7 @@
     (C) 2013-2020 Individual contributors, see AUTHORS file
 */
 #include "http/httprequesthandler.h"
+#include "http/html/htmlpagewriter.h"
 #include "timing/time.h"
 
 //------------------------------------------------------------------------------
@@ -45,6 +46,10 @@ private:
     void HandleTimerTableSortRequest(const Util::String& columnName, const Util::String& tableName, const Ptr<Http::HttpRequest>& request);
     /// handle HTTP request to sort table
     void HandleCounterTableSortRequest(const Util::String& columnName, const Util::String& tableName, const Ptr<Http::HttpRequest>& request);
+    /// write the scope profiler section: the per thread scope tree recorded by the N_SCOPE markers
+    void WriteScopeProfiler(const Ptr<Http::HtmlPageWriter>& writer);
+    /// write a human readable size, the counters hold byte amounts
+    static Util::String HumanReadableSize(uint64_t bytes);
 
     Util::Dictionary<Util::String, Util::String> timerSortColumns;
     Util::Dictionary<Util::String, Util::String> counterSortColumns;

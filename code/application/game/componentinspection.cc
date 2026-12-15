@@ -77,6 +77,21 @@ ComponentInspection::DrawInspector(Game::Entity owner, ComponentId component, vo
 /**
 */
 void
+ComponentInspection::StringifyInspector(Game::Entity owner, ComponentId component, const void* data, Util::Array<Util::String>& out)
+{
+    ComponentInspection* reg = Instance();
+
+    if (reg->stringifiers.Size() > component.id)
+    {
+        if (reg->stringifiers[component.id] != nullptr)
+            reg->stringifiers[component.id](owner, component, data, out);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 ComponentInspection::OverrideInspector(ComponentId component, DrawFunc func)
 {
     ComponentInspection* reg = Instance();
@@ -822,4 +837,304 @@ ComponentInspection::DrawBezierField(void* points, int numComponents, int stride
         prev = at;
     }
 }
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<bool>(const void* data, Util::String& out)
+{
+    out = *(const bool*)data ? "true" : "false";
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<char>(const void* data, Util::String& out)
+{
+    out.Format("%d", (int)*(const char*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<int8_t>(const void* data, Util::String& out)
+{
+    out.Format("%d", (int)*(const int8_t*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<uint8_t>(const void* data, Util::String& out)
+{
+    out.Format("%u", (unsigned)*(const uint8_t*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<short>(const void* data, Util::String& out)
+{
+    out.Format("%d", (int)*(const short*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<unsigned short>(const void* data, Util::String& out)
+{
+    out.Format("%u", (unsigned)*(const unsigned short*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<int>(const void* data, Util::String& out)
+{
+    out.Format("%d", *(const int*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<unsigned int>(const void* data, Util::String& out)
+{
+    out.Format("%u", *(const unsigned int*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<int64_t>(const void* data, Util::String& out)
+{
+    out.Format("%lld", (long long)*(const int64_t*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<uint64_t>(const void* data, Util::String& out)
+{
+    out.Format("%llu", (unsigned long long)*(const uint64_t*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<float>(const void* data, Util::String& out)
+{
+    out.Format("%g", *(const float*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<double>(const void* data, Util::String& out)
+{
+    out.Format("%.6g", *(const double*)data);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Util::StringAtom>(const void* data, Util::String& out)
+{
+    const Util::StringAtom* atom = (const Util::StringAtom*)data;
+    out = atom->IsValid() ? Util::String(atom->Value()) : Util::String("(empty)");
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::vec2>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(%.4f, %.4f)", v[0], v[1]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::vec3>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(%.4f, %.4f, %.4f)", v[0], v[1], v[2]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::point>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(%.4f, %.4f, %.4f)", v[0], v[1], v[2]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::vector>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(%.4f, %.4f, %.4f)", v[0], v[1], v[2]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::vec4>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(%.4f, %.4f, %.4f, %.4f)", v[0], v[1], v[2], v[3]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::quat>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(x: %.4f, y: %.4f, z: %.4f, w: %.4f)", v[0], v[1], v[2], v[3]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Util::Color>(const void* data, Util::String& out)
+{
+    const float* v = (const float*)data;
+    out.Format("(r: %.3f, g: %.3f, b: %.3f, a: %.3f)", v[0], v[1], v[2], v[3]);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Math::mat4>(const void* data, Util::String& out)
+{
+    const float* m = (const float*)data;
+    out.Clear();
+    for (int row = 0; row < 4; row++)
+    {
+        out.Append(Util::String::Sprintf("(%.4f, %.4f, %.4f, %.4f) ", m[row * 4], m[row * 4 + 1], m[row * 4 + 2], m[row * 4 + 3]));
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Util::BitField<16>>(const void* data, Util::String& out)
+{
+    const Util::BitField<16>* bits = (const Util::BitField<16>*)data;
+    // written high bit first, the way binary numbers are normally read
+    for (uint i = 16; i-- > 0;)
+    {
+        out.Append(bits->IsSet(i) ? "1" : "0");
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Util::BitField<32>>(const void* data, Util::String& out)
+{
+    const Util::BitField<32>* bits = (const Util::BitField<32>*)data;
+    // written high bit first, the way binary numbers are normally read
+    for (uint i = 32; i-- > 0;)
+    {
+        out.Append(bits->IsSet(i) ? "1" : "0");
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Util::BitField<64>>(const void* data, Util::String& out)
+{
+    const Util::BitField<64>* bits = (const Util::BitField<64>*)data;
+    // written high bit first, the way binary numbers are normally read
+    for (uint i = 64; i-- > 0;)
+    {
+        out.Append(bits->IsSet(i) ? "1" : "0");
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyValueT<Game::Entity>(const void* data, Util::String& out)
+{
+    const Game::Entity* entity = (const Game::Entity*)data;
+    if (*entity == Game::Entity::Invalid())
+    {
+        out = "unassigned";
+    }
+    else
+    {
+        out.Format("%llu (world: %d, generation: %d, index: %d)",
+            (unsigned long long)(Ids::Id64)*entity, (int)entity->world, (int)entity->generation, (int)entity->index);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<>
+void
+ComponentStringifyFuncT<Game::Entity>(Game::Entity owner, ComponentId component, const void* data, Util::Array<Util::String>& out)
+{
+    Util::String value;
+    ComponentStringifyValueT<Game::Entity>(data, value);
+    out.Append(Util::String::Sprintf("entity = %s", value.AsCharPtr()));
+}
+
 } // namespace Game

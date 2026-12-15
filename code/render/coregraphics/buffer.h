@@ -4,7 +4,7 @@
     GPU side buffer
 
     @copyright
-    (C) 2020 Individual contributors, see AUTHORS file
+    (C) 2020-2026 Individual contributors, see AUTHORS file
 */
 //------------------------------------------------------------------------------
 #include "config.h"
@@ -108,6 +108,10 @@ const uint64_t BufferGetSize(const BufferId id);
 const uint64_t BufferGetElementSize(const BufferId id);
 /// get buffer total byte size
 const uint64_t BufferGetByteSize(const BufferId id);
+/// get the name the buffer was created with (empty when it was created without one)
+const Util::StringAtom& BufferGetName(const BufferId id);
+/// get how the buffer memory is shared between cpu and gpu
+const BufferAccessMode BufferGetAccessMode(const BufferId id);
 /// get maximum size of upload for BufferUpload
 const uint64_t BufferGetUploadMaxSize();
 
@@ -158,6 +162,12 @@ CoreGraphics::DeviceAddress BufferGetDeviceAddress(const BufferId id);
 
 /// Shortcut for creating a staging buffer and copy
 void BufferCopyWithStaging(const CoreGraphics::BufferId dest, const size_t offset, const void* data, const size_t size);
+
+#ifdef WITH_NEBULA_EDITOR
+/// Get all created buffers
+const Util::Array<CoreGraphics::BufferId>& BufferGetCreated();
+extern Util::Array<CoreGraphics::BufferId> TrackedBuffers;
+#endif
 
 //------------------------------------------------------------------------------
 /**

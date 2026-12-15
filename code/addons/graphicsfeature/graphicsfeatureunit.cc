@@ -29,6 +29,7 @@
 #include "debug/framescriptinspector.h"
 #if WITH_NEBULA_EDITOR
 #include "graphicsfeature/editor/graphicseditor.h"
+#include "neweditor/api/editorfeature.h"
 #endif
 #include "terrain/terraincontext.h"
 #include "vegetation/vegetationcontext.h"
@@ -97,18 +98,36 @@ GraphicsFeatureUnit::OnAttach()
 {
     // a Terrain names its file as folder:file:ter
     RegisterTerrainPathMappings();
-    this->RegisterComponentType<PointLight>({.decay = true, .OnInit = &GraphicsManager::InitPointLight });
-    this->RegisterComponentType<SpotLight>({.decay = true, .OnInit = &GraphicsManager::InitSpotLight });
-    this->RegisterComponentType<AreaLight>({.decay = true, .OnInit = &GraphicsManager::InitAreaLight });
-    this->RegisterComponentType<DDGIVolume>({.decay = true, .OnInit = &GraphicsManager::InitDDGIVolume});
-    this->RegisterComponentType<Model>({.decay = true, .OnInit = &GraphicsManager::InitModel });
-    this->RegisterComponentType<Particle>({.decay = true, .OnInit = &GraphicsManager::InitParticle });
-    this->RegisterComponentType<Decal>({.decay = true, .OnInit = &GraphicsManager::InitDecal});
+
+    this->RegisterComponentType<PointLight>({ .decay = true, .OnInit = &GraphicsManager::InitPointLight, .OnDecay = &GraphicsManager::DecayPointLight });
+    this->RegisterComponentType<PointLightRuntime>({ .decay = true, .runtime = true, .OnInit = &GraphicsManager::InitPointLightRuntime, .OnDecay = &GraphicsManager::DecayPointLightRuntime });
+    this->RegisterComponentType<SpotLight>({ .decay = true, .OnInit = &GraphicsManager::InitSpotLight, .OnDecay = &GraphicsManager::DecaySpotLight });
+    this->RegisterComponentType<SpotLightRuntime>({ .decay = true, .runtime = true, .OnInit = &GraphicsManager::InitSpotLightRuntime, .OnDecay = &GraphicsManager::DecaySpotLightRuntime });
+    this->RegisterComponentType<AreaLight>({ .decay = true, .OnInit = &GraphicsManager::InitAreaLight, .OnDecay = &GraphicsManager::DecayAreaLight });
+    this->RegisterComponentType<AreaLightRuntime>({ .decay = true, .runtime = true, .OnInit = &GraphicsManager::InitAreaLightRuntime, .OnDecay = &GraphicsManager::DecayAreaLightRuntime });
+    this->RegisterComponentType<DirectionalLight>({ .decay = true, .OnInit = &GraphicsManager::InitDirectionalLight, .OnDecay = &GraphicsManager::DecayDirectionalLight });
+    this->RegisterComponentType<DirectionalLightRuntime>({ .decay = true, .runtime = true, .OnInit = &GraphicsManager::InitDirectionalLightRuntime, .OnDecay = &GraphicsManager::DecayDirectionalLightRuntime });
+    this->RegisterComponentType<Model>({ .decay = true, .OnInit = &GraphicsManager::InitModel, .OnDecay = &GraphicsManager::DecayModel });
+    this->RegisterComponentType<ModelRuntime>({ .decay = true, .runtime = true, .OnInit = &GraphicsManager::InitModelRuntime, .OnDecay = &GraphicsManager::DecayModelRuntime });
+    this->RegisterComponentType<Skeleton>();
+    this->RegisterComponentType<Animator>({ .decay = true, .OnInit = &GraphicsManager::InitAnimator, .OnDecay = &GraphicsManager::DecayAnimator });
+    this->RegisterComponentType<AnimatorRuntime>({ .decay = true, .runtime = true, .OnInit = &GraphicsManager::InitAnimatorRuntime });
+    this->RegisterComponentType<Particle>({ .decay = true, .OnInit = &GraphicsManager::InitParticle });
+    this->RegisterComponentType<Decal>({ .decay = true, .OnInit = &GraphicsManager::InitDecal });
+    this->RegisterComponentType<DDGIVolume>({ .decay = true, .OnInit = &GraphicsManager::InitDDGIVolume });
     this->RegisterComponentType<Terrain>({ .decay = true, .OnInit = &GraphicsManager::InitTerrain });
     this->RegisterComponentType<Environment>({ .decay = true, .OnInit = &GraphicsManager::InitEnvironment });
     this->RegisterComponentType<Camera>();
 
 #if WITH_NEBULA_EDITOR
+    // the editor keeps runtime components out of the add-component list and the inspector
+    Editor::EditorFeatureRegistry::RegisterRuntimeComponents({
+        Game::GetComponentId<ModelRuntime>(),
+        Game::GetComponentId<AnimatorRuntime>(),
+        Game::GetComponentId<PointLightRuntime>(),
+        Game::GetComponentId<SpotLightRuntime>(),
+        Game::GetComponentId<AreaLightRuntime>(),
+        Game::GetComponentId<DirectionalLightRuntime>() });
     RegisterEditorContributions();
 #endif
 }

@@ -24,6 +24,7 @@ struct VkBufferLoadInfo
     uint64_t elementSize;
     uint64_t byteSize;
     Ids::Id32 sparseExtension;
+    Util::StringAtom name;    // copy of the name given at creation, for debug tools
 };
 
 struct VkBufferRuntimeInfo

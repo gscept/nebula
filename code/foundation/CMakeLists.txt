@@ -65,6 +65,8 @@ nebula_begin_module(foundation)
                 weakptr.h
                 debug/corepagehandler.cc
                 debug/corepagehandler.h
+                debug/cvarpagehandler.cc
+                debug/cvarpagehandler.h
                 debug/stringatompagehandler.cc
                 debug/stringatompagehandler.h
             )
@@ -72,6 +74,8 @@ nebula_begin_module(foundation)
             fips_files(
                 debugcounter.cc
                 debugcounter.h
+                debugdraw.cc
+                debugdraw.h
                 debugfloat.h
                 debughandler.cc
                 debughandler.h

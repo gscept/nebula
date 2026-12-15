@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 //  physicsinterface.cc
-//  (C) 2019-2020 Individual contributors, see AUTHORS file
+//  (C) 2019-2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "PxConfig.h"
@@ -9,6 +9,7 @@
 #include "physicsinterface.h"
 #include "physics/physxstate.h"
 #include "physics/utils.h"
+#include "debug/debugdraw.h"
 #include "imgui.h"
 #include "flat/physics/material.h"
 #include "nflatbuffer/flatbufferinterface.h"
@@ -55,18 +56,8 @@ Core::CVar* cl_physics_draw_mbp_regions         = Core::CVarCreate(Core::CVar_In
 struct DebugState
 {
     bool enabled = false;
-    DebugDrawInterface drawInterface;
 };
 DebugState dstate;
-
-//--------------------------------------------------------------------------
-/**
-*/
-void
-SetDebugDrawInterface(DebugDrawInterface const& drawInterface)
-{
-    dstate.drawInterface = drawInterface;
-}
 
 //--------------------------------------------------------------------------
 /**
@@ -155,31 +146,36 @@ DebugVisualizeScene(PxScene* scene)
     const float DRAW_LINE_WIDTH = Core::CVarReadFloat(cl_physics_draw_scale_lines);
     const float DRAW_TRI_WIDTH = Core::CVarReadFloat(cl_physics_draw_scale_triangles);
 
-    if (dstate.drawInterface.DrawPoint != nullptr)
+    // the visualization is put over what the frame drew, so it is seen whatever the scene holds
+    const uint32_t drawFlags = Debug::DrawFlag_AlwaysOnTop;
+
+    for (PxU32 i = 0; i < rb.getNbPoints(); i++)
     {
-        for(PxU32 i=0; i < rb.getNbPoints(); i++)
-        {
-            const PxDebugPoint& point = rb.getPoints()[i];
-            dstate.drawInterface.DrawPoint(Px2NebVec(point.pos), Util::Color::ARGB(point.color), DRAW_POINT_SIZE);
-        }
+        const PxDebugPoint& point = rb.getPoints()[i];
+        Debug::DrawPoint(Px2NebVec(point.pos), DRAW_POINT_SIZE, Util::Color::ARGB(point.color), drawFlags);
     }
 
-    if (dstate.drawInterface.DrawLine != nullptr)
+    for (PxU32 i = 0; i < rb.getNbLines(); i++)
     {
-        for(PxU32 i=0; i < rb.getNbLines(); i++)
-        {
-            const PxDebugLine& line = rb.getLines()[i];
-            dstate.drawInterface.DrawLine(Px2NebVec(line.pos0), Px2NebVec(line.pos1), Util::Color::ARGB(line.color0), Util::Color::ARGB(line.color1), DRAW_LINE_WIDTH);
-        }
+        const PxDebugLine& line = rb.getLines()[i];
+        // a PhysX line carries one color at each end, which is what the interface's line has too
+        Debug::DrawLine(Px2NebVec(line.pos0), Px2NebVec(line.pos1), DRAW_LINE_WIDTH, Util::Color::ARGB(line.color0), Util::Color::ARGB(line.color1), drawFlags);
     }
 
-    if (dstate.drawInterface.DrawTriangle != nullptr)
+    for (PxU32 i = 0; i < rb.getNbTriangles(); i++)
     {
-        for(PxU32 i=0; i < rb.getNbTriangles(); i++)
-        {
-            const PxDebugTriangle& tri = rb.getTriangles()[i];
-            dstate.drawInterface.DrawTriangle(Px2NebVec(tri.pos0), Px2NebVec(tri.pos1), Px2NebVec(tri.pos2), Util::Color::ARGB(tri.color0), Util::Color::ARGB(tri.color1), Util::Color::ARGB(tri.color2), DRAW_TRI_WIDTH);
-        }
+        const PxDebugTriangle& tri = rb.getTriangles()[i];
+        // a shape face is seen as its edges: a face painted over the scene hides what the scene is
+        // doing behind it
+        const Math::vec3 a = Px2NebVec(tri.pos0);
+        const Math::vec3 b = Px2NebVec(tri.pos1);
+        const Math::vec3 c = Px2NebVec(tri.pos2);
+        const Util::Color colorA = Util::Color::ARGB(tri.color0);
+        const Util::Color colorB = Util::Color::ARGB(tri.color1);
+        const Util::Color colorC = Util::Color::ARGB(tri.color2);
+        Debug::DrawLine(a, b, DRAW_TRI_WIDTH, colorA, colorB, drawFlags);
+        Debug::DrawLine(b, c, DRAW_TRI_WIDTH, colorB, colorC, drawFlags);
+        Debug::DrawLine(c, a, DRAW_TRI_WIDTH, colorC, colorA, drawFlags);
     }
 }
 

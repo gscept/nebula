@@ -4,10 +4,9 @@
     @class  GraphicsFeature::GraphicsManager
 
     Handles logic for connecting the game layer with the render layer.
-    Also handles simple graphics entities such as static models and similar.
 
     @copyright
-    (C) 2020 Individual contributors, see AUTHORS file
+    (C) 2020-2026 Individual contributors, see AUTHORS file
 */
 //------------------------------------------------------------------------------
 #include "core/refcounted.h"
@@ -31,7 +30,7 @@ class GraphicsManager : public Game::Manager
 {
     __DeclareClass(GraphicsManager)
 public:
-    
+
     GraphicsManager();
     virtual ~GraphicsManager();
 
@@ -40,16 +39,31 @@ public:
     void OnDecay() override;
     void OnCleanup(Game::World* world) override;
 
-    /// called automatically when a model needs to be initialized
-    static void InitModel(Game::World*, Game::Entity, Model*);
+    static void InitModel(Game::World* world, Game::Entity entity, Model* model);
+    static void DecayModel(Game::World* world, Game::Entity entity, Model* model);
+    static void InitModelRuntime(Game::World* world, Game::Entity entity, ModelRuntime* runtime);
+    static void DecayModelRuntime(Game::World* world, Game::Entity entity, ModelRuntime* runtime);
+    static void InitAnimator(Game::World* world, Game::Entity entity, Animator* animator);
+    static void DecayAnimator(Game::World* world, Game::Entity entity, Animator* animator);
+    static void InitAnimatorRuntime(Game::World* world, Game::Entity entity, AnimatorRuntime* runtime);
+    static void InitDirectionalLight(Game::World* world, Game::Entity entity, DirectionalLight* light);
+    static void DecayDirectionalLight(Game::World* world, Game::Entity entity, DirectionalLight* light);
+    static void InitDirectionalLightRuntime(Game::World* world, Game::Entity entity, DirectionalLightRuntime* runtime);
+    static void DecayDirectionalLightRuntime(Game::World* world, Game::Entity entity, DirectionalLightRuntime* runtime);
+    static void InitPointLight(Game::World* world, Game::Entity entity, PointLight* light);
+    static void DecayPointLight(Game::World* world, Game::Entity entity, PointLight* light);
+    static void InitPointLightRuntime(Game::World* world, Game::Entity entity, PointLightRuntime* runtime);
+    static void DecayPointLightRuntime(Game::World* world, Game::Entity entity, PointLightRuntime* runtime);
+    static void InitSpotLight(Game::World* world, Game::Entity entity, SpotLight* light);
+    static void DecaySpotLight(Game::World* world, Game::Entity entity, SpotLight* light);
+    static void InitSpotLightRuntime(Game::World* world, Game::Entity entity, SpotLightRuntime* runtime);
+    static void DecaySpotLightRuntime(Game::World* world, Game::Entity entity, SpotLightRuntime* runtime);
+    static void InitAreaLight(Game::World* world, Game::Entity entity, AreaLight* light);
+    static void DecayAreaLight(Game::World* world, Game::Entity entity, AreaLight* light);
+    static void InitAreaLightRuntime(Game::World* world, Game::Entity entity, AreaLightRuntime* runtime);
+    static void DecayAreaLightRuntime(Game::World* world, Game::Entity entity, AreaLightRuntime* runtime);
     /// called automatically when a particle effect needs to be initialized
     static void InitParticle(Game::World* world, Game::Entity entity, Particle* particle);
-    /// called automatically when a point light needs to be initialized
-    static void InitPointLight(Game::World* world, Game::Entity entity, PointLight* light);
-    /// called automatically when a spot light needs to be initialized
-    static void InitSpotLight(Game::World* world, Game::Entity entity, SpotLight* light);
-    /// called automatically when an area light needs to be initialized
-    static void InitAreaLight(Game::World* world, Game::Entity entity, AreaLight* light);
     /// called automatically when a decal needs to be initialized
     static void InitDecal(Game::World* world, Game::Entity entity, Decal* decal);
     /// called automatically when a ddgi volume needs to be initialized
@@ -66,6 +80,8 @@ private:
     void InitUpdateDecalTransformProcessor();
     void InitUpdateDDGIVolumeTransformProcessor();
     void InitUpdateEnvironmentProcessor();
+    void InitCharacterProcessors();
+    void InitLightSettingsProcessors();
 };
 
 } // namespace GraphicsFeature

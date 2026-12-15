@@ -1,9 +1,9 @@
 nebula_begin_module(navigationfeature)
-fips_deps(navbuild Detour DetourCrowd Recast DetourTileCache DebugUtils application render dynui)
+fips_deps(navbuild Detour DetourCrowd Recast DetourTileCache DebugUtils application)
 if(N_EDITOR)
 	# The feature defines its own editor contribution: the navmesh asset, its panel and its fields.
 	# Physics and graphics for the sources the scene's colliders and models give a navmesh
-	fips_deps(neweditor editorassets physicsfeature graphicsfeature)
+	fips_deps(neweditor editorassets physicsfeature graphicsfeature render)
 endif()
 target_include_directories(navigationfeature PRIVATE ${CODE_ROOT}/foundation)
 fips_files(

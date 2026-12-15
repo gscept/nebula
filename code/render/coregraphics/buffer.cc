@@ -1,6 +1,6 @@
 //------------------------------------------------------------------------------
 //  @file buffer.cc
-//  @copyright (C) 2022 Individual contributors, see AUTHORS file
+//  @copyright (C) 2022-2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "coregraphics/graphicsdevice.h"
@@ -102,5 +102,18 @@ BufferWithStaging::Flush(const CoreGraphics::CmdBufferId cmdBuf, SizeT numBytes)
     copy.offset = 0;
     CoreGraphics::CmdCopy(cmdBuf, this->hostBuffers.Buffer(), {copy}, this->deviceBuffer, {copy}, numBytes);
 }
+
+#ifdef WITH_NEBULA_EDITOR
+//------------------------------------------------------------------------------
+/**
+*/
+const Util::Array<CoreGraphics::BufferId>&
+BufferGetCreated()
+{
+    return TrackedBuffers;
+}
+
+Util::Array<CoreGraphics::BufferId> TrackedBuffers;
+#endif
 
 } // namespace CoreGraphics

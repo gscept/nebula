@@ -18,7 +18,7 @@
 #include "models/nodes/primitivenode.h"
 #include "navigationfeature/components/navigation.h"
 #include "neweditor/model/scene.h"
-#include "dynui/im3d/im3dcontext.h"
+#include "debug/debugdraw.h"
 
 namespace NavigationFeature
 {
@@ -168,8 +168,8 @@ GatherNavMeshSources(
     }
 
     Util::String modelReason;
-    if (options.models && world->HasComponent<GraphicsFeature::Model>(gameEntity))
-        GatherModel(world->GetComponent<GraphicsFeature::Model>(gameEntity).graphicsEntityId, editable.guid, out, modelReason);
+    if (options.models && world->HasComponent<GraphicsFeature::ModelRuntime>(gameEntity))
+        GatherModel(world->GetComponent<GraphicsFeature::ModelRuntime>(gameEntity).graphicsEntityId, editable.guid, out, modelReason);
 
     if (out.size() == before)
     {
@@ -273,9 +273,14 @@ DrawAreaPrism(const Navigation::Build::AreaPrism& prism, const Math::vec4& color
     {
         const Math::vec3& a = prism.outline[i];
         const Math::vec3& b = prism.outline[(i + 1) % count];
-        Im3d::Im3dContext::DrawLine(Math::line(Math::point(a.x, prism.minY, a.z), Math::point(b.x, prism.minY, b.z)), 2.0f, color);
-        Im3d::Im3dContext::DrawLine(Math::line(Math::point(a.x, prism.maxY, a.z), Math::point(b.x, prism.maxY, b.z)), 2.0f, color);
-        Im3d::Im3dContext::DrawLine(Math::line(Math::point(a.x, prism.minY, a.z), Math::point(a.x, prism.maxY, a.z)), 2.0f, color);
+        // the prism's edges: the outline at the low end, the same outline at the high end, and a
+        // line standing up at each point
+        const Math::vec3 lowA(a.x, prism.minY, a.z);
+        const Math::vec3 lowB(b.x, prism.minY, b.z);
+        const Math::vec3 highA(a.x, prism.maxY, a.z);
+        Debug::DrawLine(lowA, lowB, 2.0f, color);
+        Debug::DrawLine(highA, Math::vec3(b.x, prism.maxY, b.z), 2.0f, color);
+        Debug::DrawLine(lowA, highA, 2.0f, color);
     }
 }
 

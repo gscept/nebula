@@ -3,7 +3,11 @@
 /**
     @class Im3dContext
 
-    Nebula renderer for Im3d gizmos
+    The Im3d renderer. It answers the debug draw interface (Debug::) with Im3d shapes, and it owns
+    what only a renderer has: the canvas the shapes go on, the grid, and the gizmos the editor grabs.
+
+    Filling in the interface happens when the context is created and it is taken back when the
+    context is discarded, so the code that asks for a shape never has to know this renderer exists.
 
     @copyright
     (C) 2018-2020 Individual contributors, see AUTHORS file
@@ -11,6 +15,7 @@
 //------------------------------------------------------------------------------
 
 #include "coregraphics/buffer.h"
+#include "debug/debugdraw.h"
 #include "graphics/graphicscontext.h"
 #include "input/inputevent.h"
 #include "math/bbox.h"
@@ -18,14 +23,12 @@
 
 namespace Im3d
 {
-enum RenderFlag
-{
-    CheckDepth = 0x1,
-    AlwaysOnTop = 0x2,
-    Wireframe = 0x4,
-    Solid = 0x8,
-    NumDepthFlags
-};
+// The draw flags are the debug draw interface's. These names are what code that already asks for
+// shapes writes with, and they are the same numbers.
+static const uint32_t CheckDepth = Debug::DrawFlag_CheckDepth;
+static const uint32_t AlwaysOnTop = Debug::DrawFlag_AlwaysOnTop;
+static const uint32_t Wireframe = Debug::DrawFlag_Wireframe;
+static const uint32_t Solid = Debug::DrawFlag_Solid;
 
 class Im3dContext : public Graphics::GraphicsContext
 {
@@ -39,30 +42,9 @@ public:
     static void Create();
     static void Discard();
 
-    static void DrawText(const Math::vec3& position, Util::String const& text, const float size = 10.0f, const Math::vec4 color = { 1.0f, 0.0f, 0.0f, 1.0f }, uint32_t renderFlags = CheckDepth);
-
-    static void DrawPoint(const Math::vec3& position, const float size = 10.0f, const Math::vec4 color = { 1.0f, 0.0f, 0.0f, 1.0f }, uint32_t renderFlags = CheckDepth);
-
-    static void DrawLine(const Math::line& line, const float size = 1.0f, const Math::vec4 color = {1.0f, 0.0f, 0.0f, 1.0f}, uint32_t renderFlags = CheckDepth);
-
-    static void DrawQuad(const Math::point& a, const Math::point& b, const Math::point& c, const Math::point& d, const Math::vec4 color = {1.0f, 0.0f, 0.0f, 1.0f}, uint32_t renderFlags = CheckDepth);
-
-    static void DrawBox(const Math::bbox& box, const Math::vec4& color, uint32_t renderFlags = CheckDepth|Wireframe);
-
-    static void DrawOrientedBox(const Math::mat4& transform, const Math::bbox& box, const Math::vec4& color, uint32_t renderFlags = CheckDepth | Wireframe);
-
-    static void DrawBox(const Math::mat4& modelTransform, const Math::vec4& color, uint32_t renderFlags = CheckDepth | Wireframe);
-    /// draw a sphere
-    static void DrawSphere(const Math::mat4& modelTransform, const Math::vec4& color, uint32_t renderFlags = CheckDepth | Wireframe);
-    /// draw a sphere
-    static void DrawSphere(const Math::point& pos, float radius, const Math::vec4& color, uint32_t renderFlags = CheckDepth | Wireframe);
-    /// draw a cylinder
-    static void DrawCylinder(const Math::point& start, const Math::point& end, float radius, const Math::vec4& color);
-    /// draw a cone
-    static void DrawCone(const Math::point& start, const Math::point& end, float startRadius, float endRadius, const Math::vec4& color, uint32_t renderFlags = CheckDepth | Wireframe);
-
-    /// draw XYZ axes
-    static void DrawAxes(Math::mat4 viewProjection);
+    // A shape is asked for with the debug draw interface (Debug::DrawPoint and the rest), which this
+    // context fills in. The grid, the gizmo size and the canvas are what the renderer owns, so they
+    // are asked for here.
 
     /// called before frame
     static void OnPrepareView(const Graphics::ViewId view, const Graphics::FrameContext& ctx);

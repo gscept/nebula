@@ -94,6 +94,8 @@ public:
     virtual void AttachManager(Ptr<Manager> manager);
     /// remove a manager from the feature unit
     virtual void RemoveManager(Ptr<Manager> manager);
+    /// the managers attached to this feature unit
+    Util::Array<Ptr<Manager>> const& GetManagers() const;
 
     /// set command line args
     void SetCmdLineArgs(const Util::CommandLineArgs& a);
@@ -138,6 +140,15 @@ inline bool
 FeatureUnit::IsActive() const
 {
     return this->active;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline Util::Array<Ptr<Manager>> const&
+FeatureUnit::GetManagers() const
+{
+    return this->managers;
 }
 
 //------------------------------------------------------------------------------

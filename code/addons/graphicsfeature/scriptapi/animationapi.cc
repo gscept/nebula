@@ -23,11 +23,11 @@ CharacterOf(uint64_t entity, Graphics::GraphicsEntityId& outId)
 {
     const Game::Entity e = Game::Entity::FromId(entity);
     Game::World* world = Game::GetWorld(e.world);
-    if (world == nullptr || !world->IsValid(e) || !world->HasComponent<Model>(e))
+    if (world == nullptr || !world->IsValid(e) || !world->HasComponent<ModelRuntime>(e))
     {
         return false;
     }
-    outId = (Graphics::GraphicsEntityId)world->GetComponent<Model>(e).graphicsEntityId;
+    outId = (Graphics::GraphicsEntityId)world->GetComponent<ModelRuntime>(e).graphicsEntityId;
     return outId != Graphics::InvalidGraphicsEntityId && Characters::CharacterContext::IsEntityRegistered(outId);
 }
 

@@ -31,7 +31,7 @@
 #include "basegamefeature/components/orientation.h"
 #include "basegamefeature/components/scale.h"
 #include "game/componentinspection.h"
-#include "dynui/im3d/im3dcontext.h"
+#include "debug/debugdraw.h"
 #include "DetourNavMesh.h"
 #include "imgui.h"
 
@@ -387,13 +387,13 @@ DrawOutline()
         {
             const Math::vec3& a = outline.worldPoints[i];
             const Math::vec3& b = outline.worldPoints[(i + 1) % outline.worldPoints.Size()];
-            Im3d::Im3dContext::DrawLine(Math::line(Math::point(a.x, a.y, a.z), Math::point(b.x, b.y, b.z)), 2.0f, white);
+            Debug::DrawLine(a, b, 2.0f, white);
         }
     }
     for (IndexT i = 0; i < outline.worldPoints.Size(); i++)
     {
         const bool active = i == outline.hovered || i == outline.dragged || i == outline.highlighted;
-        Im3d::Im3dContext::DrawPoint(outline.worldPoints[i], active ? 16.0f : 10.0f, active ? highlight : white);
+        Debug::DrawPoint(outline.worldPoints[i], active ? 16.0f : 10.0f, active ? highlight : white);
     }
 
     // the edge a click would put the new point into
@@ -402,11 +402,10 @@ DrawOutline()
         const IndexT edge = Navigation::Build::OutlineInsertIndex(outline.worldPoints.Begin(), outline.worldPoints.Size(), outline.surfacePoint);
         const Math::vec3& a = outline.worldPoints[edge];
         const Math::vec3& b = outline.worldPoints[(edge + 1) % outline.worldPoints.Size()];
-        const Math::point p(outline.surfacePoint.x, outline.surfacePoint.y, outline.surfacePoint.z);
         const Math::vec4 preview(1.0f, 1.0f, 1.0f, 0.5f);
-        Im3d::Im3dContext::DrawLine(Math::line(Math::point(a.x, a.y, a.z), p), 1.0f, preview);
-        Im3d::Im3dContext::DrawLine(Math::line(p, Math::point(b.x, b.y, b.z)), 1.0f, preview);
-        Im3d::Im3dContext::DrawPoint(outline.surfacePoint, 10.0f, preview);
+        Debug::DrawLine(a, outline.surfacePoint, 1.0f, preview);
+        Debug::DrawLine(outline.surfacePoint, b, 1.0f, preview);
+        Debug::DrawPoint(outline.surfacePoint, 10.0f, preview);
     }
 }
 
@@ -452,14 +451,14 @@ DrawPathTest()
     const Math::vec4 startColor(0.2f, 1.0f, 0.3f, 1.0f);
     const Math::vec4 endColor(1.0f, 0.3f, 0.2f, 1.0f);
     const Math::vector lift(0.0f, 0.05f, 0.0f);
-    const uint32_t onTop = Im3d::AlwaysOnTop;
+    const uint32_t onTop = Debug::DrawFlag_AlwaysOnTop;
 
     if (pathTest.hasHover)
-        Im3d::Im3dContext::DrawPoint(ToVec3(pathTest.hover + lift), 8.0f, Math::vec4(1.0f, 1.0f, 1.0f, 0.8f), onTop);
+        Debug::DrawPoint(ToVec3(pathTest.hover + lift), 8.0f, Math::vec4(1.0f, 1.0f, 1.0f, 0.8f), onTop);
     if (pathTest.hasStart)
-        Im3d::Im3dContext::DrawPoint(ToVec3(pathTest.start + lift), 14.0f, startColor, onTop);
+        Debug::DrawPoint(ToVec3(pathTest.start + lift), 14.0f, startColor, onTop);
     if (pathTest.hasEnd)
-        Im3d::Im3dContext::DrawPoint(ToVec3(pathTest.end + lift), 14.0f, endColor, onTop);
+        Debug::DrawPoint(ToVec3(pathTest.end + lift), 14.0f, endColor, onTop);
 
     // each segment in the color of its area
     const NavPath& path = pathTest.path;
@@ -467,13 +466,13 @@ DrawPathTest()
     for (IndexT i = 0; i + 1 < path.points.Size(); i++)
     {
         const Math::vec4 color = table.GetColor(path.areas[i]);
-        Im3d::Im3dContext::DrawLine(Math::line(path.points[i] + lift, path.points[i + 1] + lift), 4.0f, Math::vec4(color.x, color.y, color.z, 1.0f), onTop);
+        Debug::DrawLine(ToVec3(path.points[i] + lift), ToVec3(path.points[i + 1] + lift), 4.0f, Math::vec4(color.x, color.y, color.z, 1.0f), onTop);
         if (i > 0)
-            Im3d::Im3dContext::DrawPoint(ToVec3(path.points[i] + lift), 7.0f, Math::vec4(1.0f, 1.0f, 1.0f, 1.0f), onTop);
+            Debug::DrawPoint(ToVec3(path.points[i] + lift), 7.0f, Math::vec4(1.0f, 1.0f, 1.0f, 1.0f), onTop);
     }
     // a partial path ends short of the end, the rest is shown as a thin line
     if (path.status == PathStatus::Partial && !path.points.IsEmpty())
-        Im3d::Im3dContext::DrawLine(Math::line(path.points.Back() + lift, pathTest.end + lift), 1.0f, endColor, onTop);
+        Debug::DrawLine(ToVec3(path.points.Back() + lift), ToVec3(pathTest.end + lift), 1.0f, endColor, onTop);
 }
 
 //------------------------------------------------------------------------------
@@ -497,7 +496,7 @@ DrawAreaVolumes(Editor::Scene* scene)
         color.w = selected ? 1.0f : 0.6f;
         if (volume.points.Size() < 3)
         {
-            Im3d::Im3dContext::DrawOrientedBox(volume.transform, volume.localBox, color, Im3d::CheckDepth | Im3d::Wireframe);
+            Debug::DrawOrientedBox(volume.transform, volume.localBox, color, Debug::DrawFlag_CheckDepth | Debug::DrawFlag_Wireframe);
         }
         else
         {
@@ -511,14 +510,14 @@ DrawAreaVolumes(Editor::Scene* scene)
                 {
                     const Math::vec3& point = volume.points[i];
                     const Math::vec4 p = volume.pointTransform * Math::vec4(point.x, point.y, point.z, 1.0f);
-                    Im3d::Im3dContext::DrawPoint(Math::vec3(p.x, p.y, p.z), 8.0f, color);
+                    Debug::DrawPoint(Math::vec3(p.x, p.y, p.z), 8.0f, color);
                 }
             }
         }
         if (selected)
         {
             const Math::vec4 center = volume.transform.position();
-            Im3d::Im3dContext::DrawText(Math::vec3(center.x, center.y, center.z), volume.area.Value(), 16.0f, color);
+            Debug::DrawText(Math::vec3(center.x, center.y, center.z), volume.area.Value(), 16.0f, color);
         }
     }
 }

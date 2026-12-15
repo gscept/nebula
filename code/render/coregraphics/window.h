@@ -52,6 +52,9 @@ const WindowId CreateWindow(const WindowCreateInfo& info);
 /// destroy window
 void DestroyWindow(const WindowId id);
 
+const Util::Array<CoreGraphics::WindowId>& WindowGetCreated();
+extern Util::Array<CoreGraphics::WindowId> TrackedWindows;
+
 /// resize window
 void WindowResize(const WindowId id, SizeT newWidth, SizeT newHeight);
 /// Get window size

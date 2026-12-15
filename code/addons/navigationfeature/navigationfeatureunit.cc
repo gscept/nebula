@@ -260,6 +260,7 @@ DrawNavMeshesAndAgents()
     DrawAgents();
 }
 
+#if WITH_NEBULA_EDITOR
 //------------------------------------------------------------------------------
 /**
 */
@@ -268,12 +269,12 @@ void RenderUI(Graphics::GraphicsEntityId camera)
     ImGui::Separator();
     static bool showNavmesh = false;
     ImGui::Checkbox("Render navmeshes and agents", &showNavmesh);
-    // the window runs every frame, debug shapes only last for the frame they are drawn in
     if (showNavmesh)
     {
         DrawLoadedNavMeshes();
         DrawAgents();
     }
 }
+#endif
 
 } // namespace NavigationFeature

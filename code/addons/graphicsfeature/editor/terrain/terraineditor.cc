@@ -19,7 +19,7 @@
 #include "neweditor/commands/addcomponentcommand.h"
 #include "neweditor/viewtools/toolview.h"
 #include "memdb/attributeregistry.h"
-#include "dynui/im3d/im3dcontext.h"
+#include "debug/debugdraw.h"
 #include "dynui/imguicontext.h"
 #include "imgui.h"
 
@@ -755,18 +755,18 @@ TerrainPanel::ViewportInput(const Editor::ToolView& view)
             : (brush.tool == TerrainBrush::Erase ? Math::vec4(1.0f, 0.4f, 0.4f, 1.0f) : Math::vec4(0.4f, 1.0f, 0.5f, 1.0f));
         const float r = brush.radius;
         const int segments = 64;
-        auto ground = [session](float x, float z) -> Math::point
+        auto ground = [session](float x, float z) -> Math::vec3
         {
             float h = 0.0f;
             session->HeightAt(x, z, h);
-            return Math::point(x, h + 0.25f, z);
+            return Math::vec3(x, h + 0.25f, z);
         };
         for (int ring = 0; ring < 2; ring++)
         {
             const float radius = ring == 0 ? r : r * Math::clamp(brush.hardness, 0.0f, 0.99f);
             if (radius < 0.25f)
                 continue;
-            Math::point previous;
+            Math::vec3 previous;
             for (int i = 0; i <= segments; i++)
             {
                 float x, z;
@@ -786,13 +786,13 @@ TerrainPanel::ViewportInput(const Editor::ToolView& view)
                     x = Math::cos(angle) * radius;
                     z = Math::sin(angle) * radius;
                 }
-                const Math::point p = ground(panel->hover.x + x, panel->hover.z + z);
+                const Math::vec3 p = ground(panel->hover.x + x, panel->hover.z + z);
                 if (i > 0)
-                    Im3d::Im3dContext::DrawLine(Math::line(previous, p), ring == 0 ? 2.0f : 1.0f, color, Im3d::AlwaysOnTop);
+                    Debug::DrawLine(previous, p, ring == 0 ? 2.0f : 1.0f, color, Debug::DrawFlag_AlwaysOnTop);
                 previous = p;
             }
         }
-        Im3d::Im3dContext::DrawPoint(Math::vec3(panel->hover.x, panel->hover.y + 0.25f, panel->hover.z), 6.0f, color, Im3d::AlwaysOnTop);
+        Debug::DrawPoint(Math::vec3(panel->hover.x, panel->hover.y + 0.25f, panel->hover.z), 6.0f, color, Debug::DrawFlag_AlwaysOnTop);
     }
     return taken || (view.pressed && panel->hoverValid);
 }

@@ -17,6 +17,7 @@
 //------------------------------------------------------------------------------
 #include "ids/id.h"
 #include "util/fixedarray.h"
+#include "util/array.h"
 #include "attributeid.h"
 
 namespace MemDb

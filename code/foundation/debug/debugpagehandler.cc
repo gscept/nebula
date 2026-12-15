@@ -10,6 +10,7 @@
 #include "debug/debugserver.h"
 #include "debug/debugtimer.h"
 #include "debug/debugcounter.h"
+#include "profiling/profiling.h"
 #include "util/variant.h"
 
 namespace Debug
@@ -80,12 +81,14 @@ DebugPageHandler::HandleRequest(const Ptr<HttpRequest>& request)
         htmlWriter->AddAttr("href", "/index.html");
         htmlWriter->Element(HtmlElement::Anchor, "Home");
 
+        // the scope tree recorded by the Profiling subsystem during the last completed frame
+        this->WriteScopeProfiler(htmlWriter);
+
         // write out timers
         htmlWriter->Element(HtmlElement::Heading2, "Profiling Timers (ms)");
 
         // iterate through all debug timers and put them in buckets based on group
-        const Array<Ptr<DebugTimer>>& debugTimers = DebugServer::Instance()->GetDebugTimers();
-        Dictionary<StringAtom, Array<Ptr<DebugTimer>>> groupedTimers;
+        const Array<Ptr<DebugTimer>>& debugTimers = DebugServer::Instance()->GetDebugTimers();        Dictionary<StringAtom, Array<Ptr<DebugTimer>>> groupedTimers;
         IndexT grp;
         for (grp = 0; grp < debugTimers.Size(); ++grp)
         {
@@ -549,6 +552,205 @@ DebugPageHandler::HandleCounterTableSortRequest(const Util::String& columnName, 
     if (this->counterSortColumns.Contains(tableName))   this->counterSortColumns[tableName] = columnName;
     else                                                this->counterSortColumns.Add(tableName, columnName);
     request->SetStatus(HttpStatus::OK);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Formats a byte amount so it can be read at a glance.
+*/
+String
+DebugPageHandler::HumanReadableSize(uint64_t bytes)
+{
+    if (bytes >= (1ull << 30))
+        return String::Sprintf("%.2f GB (%llu B)", bytes / double(1ull << 30), (unsigned long long)bytes);
+    else if (bytes >= (1ull << 20))
+        return String::Sprintf("%.2f MB (%llu B)", bytes / double(1ull << 20), (unsigned long long)bytes);
+    else if (bytes >= (1ull << 10))
+        return String::Sprintf("%.2f KB (%llu B)", bytes / double(1ull << 10), (unsigned long long)bytes);
+    return String::Sprintf("%llu B", (unsigned long long)bytes);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Writes one table row for a profiling scope, then rows for its children.
+    The scope column is indented to show where the scope sits in the tree.
+*/
+static void
+WriteScopeRow(const Ptr<HtmlPageWriter>& writer, const Profiling::ProfilingScope& scope, Timing::Time frameTime, int depth)
+{
+    String indent;
+    for (int i = 0; i < depth; i++)
+    {
+        indent.Append("&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;");
+    }
+
+    writer->Begin(HtmlElement::TableRow);
+    writer->Begin(HtmlElement::TableData);
+    writer->Raw(indent);
+    writer->Text(scope.name != nullptr ? scope.name : "(unnamed)");
+    writer->End(HtmlElement::TableData);
+    writer->Element(HtmlElement::TableData, scope.category.IsValid() ? scope.category.Value() : "");
+    writer->Element(HtmlElement::TableData, String::Sprintf("%s:%d", scope.file != nullptr ? scope.file : "", scope.line));
+    writer->Element(HtmlElement::TableData, String::Sprintf("%.3f", scope.start * 1000.0));
+    writer->Element(HtmlElement::TableData, String::Sprintf("%.3f", scope.duration * 1000.0));
+    if (frameTime > 0.0)
+        writer->Element(HtmlElement::TableData, String::Sprintf("%.1f%%", (scope.duration / frameTime) * 100.0));
+    else
+        writer->Element(HtmlElement::TableData, "");
+    writer->End(HtmlElement::TableRow);
+
+    IndexT i;
+    for (i = 0; i < scope.children.Size(); i++)
+    {
+        WriteScopeRow(writer, scope.children[i], frameTime, depth + 1);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Writes the scope profiler section: one thread at a time, each thread's scope
+    tree exactly as the markers recorded it during the last completed frame.
+    The data is the same snapshot the imgui profiler window renders, taken once
+    per frame by ProfilingNewFrame, so reading it here costs the running frame
+    nothing beyond the walk of the tree.
+*/
+void
+DebugPageHandler::WriteScopeProfiler(const Ptr<HtmlPageWriter>& writer)
+{
+    writer->Element(HtmlElement::Heading2, "Scope Profiler (N_SCOPE markers)");
+    writer->Text(
+        "The scope tree recorded by N_SCOPE and N_MARKER_BEGIN/END markers during the last completed frame, "
+        "shown per thread. Percentages are of the thread's busy time in the frame.");
+    writer->LineBreak();
+
+    // Copying the contexts under the category lock keeps a thread that registers
+    // itself for profiling out of the way while the array is read.
+    Array<Profiling::ProfilingContext> contexts;
+    {
+        Threading::CriticalScope lock(&Profiling::categoryLock);
+        contexts = Profiling::ProfilingGetContexts();
+    }
+
+    if (contexts.IsEmpty())
+    {
+        writer->Text("No profiling threads are registered, nothing to show.");
+        return;
+    }
+
+    IndexT c;
+    for (c = 0; c < contexts.Size(); c++)
+    {
+        const Profiling::ProfilingContext& ctx = contexts[c];
+
+        // the frame width of a thread is where its last root scope ends
+        Time frameTime = 0.0;
+        IndexT i;
+        for (i = 0; i < ctx.topLevelScopes.Size(); i++)
+        {
+            frameTime = Math::max(frameTime, ctx.topLevelScopes[i].start + ctx.topLevelScopes[i].duration);
+        }
+
+        writer->Element(
+            HtmlElement::Heading3,
+            String::Sprintf(
+                "Thread: %s (id: %llu, priority: %d, scopes: %d)",
+                ctx.threadName.IsValid() ? ctx.threadName.Value() : "(unnamed)",
+                (unsigned long long)ctx.threadId,
+                ctx.priority,
+                (int)ctx.topLevelScopes.Size()));
+
+        if (ctx.topLevelScopes.IsEmpty())
+        {
+            writer->Text("No scopes were recorded on this thread during the frame.");
+            continue;
+        }
+
+        writer->AddAttr("border", "1");
+        writer->Begin(HtmlElement::Table);
+        writer->AddAttr("bgcolor", "lightsteelblue");
+        writer->Begin(HtmlElement::TableRow);
+        writer->Element(HtmlElement::TableHeader, "Scope");
+        writer->Element(HtmlElement::TableHeader, "Category");
+        writer->Element(HtmlElement::TableHeader, "Location");
+        writer->Element(HtmlElement::TableHeader, "Start (ms)");
+        writer->Element(HtmlElement::TableHeader, "Duration (ms)");
+        writer->Element(HtmlElement::TableHeader, "% of frame");
+        writer->End(HtmlElement::TableRow);
+
+        for (i = 0; i < ctx.topLevelScopes.Size(); i++)
+        {
+            WriteScopeRow(writer, ctx.topLevelScopes[i], frameTime, 0);
+        }
+        writer->End(HtmlElement::Table);
+    }
+
+    // named counters, these hold byte amounts from memory accounting
+    Dictionary<const char*, uint64_t> counters;
+    {
+        Threading::CriticalScope lock(&Profiling::counterLock);
+        counters = Profiling::ProfilingGetCounters();
+    }
+    writer->Element(HtmlElement::Heading3, String::Sprintf("Counters (%d)", counters.Size()));
+    if (counters.Size() > 0)
+    {
+        writer->AddAttr("border", "1");
+        writer->Begin(HtmlElement::Table);
+        writer->AddAttr("bgcolor", "lightsteelblue");
+        writer->Begin(HtmlElement::TableRow);
+        writer->Element(HtmlElement::TableHeader, "Counter");
+        writer->Element(HtmlElement::TableHeader, "Value (bytes)");
+        writer->End(HtmlElement::TableRow);
+        IndexT i;
+        for (i = 0; i < counters.Size(); i++)
+        {
+            uint64_t value = counters.ValueAtIndex(i);
+            writer->Begin(HtmlElement::TableRow);
+            writer->Element(HtmlElement::TableData, counters.KeyAtIndex(i));
+            writer->Element(HtmlElement::TableData, this->HumanReadableSize(value));
+            writer->End(HtmlElement::TableRow);
+        }
+        writer->End(HtmlElement::Table);
+    }
+
+    // budget counters track a resource against a fixed allowance
+    Dictionary<const char*, Util::Pair<uint64_t, uint64_t>> budgetCounters;
+    {
+        Threading::CriticalScope lock(&Profiling::counterLock);
+        budgetCounters = Profiling::ProfilingGetBudgetCounters();
+    }
+    writer->Element(HtmlElement::Heading3, String::Sprintf("Budget counters (%d)", budgetCounters.Size()));
+    if (budgetCounters.Size() > 0)
+    {
+        writer->AddAttr("border", "1");
+        writer->Begin(HtmlElement::Table);
+        writer->AddAttr("bgcolor", "lightsteelblue");
+        writer->Begin(HtmlElement::TableRow);
+        writer->Element(HtmlElement::TableHeader, "Budget");
+        writer->Element(HtmlElement::TableHeader, "Allowance");
+        writer->Element(HtmlElement::TableHeader, "Used");
+        writer->Element(HtmlElement::TableHeader, "Left");
+        writer->Element(HtmlElement::TableHeader, "Used %");
+        writer->End(HtmlElement::TableRow);
+        IndexT i;
+        for (i = 0; i < budgetCounters.Size(); i++)
+        {
+            const Util::Pair<uint64_t, uint64_t>& budget = budgetCounters.ValueAtIndex(i);
+            const uint64_t allowance = budget.first;
+            const uint64_t used = budget.second;
+            writer->Begin(HtmlElement::TableRow);
+            writer->Element(HtmlElement::TableData, budgetCounters.KeyAtIndex(i));
+            writer->Element(HtmlElement::TableData, this->HumanReadableSize(allowance));
+            writer->Element(HtmlElement::TableData, this->HumanReadableSize(used));
+            // when the allowance is used up there is nothing left, the subtraction would wrap around
+            writer->Element(HtmlElement::TableData, this->HumanReadableSize(used > allowance ? 0 : allowance - used));
+            if (allowance > 0)
+                writer->Element(HtmlElement::TableData, String::Sprintf("%.1f%%", (used / double(allowance)) * 100.0));
+            else
+                writer->Element(HtmlElement::TableData, "");
+            writer->End(HtmlElement::TableRow);
+        }
+        writer->End(HtmlElement::Table);
+    }
 }
 
 } // namespace Debug

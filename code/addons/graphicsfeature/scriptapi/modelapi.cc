@@ -30,11 +30,11 @@ Model_SetVisible(uint64_t entity, bool visible)
 {
     const Game::Entity e = Game::Entity::FromId(entity);
     Game::World* world = Game::GetWorld(e.world);
-    if (world == nullptr || !world->IsValid(e) || !world->HasComponent<Model>(e))
+    if (world == nullptr || !world->IsValid(e) || !world->HasComponent<ModelRuntime>(e))
     {
         return false;
     }
-    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<Model>(e).graphicsEntityId;
+    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<ModelRuntime>(e).graphicsEntityId;
     if (id == Graphics::InvalidGraphicsEntityId || !Models::ModelContext::IsEntityRegistered(id))
     {
         return false;
@@ -106,11 +106,11 @@ Model_SetMaterialVariant(uint64_t entity, const char* suffix)
 {
     const Game::Entity e = Game::Entity::FromId(entity);
     Game::World* world = Game::GetWorld(e.world);
-    if (world == nullptr || !world->IsValid(e) || !world->HasComponent<Model>(e))
+    if (world == nullptr || !world->IsValid(e) || !world->HasComponent<ModelRuntime>(e))
     {
         return -1;
     }
-    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<Model>(e).graphicsEntityId;
+    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<ModelRuntime>(e).graphicsEntityId;
     if (id == Graphics::InvalidGraphicsEntityId || !Models::ModelContext::IsEntityRegistered(id) || !Models::ModelContext::IsLoaded(id))
     {
         return -1;
@@ -162,11 +162,11 @@ Model_GetJointTransform(uint64_t entity, const char* joint, float* out)
 {
     const Game::Entity e = Game::Entity::FromId(entity);
     Game::World* world = Game::GetWorld(e.world);
-    if (world == nullptr || joint == nullptr || out == nullptr || !world->IsValid(e) || !world->HasComponent<Model>(e))
+    if (world == nullptr || joint == nullptr || out == nullptr || !world->IsValid(e) || !world->HasComponent<ModelRuntime>(e))
     {
         return false;
     }
-    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<Model>(e).graphicsEntityId;
+    const Graphics::GraphicsEntityId id = (Graphics::GraphicsEntityId)world->GetComponent<ModelRuntime>(e).graphicsEntityId;
     if (id == Graphics::InvalidGraphicsEntityId || !Characters::CharacterContext::IsEntityRegistered(id))
     {
         return false;

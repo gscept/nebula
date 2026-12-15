@@ -12,7 +12,7 @@
 #include "basegamefeature/components/velocity.h"
 #include "game/timesource.h"
 #include "basegamefeature/managers/timemanager.h"
-#include "dynui/im3d/im3dcontext.h"
+#include "debug/debugdraw.h"
 #include "DetourCrowd.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshQuery.h"
@@ -1105,8 +1105,8 @@ DrawAgents()
         {
             continue;
         }
-        const Math::point base(crowdAgent->npos[0], crowdAgent->npos[1], crowdAgent->npos[2]);
-        const Math::point top = base + Math::vector(0.0f, crowdAgent->params.height, 0.0f);
+        const Math::vec3 base(crowdAgent->npos[0], crowdAgent->npos[1], crowdAgent->npos[2]);
+        const Math::vec3 top = base + Math::vec3(0.0f, crowdAgent->params.height, 0.0f);
 
         Math::vec4 color;
         switch (agent->state)
@@ -1121,22 +1121,22 @@ DrawAgents()
         {
             color = Math::vec4(1.0f, 0.0f, 1.0f, 0.6f);
         }
-        Im3d::Im3dContext::DrawCylinder(base, top, crowdAgent->params.radius, color);
+        Debug::DrawCylinder(base, top, crowdAgent->params.radius, color, Debug::DrawFlag_AlwaysOnTop);
 
         // the velocity, and the corners ahead up to the target
-        const Math::vector lift(0.0f, 0.1f, 0.0f);
-        const Math::point velocityEnd = base + Math::vector(crowdAgent->vel[0], crowdAgent->vel[1], crowdAgent->vel[2]);
-        Im3d::Im3dContext::DrawLine(Math::line(base + lift, velocityEnd + lift), 2.0f, Math::vec4(1.0f, 1.0f, 0.2f, 1.0f), Im3d::AlwaysOnTop);
+        const Math::vec3 lift(0.0f, 0.1f, 0.0f);
+        const Math::vec3 velocityEnd = base + Math::vec3(crowdAgent->vel[0], crowdAgent->vel[1], crowdAgent->vel[2]);
+        Debug::DrawLine(base + lift, velocityEnd + lift, 2.0f, Math::vec4(1.0f, 1.0f, 0.2f, 1.0f), Debug::DrawFlag_AlwaysOnTop);
         if (agent->state == MoveState::Moving)
         {
-            Math::point previous = base;
+            Math::vec3 previous = base;
             for (int i = 0; i < crowdAgent->ncorners; i++)
             {
-                const Math::point corner(crowdAgent->cornerVerts[i * 3], crowdAgent->cornerVerts[i * 3 + 1], crowdAgent->cornerVerts[i * 3 + 2]);
-                Im3d::Im3dContext::DrawLine(Math::line(previous + lift, corner + lift), 1.5f, Math::vec4(1.0f, 1.0f, 1.0f, 0.8f), Im3d::AlwaysOnTop);
+                const Math::vec3 corner(crowdAgent->cornerVerts[i * 3], crowdAgent->cornerVerts[i * 3 + 1], crowdAgent->cornerVerts[i * 3 + 2]);
+                Debug::DrawLine(previous + lift, corner + lift, 1.5f, Math::vec4(1.0f, 1.0f, 1.0f, 0.8f), Debug::DrawFlag_AlwaysOnTop);
                 previous = corner;
             }
-            Im3d::Im3dContext::DrawPoint(Math::vec3(agent->target.x, agent->target.y + 0.1f, agent->target.z), 12.0f, Math::vec4(1.0f, 0.3f, 0.2f, 1.0f), Im3d::AlwaysOnTop);
+            Debug::DrawPoint(Math::vec3(agent->target.x, agent->target.y + 0.1f, agent->target.z), 12.0f, Math::vec4(1.0f, 0.3f, 0.2f, 1.0f), Debug::DrawFlag_AlwaysOnTop);
         }
     }
 }

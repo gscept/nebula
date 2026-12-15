@@ -27,6 +27,8 @@ enum
     Swapchain_Queue,
     Swapchain_QueueType,
     Swapchain_CommandPool,
+    Swapchain_LastPresented,
+    Swapchain_Format,
 };
 
 typedef Ids::IdAllocator<
@@ -42,7 +44,9 @@ typedef Ids::IdAllocator<
     Util::Array<VkImageView>,
     VkQueue,
     CoreGraphics::QueueType,
-    CoreGraphics::CmdBufferPoolId
+    CoreGraphics::CmdBufferPoolId,
+    uint,
+    VkFormat
 > SwapchainAllocator;
 extern SwapchainAllocator swapchainAllocator;
 
@@ -54,5 +58,7 @@ VkSwapchainKHR SwapchainGetVkSwapchain(const CoreGraphics::SwapchainId id);
 const Util::Array<VkImageView>& SwapchainGetVkImageViews(const CoreGraphics::SwapchainId id);
 /// Get the surface the swapchain owns, null once a replacing swapchain has taken it over
 VkSurfaceKHR SwapchainGetVkSurface(const CoreGraphics::SwapchainId id);
+/// Get the index of the image that was presented last
+uint SwapchainGetLastPresentedImage(const CoreGraphics::SwapchainId id);
 
 } // namespace Vulkan

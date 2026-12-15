@@ -12,6 +12,8 @@ fips_ide_group(features)
 fips_files(
 	graphicsfeatureunit.h
 	graphicsfeatureunit.cc
+	runtimeattach.h
+	runtimeattach.cc
 )
 fips_dir(terrain)
 	fips_files(

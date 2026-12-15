@@ -7,11 +7,6 @@
         "resourceType": "mdl",
         "default": "system:placeholder:mdl"
       },
-      "graphicsEntityId": {
-        "type": "uint",
-        "default": -1,
-        "hideInInspector": true
-      },
       "raytracing": {
         "type": "bool",
         "default": true
@@ -19,21 +14,81 @@
       "stages": {
         "type": "bitfield16",
         "default": 3
-      },
-      "anim": {
-        "type": "resource",
-        "resourceType": "ani",
-        "default": ""
+      }
+    },
+    "Skeleton": {
+      "skinIndex": {
+        "type": "int",
+        "default": 0,
+        "description": "Which skin of the model the entity poses. Models made in a content tool carry more than one when they share a rig"
       },
       "skeleton": {
         "type": "resource",
         "resourceType": "ske",
-        "default": ""
+        "default": "",
+        "description": "The skeleton file the entity poses with. Empty takes the one packaged with the model"
+      },
+      "anim": {
+        "type": "resource",
+        "resourceType": "ani",
+        "default": "",
+        "description": "The animation file the clips are read from. Empty takes the ones packaged with the model"
+      }
+    },
+    "Animator": { // Simple animator, for playing a single animation.
+      "clipIndex": {
+        "type": "int",
+        "default": 0,
+        "description": "Which clip of the model's animations plays, counted in the order the model lists them"
+      },
+      "speed": {
+        "type": "float",
+        "default": 1.0,
+        "description": "How fast the clip plays, 1.0 at its authored speed"
       },
       "loop": {
         "type": "bool",
+        "default": true,
+        "description": "Repeat the clip instead of playing it once"
+      },
+      "play": {
+        "type": "bool",
+        "default": true,
+        "description": "Turn off to stop the clip on the entity"
+      }
+    },
+    "ModelRuntime": {
+      "graphicsEntityId": {
+        "type": "uint",
+        "default": -1,
+        "hideInInspector": true
+      }
+    },
+    "AnimatorRuntime": {
+      "appliedClipIndex": {
+        "type": "int",
+        "default": -1,
+        "hideInInspector": true
+      },
+      "appliedLoop": {
+        "type": "bool",
         "default": false,
-        "description": "Repeat the animation instead of playing it once"
+        "hideInInspector": true
+      },
+      "appliedPlay": {
+        "type": "bool",
+        "default": false,
+        "hideInInspector": true
+      },
+      "appliedStarted": {
+        "type": "bool",
+        "default": false,
+        "hideInInspector": true
+      },
+      "appliedSpeed": {
+        "type": "float",
+        "default": 1.0,
+        "hideInInspector": true
       }
     }
   }

@@ -8,21 +8,22 @@
   },
   "components": {
     "Camera": {
-      "viewHandle": {
-        "type": "uint",
-        "default": -1,
-        "hideInInspector": true
+      "enabled": {
+        "type": "bool",
+        "default": true
       },
-      "localTransform": {
-        "type": "mat4",
-        "hideInInspector": true
+      "priority": {
+        "type": "int",
+        "default": 0,
+        "description": "The enabled camera with the highest priority drives a view. Ties keep the camera already driving it"
       },
       "fieldOfView": {
         "type": "float",
         "default": 70.0
       },
       "aspectRatio": {
-        "type": "float"
+        "type": "float",
+        "description": "Width over height. Zero takes the aspect of the window the view draws into"
       },
       "zNear": {
         "type": "float",

@@ -53,6 +53,11 @@ nebula_begin_module(application)
             editorstate.h
             editorstate.cc
         )
+    fips_dir(game/debug)
+        fips_files(
+            gamepagehandler.h
+            gamepagehandler.cc
+        )
     fips_dir(game/messaging)
         fips_files(
             message.h

@@ -10,7 +10,9 @@
 #include "io/logfileconsolehandler.h"
 #include "memory/debug/memorypagehandler.h"
 #include "core/debug/corepagehandler.h"
+#include "core/debug/cvarpagehandler.h"
 #include "core/debug/stringatompagehandler.h"
+#include "coregraphics/debug/displaypagehandler.h"
 #include "io/debug/iopagehandler.h"
 #include "http/debug/svgtestpagehandler.h"
 #include "http/debug/helloworldrequesthandler.h"
@@ -154,11 +156,13 @@ RenderApplication::Open()
         this->httpServerProxy = Http::HttpServerProxy::Create();
         this->httpServerProxy->Open();
         this->httpServerProxy->AttachRequestHandler(Debug::CorePageHandler::Create());
+        this->httpServerProxy->AttachRequestHandler(Debug::CVarPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::StringAtomPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::ThreadPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::MemoryPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::ConsolePageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::IoPageHandler::Create());
+        this->httpServerProxy->AttachRequestHandler(Debug::DisplayPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::SvgTestPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::HelloWorldRequestHandler::Create()); 
         

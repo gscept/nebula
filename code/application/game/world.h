@@ -240,6 +240,24 @@ public:
     /// Get the entity database. Be careful when directly modifying the database, as some information is only kept track of via the World.
     Ptr<MemDb::Database> GetDatabase();
 
+    /// The table that entities with no components live in
+    MemDb::TableId GetDefaultTableId() const;
+    /// Maps entity index to its table and row. The array covers every index the pool has ever
+    /// handed out, so an entry can be an invalid table and row for a freed or not yet instantiated entity.
+    Util::Array<EntityMapping> const& GetEntityMap() const;
+    /// The generation of every entity index, which with the index makes a valid entity id
+    Util::Array<uint16_t> const& GetEntityGenerations() const;
+    /// Number of entity instances waiting to be allocated at the end of the frame
+    SizeT GetNumDeferredAllocations() const;
+    /// Number of entity instances waiting to be deallocated at the end of the frame
+    SizeT GetNumDeferredDeallocations() const;
+    /// Number of components waiting to be added to entities in a command buffer
+    SizeT GetNumStagedComponents() const;
+    /// Number of components waiting to be removed from entities in a command buffer
+    SizeT GetNumDeferredComponentRemovals() const;
+    /// The components staged for an entity but not yet in its table. Empty when nothing is staged.
+    Util::Array<ComponentId> GetStagedComponents(Entity entity) const;
+
     // -- Internal methods -- Use with caution! --
 
     /// Get instance of entity
@@ -428,6 +446,92 @@ inline WorldId
 World::GetWorldId() const
 {
     return this->worldId;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline MemDb::TableId
+World::GetDefaultTableId() const
+{
+    return this->defaultTableId;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline Util::Array<EntityMapping> const&
+World::GetEntityMap() const
+{
+    return this->entityMap;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline Util::Array<uint16_t> const&
+World::GetEntityGenerations() const
+{
+    return this->pool.generations;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline SizeT
+World::GetNumDeferredAllocations() const
+{
+    return this->allocQueue.Size();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline SizeT
+World::GetNumDeferredDeallocations() const
+{
+    return this->deallocQueue.Size();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline SizeT
+World::GetNumStagedComponents() const
+{
+    return this->addStagedQueue.Size();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline SizeT
+World::GetNumDeferredComponentRemovals() const
+{
+    return this->removeComponentQueue.Size();
+}
+
+//------------------------------------------------------------------------------
+/**
+    Walks the entity's chain of staged commands. A staged component is not in the
+    entity's table yet, it is added when the command queue runs.
+*/
+inline Util::Array<ComponentId>
+World::GetStagedComponents(Entity entity) const
+{
+    Util::Array<ComponentId> staged;
+    if (entity.index >= (uint64_t)this->stagedHeads.Size())
+    {
+        return staged;
+    }
+
+    IndexT idx = this->stagedHeads[entity.index];
+    while (idx != InvalidIndex)
+    {
+        staged.Append(this->addStagedQueue[idx].componentId);
+        idx = this->addStagedQueue[idx].next;
+    }
+    return staged;
 }
 
 //------------------------------------------------------------------------------

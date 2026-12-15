@@ -18,6 +18,7 @@
 */
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
+#include "debug/debugdraw.h"
 #include "game/componentid.h"
 #include "game/entity.h"
 #include "game/world.h"
@@ -40,11 +41,11 @@ namespace Gizmo
 // puts them onto its own queue.
 enum DrawFlag
 {
-    DrawFlag_DefaultDraw = 0,        // as the renderer draws the shape by default
-    DrawFlag_Wireframe = 1,          // a box as its edges, not filled
-    DrawFlag_AlwaysOnTop = 2,        // over what the frame has already drawn
-    DrawFlag_Translucent = 4,        // the color's alpha blends with what is behind it. The shape does
-                                     // not write depth
+    DrawFlag_DefaultDraw = 0,                    // as the renderer draws the shape by default
+    DrawFlag_Wireframe = Debug::DrawFlag_Wireframe,     // a box as its edges, not filled
+    DrawFlag_AlwaysOnTop = Debug::DrawFlag_AlwaysOnTop, // over what the frame has already drawn
+    DrawFlag_Translucent = Debug::DrawFlag_Translucent, // the color's alpha blends with what is behind it. The shape
+                                                        // does not write depth
 };
 
 // The shapes, always in the same order: the shape, the color, the size, and the flags. The

@@ -4,12 +4,14 @@
 //------------------------------------------------------------------------------
 #include "application/stdneb.h"
 #include "graphicsmanager.h"
+#include "graphicsfeature/runtimeattach.h"
 #include "graphics/graphicsentity.h"
 #include "graphics/graphicsserver.h"
 #include "models/modelcontext.h"
 #include "visibility/visibilitycontext.h"
 #include "raytracing/raytracingcontext.h"
 #include "characters/charactercontext.h"
+#include "coreanimation/animclip.h"
 #include "game/gameserver.h"
 #include "basegamefeature/components/basegamefeature.h"
 #include "basegamefeature/components/position.h"
@@ -44,24 +46,18 @@ __ImplementClass(GraphicsFeature::GraphicsManager, 'GrMa', Game::Manager);
 //------------------------------------------------------------------------------
 /**
 */
-GraphicsManager::GraphicsManager()
-{
-    // empty
-}
+GraphicsManager::GraphicsManager() = default;
 
 //------------------------------------------------------------------------------
 /**
 */
-GraphicsManager::~GraphicsManager()
-{
-    // empty
-}
+GraphicsManager::~GraphicsManager() = default;
 
 //------------------------------------------------------------------------------
 /**
-    The file a character resource is loaded from. A component holds a URN, folder:file:type, and the
-    loader reads the file that is exported to. A name that is not a URN of the type is taken as the
-    export path it already is
+    A character component names its skeleton and animation as a URN, folder:file:type, and the
+    loader reads the file that was exported to. A name that is not a URN of the type is taken as
+    the export path it already is
 */
 static Resources::ResourceName
 CharacterResourceFile(const Resources::ResourceName& name, const char* type)
@@ -79,11 +75,8 @@ void
 RegisterModelEntity(
     Graphics::GraphicsEntityId const gid,
     Resources::ResourceName const res,
-    Resources::ResourceName const anim,
-    Resources::ResourceName const skeleton,
     uint const stage,
     bool const raytracing,
-    bool const loop,
     Math::mat4 const& t
 )
 {
@@ -93,7 +86,7 @@ RegisterModelEntity(
         gid,
         modelURN,
         "NONE",
-        [gid, modelURN, anim, skeleton, raytracing, loop, t]()
+        [gid, modelURN, raytracing, t]()
         {
             if (!Graphics::GraphicsServer::Instance()->IsValidGraphicsEntity(gid))
                 return;
@@ -104,23 +97,6 @@ RegisterModelEntity(
             {
                 Raytracing::RaytracingContext::RegisterEntity(gid);
                 Raytracing::RaytracingContext::SetupModel(gid, CoreGraphics::BlasInstanceFlags::NoFlags, 0xFF);
-            }
-            // The clip is played as soon as the character is set up, so the files have to be there.
-            // A model that names ones that are not, or none, uses the ones packaged with it
-            const Resources::ResourceName skeletonFile = anim.IsValid() && skeleton.IsValid() ? CharacterResourceFile(skeleton, "ske") : Resources::ResourceName();
-            const Resources::ResourceName animFile = anim.IsValid() && skeleton.IsValid() ? CharacterResourceFile(anim, "ani") : Resources::ResourceName();
-            if (skeletonFile.IsValid() && animFile.IsValid() && IO::FileExists(skeletonFile.Value()) && IO::FileExists(animFile.Value()))
-            {
-                Characters::CharacterContext::RegisterEntity(gid);
-                Characters::CharacterContext::Setup(gid, skeletonFile, 0, animFile, 0, "NONE");
-                Characters::CharacterContext::PlayClip(gid, nullptr, 0, 0, Characters::EnqueueMode::Replace, 1.0f, loop ? 0 : 1);
-            }
-            else
-            {
-                if (skeletonFile.IsValid())
-                    n_warning("Model '%s' names the skeleton '%s' and animation '%s', which are not there\n", modelURN.AsString().AsCharPtr(), skeleton.Value(), anim.Value());
-                // a skinned model without an animation and skeleton set uses the ones packaged with it
-                Characters::CharacterContext::SetupFromModel(gid, modelURN, "NONE", loop);
             }
         },
         stage
@@ -158,30 +134,29 @@ DeregisterParticleEntity(Particle const* particle)
 /**
 */
 void
-DeregisterModelEntity(Model const* model)
+DeregisterModelEntity(ModelRuntime const* runtime)
 {
-    if ((Graphics::GraphicsEntityId)model->graphicsEntityId == Graphics::InvalidGraphicsEntityId)
+    if ((Graphics::GraphicsEntityId)runtime->graphicsEntityId == Graphics::InvalidGraphicsEntityId)
         return;
 
-    if (model->raytracing && CoreGraphics::RayTracingSupported &&
-        Raytracing::RaytracingContext::IsEntityRegistered(model->graphicsEntityId))
+    if (Characters::CharacterContext::IsEntityRegistered(runtime->graphicsEntityId))
     {
-        Raytracing::RaytracingContext::DeregisterEntity(model->graphicsEntityId);
+        Characters::CharacterContext::DeregisterEntity(runtime->graphicsEntityId);
     }
-    if (Characters::CharacterContext::IsEntityRegistered(model->graphicsEntityId))
+    if (Raytracing::RaytracingContext::IsEntityRegistered(runtime->graphicsEntityId))
     {
-        Characters::CharacterContext::DeregisterEntity(model->graphicsEntityId);
+        Raytracing::RaytracingContext::DeregisterEntity(runtime->graphicsEntityId);
     }
-    if (Visibility::ObservableContext::IsEntityRegistered(model->graphicsEntityId))
+    if (Visibility::ObservableContext::IsEntityRegistered(runtime->graphicsEntityId))
     {
-        Visibility::ObservableContext::DeregisterEntity(model->graphicsEntityId);
+        Visibility::ObservableContext::DeregisterEntity(runtime->graphicsEntityId);
     }
-    if (Models::ModelContext::IsEntityRegistered(model->graphicsEntityId))
+    if (Models::ModelContext::IsEntityRegistered(runtime->graphicsEntityId))
     {
-        Models::ModelContext::DeregisterEntity(model->graphicsEntityId);
+        Models::ModelContext::DeregisterEntity(runtime->graphicsEntityId);
     }
 
-    Graphics::DestroyEntity(model->graphicsEntityId);
+    Graphics::DestroyEntity(runtime->graphicsEntityId);
 }
 
 //------------------------------------------------------------------------------
@@ -353,43 +328,11 @@ GraphicsManager::OnDecay()
     N_MARKER_BEGIN(GraphicsManagerOnDecay, Game);
     Game::World* world = Game::GetWorld(WORLD_DEFAULT);
 
-    // Decay models
-    Game::ComponentDecayBuffer const modelDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<Model>());
-    Model* data = (Model*)modelDecayBuffer.buffer;
-    for (int i = 0; i < modelDecayBuffer.size; i++)
-    {
-        DeregisterModelEntity(data + i);
-    }
-
     Game::ComponentDecayBuffer const particleDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<Particle>());
     Particle* particleData = (Particle*)particleDecayBuffer.buffer;
     for (int i = 0; i < particleDecayBuffer.size; i++)
     {
         DeregisterParticleEntity(particleData + i);
-    }
-
-    Game::ComponentDecayBuffer const pointLightDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<PointLight>());
-    PointLight* pointLightData = (PointLight*)pointLightDecayBuffer.buffer;
-    for (int i = 0; i < pointLightDecayBuffer.size; i++)
-    {
-        PointLight* light = pointLightData + i;
-        DeregisterLight(light->graphicsEntityId);
-    }
-
-    Game::ComponentDecayBuffer const spotLightDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<SpotLight>());
-    SpotLight* spotLightData = (SpotLight*)spotLightDecayBuffer.buffer;
-    for (int i = 0; i < spotLightDecayBuffer.size; i++)
-    {
-        SpotLight* light = spotLightData + i;
-        DeregisterLight(light->graphicsEntityId);
-    }
-
-    Game::ComponentDecayBuffer const areaLightDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<AreaLight>());
-    AreaLight* areaLightData = (AreaLight*)areaLightDecayBuffer.buffer;
-    for (int i = 0; i < areaLightDecayBuffer.size; i++)
-    {
-        AreaLight* light = areaLightData + i;
-        DeregisterLight(light->graphicsEntityId);
     }
 
     Game::ComponentDecayBuffer const decalDecayBuffer = world->GetDecayBuffer(Game::GetComponentId<Decal>());
@@ -437,10 +380,10 @@ GraphicsManager::InitUpdateModelTransformProcessor()
                Game::Position const& pos,
                Game::Orientation const& orient,
                Game::Scale const& scale,
-               GraphicsFeature::Model const& model)
+               GraphicsFeature::ModelRuntime const& runtime)
             {
                 Math::mat4 worldTransform = Math::trs(pos, orient, scale);
-                Models::ModelContext::SetTransform(model.graphicsEntityId, worldTransform);
+                Models::ModelContext::SetTransform(runtime.graphicsEntityId, worldTransform);
             }
         )
         .Build();
@@ -483,9 +426,9 @@ GraphicsManager::InitUpdateLightTransformProcessor()
         .On("OnEndFrame")
         .Excluding<Game::Static>()
         .Func(
-            [](Game::World* world, Game::Position const& pos, GraphicsFeature::PointLight const& light)
+            [](Game::World* world, Game::Position const& pos, GraphicsFeature::PointLightRuntime const& runtime)
             {
-                Lighting::LightContext::SetPosition(light.graphicsEntityId, pos);
+                Lighting::LightContext::SetPosition(runtime.graphicsEntityId, pos);
             }
         )
         .Build();
@@ -497,10 +440,10 @@ GraphicsManager::InitUpdateLightTransformProcessor()
             [](Game::World* world,
                Game::Position const& pos,
                Game::Orientation const& rot,
-               GraphicsFeature::SpotLight const& light)
+               GraphicsFeature::SpotLightRuntime const& runtime)
             {
-                Lighting::LightContext::SetPosition(light.graphicsEntityId, pos);
-                Lighting::LightContext::SetRotation(light.graphicsEntityId, rot);
+                Lighting::LightContext::SetPosition(runtime.graphicsEntityId, pos);
+                Lighting::LightContext::SetRotation(runtime.graphicsEntityId, rot);
             }
         )
         .Build();
@@ -513,11 +456,27 @@ GraphicsManager::InitUpdateLightTransformProcessor()
                Game::Position const& pos,
                Game::Orientation const& rot,
                Game::Scale const& scale,
-               GraphicsFeature::AreaLight const& light)
+               GraphicsFeature::AreaLightRuntime const& runtime)
             {
-                Lighting::LightContext::SetPosition(light.graphicsEntityId, pos);
-                Lighting::LightContext::SetRotation(light.graphicsEntityId, rot);
-                Lighting::LightContext::SetScale(light.graphicsEntityId, scale);
+                Lighting::LightContext::SetPosition(runtime.graphicsEntityId, pos);
+                Lighting::LightContext::SetRotation(runtime.graphicsEntityId, rot);
+                Lighting::LightContext::SetScale(runtime.graphicsEntityId, scale);
+            }
+        )
+        .Build();
+
+    Game::ProcessorBuilder(world, "GraphicsManager.UpdateDirectionalLightTransform"_atm)
+        .On("OnEndFrame")
+        .Excluding<Game::Static>()
+        .Func(
+            [](Game::World* world,
+               Game::Orientation const& rot,
+               GraphicsFeature::DirectionalLightRuntime const& runtime)
+            {
+                const Math::vec3 direction = Math::xyz(Math::rotationquat(rot).z_axis());
+                const float azimuth = atan2f(direction.z, direction.x);
+                const float zenith = Math::max(Math::acos(Math::clamp(direction.y, -1.0f, 1.0f)), 0.001f);
+                Lighting::LightContext::SetTransform(runtime.graphicsEntityId, azimuth, zenith);
             }
         )
         .Build();
@@ -601,6 +560,247 @@ GraphicsManager::InitUpdateEnvironmentProcessor()
 //------------------------------------------------------------------------------
 /**
 */
+static void
+SetupCharacter(Game::World* world, Game::Entity entity, Model const& model, Graphics::GraphicsEntityId const gid, Skeleton const& skeleton)
+{
+    if (!Characters::CharacterContext::IsEntityRegistered(gid))
+        Characters::CharacterContext::RegisterEntity(gid);
+
+    // a named skeleton without its animation, or the other way around, is not a character setup,
+    // and a model that names files that are not there falls back to the ones packaged with it
+    if (skeleton.skeleton.IsValid() && skeleton.anim.IsValid())
+    {
+        const Resources::ResourceName skeletonFile = CharacterResourceFile(skeleton.skeleton, "ske");
+        const Resources::ResourceName animFile = CharacterResourceFile(skeleton.anim, "ani");
+        if (IO::FileExists(skeletonFile.Value()) && IO::FileExists(animFile.Value()))
+        {
+            Characters::CharacterContext::Setup(gid, skeletonFile, skeleton.skinIndex, animFile, 0, "NONE");
+        }
+        else
+        {
+            n_warning("Model '%s' names the skeleton '%s' and animation '%s', which are not there\n", model.resource.Value(),
+                      skeleton.skeleton.Value(), skeleton.anim.Value());
+            Characters::CharacterContext::SetupFromModel(gid, IO::Path::Parse(model.resource.Value()), "NONE", true);
+        }
+    }
+    else
+    {
+        // a skinned model with no files named uses the ones packaged with it
+        Characters::CharacterContext::SetupFromModel(gid, IO::Path::Parse(model.resource.Value()), "NONE", true);
+    }
+
+    if (world->HasComponent<AnimatorRuntime>(entity))
+        world->SetComponent(entity, AnimatorRuntime());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitCharacterProcessors()
+{
+    Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+
+    Game::ProcessorBuilder(world, "GraphicsManager.SetupCharacters"_atm)
+        .Order(5)
+        .Func(
+            [](Game::World* world,
+               Game::Entity entity,
+               GraphicsFeature::Model const& model,
+               GraphicsFeature::ModelRuntime const& runtime,
+               GraphicsFeature::Skeleton const& skeleton)
+            {
+                const Graphics::GraphicsEntityId gid(runtime.graphicsEntityId);
+                if (gid == Graphics::InvalidGraphicsEntityId)
+                    return;
+                if (!Models::ModelContext::IsEntityRegistered(gid) || !Models::ModelContext::IsLoaded(gid))
+                    return;
+                // the model's load callback registers it for visibility later in the frame than
+                // the loaded flag turns, and a character cannot be made before the entity is
+                // observable, which is what the callback completes
+                if (!Visibility::ObservableContext::IsEntityRegistered(gid))
+                    return;
+                if (Characters::CharacterContext::IsEntityRegistered(gid))
+                    return;
+
+                SetupCharacter(world, entity, model, gid, skeleton);
+            }
+        )
+        .Build();
+
+    Game::ProcessorBuilder(world, "GraphicsManager.RepairCharacter"_atm)
+        .Order(6)
+        .OnlyModified()
+        .Func(
+            [](Game::World* world,
+               Game::Entity entity,
+               GraphicsFeature::Model const& model,
+               GraphicsFeature::ModelRuntime const& runtime,
+               GraphicsFeature::Skeleton const& skeleton)
+            {
+                const Graphics::GraphicsEntityId gid(runtime.graphicsEntityId);
+                if (gid == Graphics::InvalidGraphicsEntityId)
+                    return;
+                if (!Models::ModelContext::IsEntityRegistered(gid) || !Models::ModelContext::IsLoaded(gid))
+                    return;
+                if (!Visibility::ObservableContext::IsEntityRegistered(gid))
+                    return;
+                if (!Characters::CharacterContext::IsEntityRegistered(gid))
+                    return;
+
+                SetupCharacter(world, entity, model, gid, skeleton);
+            }
+        )
+        .Build();
+
+    Game::ProcessorBuilder(world, "GraphicsManager.AnimateEntities"_atm)
+        .Order(10)
+        .Func(
+            [](Game::World* world,
+               GraphicsFeature::Animator const& animator,
+               GraphicsFeature::AnimatorRuntime& applied,
+               GraphicsFeature::ModelRuntime const& runtime)
+            {
+                const Graphics::GraphicsEntityId gid(runtime.graphicsEntityId);
+                if (gid == Graphics::InvalidGraphicsEntityId || !Characters::CharacterContext::IsEntityRegistered(gid))
+                    return;
+
+                if (!animator.play)
+                {
+                    // stopping is done once, so the frame after does not keep taking the track back
+                    if (applied.appliedPlay || applied.appliedStarted)
+                        Characters::CharacterContext::StopTrack(gid, 0, 0.0f);
+                    applied = AnimatorRuntime();
+                    applied.appliedPlay = false;
+                    return;
+                }
+
+                if (applied.appliedStarted)
+                {
+                    const IndexT playing = Characters::CharacterContext::GetPlayingClip(gid, 0);
+                    if (playing != applied.appliedClipIndex)
+                        return;
+
+                    if (animator.clipIndex != applied.appliedClipIndex || animator.loop != applied.appliedLoop)
+                    {
+                        Characters::CharacterContext::PlayClip(gid, nullptr, animator.clipIndex, 0,
+                            Characters::EnqueueMode::Replace, 1.0f, animator.loop ? 0 : 1, 0.0f, 0.0f, 0.0f, 0.0f, animator.speed);
+                        applied.appliedClipIndex = animator.clipIndex;
+                        applied.appliedLoop = animator.loop;
+                        applied.appliedSpeed = animator.speed;
+                    }
+                    else if (animator.speed != applied.appliedSpeed)
+                    {
+                        Characters::CharacterContext::SetTrackTimeFactor(gid, 0, animator.speed);
+                        applied.appliedSpeed = animator.speed;
+                    }
+                    return;
+                }
+
+                // The first play since the character was made: the animator only starts its clip when that
+                // one is actually on the model
+                Util::FixedArray<CoreAnimation::AnimClip> clips;
+                Characters::CharacterContext::QueryClips(gid, clips);
+                if (animator.clipIndex < 0 || animator.clipIndex >= (IndexT)clips.Size())
+                    return;
+
+                Characters::CharacterContext::PlayClip(gid, nullptr, animator.clipIndex, 0,
+                    Characters::EnqueueMode::Replace, 1.0f, animator.loop ? 0 : 1, 0.0f, 0.0f, 0.0f, 0.0f, animator.speed);
+                applied.appliedClipIndex = animator.clipIndex;
+                applied.appliedLoop = animator.loop;
+                applied.appliedPlay = true;
+                applied.appliedStarted = true;
+                applied.appliedSpeed = animator.speed;
+            }
+        )
+        .Build();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitLightSettingsProcessors()
+{
+    Game::World* world = Game::GetWorld(WORLD_DEFAULT);
+
+    Game::ProcessorBuilder(world, "GraphicsManager.ReapplyPointLight"_atm)
+        .OnlyModified()
+        .Func(
+            [](Game::World* world, GraphicsFeature::PointLight const& light, GraphicsFeature::PointLightRuntime const& runtime)
+            {
+                Lighting::LightContext::SetupPointLight(
+                    runtime.graphicsEntityId,
+                    {
+                        .color = light.color.vec,
+                        .intensity = light.intensity,
+                        .range = light.range,
+                        .stageMask = light.stageMask,
+                        .castShadows = light.castShadows
+                    }
+                );
+            }
+        )
+        .Build();
+
+    Game::ProcessorBuilder(world, "GraphicsManager.ReapplySpotLight"_atm)
+        .OnlyModified()
+        .Func(
+            [](Game::World* world, GraphicsFeature::SpotLight const& light, GraphicsFeature::SpotLightRuntime const& runtime)
+            {
+                Lighting::LightContext::SetupSpotLight(
+                    runtime.graphicsEntityId,
+                    {
+                        .color = light.color.vec,
+                        .intensity = light.intensity,
+                        .innerConeAngle = Math::deg2rad(light.innerConeAngle),
+                        .outerConeAngle = Math::deg2rad(light.outerConeAngle),
+                        .range = light.range,
+                        .stageMask = light.stageMask,
+                        .castShadows = light.castShadows
+                    }
+                );
+            }
+        )
+        .Build();
+
+    Game::ProcessorBuilder(world, "GraphicsManager.ReapplyAreaLight"_atm)
+        .OnlyModified()
+        .Func(
+            [](Game::World* world, GraphicsFeature::AreaLight const& light, GraphicsFeature::AreaLightRuntime const& runtime)
+            {
+                Lighting::LightContext::SetupAreaLight(
+                    runtime.graphicsEntityId,
+                    {
+                        .shape = (Lighting::LightContext::AreaLightShape)light.shape,
+                        .color = light.color.vec,
+                        .intensity = light.intensity,
+                        .range = light.range,
+                        .stageMask = light.stageMask,
+                        .twoSided = light.twoSided,
+                        .castShadows = light.castShadows,
+                        .renderMesh = light.renderMesh
+                    }
+                );
+            }
+        )
+        .Build();
+
+    Game::ProcessorBuilder(world, "GraphicsManager.ReapplyDirectionalLight"_atm)
+        .OnlyModified()
+        .Func(
+            [](Game::World* world, GraphicsFeature::DirectionalLight const& light, GraphicsFeature::DirectionalLightRuntime const& runtime)
+            {
+                Lighting::LightContext::SetColor(runtime.graphicsEntityId, light.color.vec);
+                Lighting::LightContext::SetIntensity(runtime.graphicsEntityId, light.intensity);
+            }
+        )
+        .Build();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 void
 GraphicsManager::OnActivate()
 {
@@ -611,6 +811,8 @@ GraphicsManager::OnActivate()
     this->InitUpdateDecalTransformProcessor();
     this->InitUpdateDDGIVolumeTransformProcessor();
     this->InitUpdateEnvironmentProcessor();
+    this->InitCharacterProcessors();
+    this->InitLightSettingsProcessors();
 }
 
 //------------------------------------------------------------------------------
@@ -626,86 +828,301 @@ GraphicsManager::OnDeactivate()
 /**
 */
 void
-GraphicsManager::InitPointLight(Game::World* world, Game::Entity entity, PointLight* light)
+GraphicsManager::InitModel(Game::World* world, Game::Entity entity, Model*)
 {
-    light->graphicsEntityId = Graphics::CreateEntity().id;
-
-    // TODO: This is not finished, and needs revisiting
-    Game::Position pos = world->GetComponent<Game::Position>(entity);
-    Lighting::LightContext::RegisterEntity(light->graphicsEntityId);
-    // TODO: Cookie projection support
-    Lighting::LightContext::SetupPointLight(
-        light->graphicsEntityId,
-        {
-            .color = light->color.vec,
-            .intensity = light->intensity,
-            .range = light->range,
-            .stageMask = light->stageMask,
-            .castShadows = light->castShadows
-        }
-    );
-    Lighting::LightContext::SetPosition(light->graphicsEntityId, pos);
+    AttachRuntimeComponent(world, entity, Game::GetComponentId<ModelRuntime>());
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 void
-GraphicsManager::InitSpotLight(Game::World* world, Game::Entity entity, SpotLight* light)
+GraphicsManager::DecayModel(Game::World* world, Game::Entity entity, Model*)
 {
-    light->graphicsEntityId = Graphics::CreateEntity().id;
-
-    // TODO: This is not finished, and needs revisiting
-    Game::Position pos = world->GetComponent<Game::Position>(entity);
-    Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
-
-    Lighting::LightContext::RegisterEntity(light->graphicsEntityId);
-    // TODO: Cookie projection support
-    Lighting::LightContext::SetupSpotLight(
-        light->graphicsEntityId,
-        {
-            .color = light->color.vec,
-            .intensity = light->intensity,
-            .innerConeAngle = Math::deg2rad(light->innerConeAngle),
-            .outerConeAngle = Math::deg2rad(light->outerConeAngle),
-            .range = light->range,
-            .stageMask = light->stageMask,
-            .castShadows = light->castShadows
-        }
-    );
-    Lighting::LightContext::SetPosition(light->graphicsEntityId, pos);
-    Lighting::LightContext::SetRotation(light->graphicsEntityId, rot);
+    DetachRuntimeComponent(world, entity, Game::GetComponentId<ModelRuntime>());
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 void
-GraphicsManager::InitAreaLight(Game::World* world, Game::Entity entity, AreaLight* light)
+GraphicsManager::InitModelRuntime(Game::World* world, Game::Entity entity, ModelRuntime* runtime)
 {
-    light->graphicsEntityId = Graphics::CreateEntity().id;
+    ClearRuntimeAttachPending(world, entity, Game::GetComponentId<ModelRuntime>());
 
+    const Model model = world->HasComponent<Model>(entity) ? world->GetComponent<Model>(entity) : Model();
+
+    runtime->graphicsEntityId = Graphics::CreateEntity().id;
     Game::Position pos = world->GetComponent<Game::Position>(entity);
-    Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
+    Game::Orientation orient = world->GetComponent<Game::Orientation>(entity);
     Game::Scale scale = world->GetComponent<Game::Scale>(entity);
+    Math::mat4 worldTransform = Math::trs(pos, orient, scale);
+    RegisterModelEntity(runtime->graphicsEntityId, model.resource, model.stages.GetBits(0), model.raytracing, worldTransform);
+}
 
-    Lighting::LightContext::RegisterEntity(light->graphicsEntityId);
-    Lighting::LightContext::SetupAreaLight(
-        light->graphicsEntityId,
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayModelRuntime(Game::World*, Game::Entity, ModelRuntime* runtime)
+{
+    DeregisterModelEntity(runtime);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitAnimator(Game::World* world, Game::Entity entity, Animator*)
+{
+    AttachRuntimeComponent(world, entity, Game::GetComponentId<AnimatorRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayAnimator(Game::World* world, Game::Entity entity, Animator*)
+{
+    DetachRuntimeComponent(world, entity, Game::GetComponentId<AnimatorRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitAnimatorRuntime(Game::World* world, Game::Entity entity, AnimatorRuntime*)
+{
+    ClearRuntimeAttachPending(world, entity, Game::GetComponentId<AnimatorRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitDirectionalLight(Game::World* world, Game::Entity entity, DirectionalLight*)
+{
+    AttachRuntimeComponent(world, entity, Game::GetComponentId<DirectionalLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayDirectionalLight(Game::World* world, Game::Entity entity, DirectionalLight*)
+{
+    DetachRuntimeComponent(world, entity, Game::GetComponentId<DirectionalLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitDirectionalLightRuntime(Game::World* world, Game::Entity entity, DirectionalLightRuntime* runtime)
+{
+    ClearRuntimeAttachPending(world, entity, Game::GetComponentId<DirectionalLightRuntime>());
+
+    const DirectionalLight light = world->HasComponent<DirectionalLight>(entity) ? world->GetComponent<DirectionalLight>(entity) : DirectionalLight();
+    const Game::Orientation orient = world->GetComponent<Game::Orientation>(entity);
+    const Math::vec3 direction = Math::xyz(Math::rotationquat(orient).z_axis());
+    const float azimuth = atan2f(direction.z, direction.x);
+    const float zenith = Math::max(Math::acos(Math::clamp(direction.y, -1.0f, 1.0f)), 0.001f);
+
+    runtime->graphicsEntityId = Graphics::CreateEntity().id;
+    Lighting::LightContext::RegisterEntity(runtime->graphicsEntityId);
+    Lighting::LightContext::SetupDirectionalLight(
+        runtime->graphicsEntityId,
         {
-            .shape = (Lighting::LightContext::AreaLightShape)light->shape,
-            .color = light->color.vec,
-            .intensity = light->intensity,
-            .range = light->range,
-            .stageMask = light->stageMask,
-            .twoSided = light->twoSided,
-            .castShadows = light->castShadows,
-            .renderMesh = light->renderMesh
+            .view = GraphicsFeatureUnit::Instance()->GetDefaultView(),
+            .color = light.color.vec,
+            .intensity = light.intensity,
+            .zenith = zenith,
+            .azimuth = azimuth,
+            .stageMask = Graphics::PRIMARY_STAGE_MASK,
+            .castShadows = true
         }
     );
-    Lighting::LightContext::SetPosition(light->graphicsEntityId, pos);
-    Lighting::LightContext::SetRotation(light->graphicsEntityId, rot);
-    Lighting::LightContext::SetScale(light->graphicsEntityId, scale);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayDirectionalLightRuntime(Game::World*, Game::Entity, DirectionalLightRuntime* runtime)
+{
+    DeregisterLight(runtime->graphicsEntityId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitPointLight(Game::World* world, Game::Entity entity, PointLight*)
+{
+    AttachRuntimeComponent(world, entity, Game::GetComponentId<PointLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayPointLight(Game::World* world, Game::Entity entity, PointLight*)
+{
+    DetachRuntimeComponent(world, entity, Game::GetComponentId<PointLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitPointLightRuntime(Game::World* world, Game::Entity entity, PointLightRuntime* runtime)
+{
+    ClearRuntimeAttachPending(world, entity, Game::GetComponentId<PointLightRuntime>());
+
+    const PointLight light = world->HasComponent<PointLight>(entity) ? world->GetComponent<PointLight>(entity) : PointLight();
+    const Game::Position pos = world->GetComponent<Game::Position>(entity);
+
+    // TODO: Cookie projection support
+    runtime->graphicsEntityId = Graphics::CreateEntity().id;
+    Lighting::LightContext::RegisterEntity(runtime->graphicsEntityId);
+    Lighting::LightContext::SetupPointLight(
+        runtime->graphicsEntityId,
+        {
+            .color = light.color.vec,
+            .intensity = light.intensity,
+            .range = light.range,
+            .stageMask = light.stageMask,
+            .castShadows = light.castShadows
+        }
+    );
+    Lighting::LightContext::SetPosition(runtime->graphicsEntityId, pos);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayPointLightRuntime(Game::World*, Game::Entity, PointLightRuntime* runtime)
+{
+    DeregisterLight(runtime->graphicsEntityId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitSpotLight(Game::World* world, Game::Entity entity, SpotLight*)
+{
+    AttachRuntimeComponent(world, entity, Game::GetComponentId<SpotLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecaySpotLight(Game::World* world, Game::Entity entity, SpotLight*)
+{
+    DetachRuntimeComponent(world, entity, Game::GetComponentId<SpotLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitSpotLightRuntime(Game::World* world, Game::Entity entity, SpotLightRuntime* runtime)
+{
+    ClearRuntimeAttachPending(world, entity, Game::GetComponentId<SpotLightRuntime>());
+
+    const SpotLight light = world->HasComponent<SpotLight>(entity) ? world->GetComponent<SpotLight>(entity) : SpotLight();
+    const Game::Position pos = world->GetComponent<Game::Position>(entity);
+    const Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
+
+    // TODO: Cookie projection support
+    runtime->graphicsEntityId = Graphics::CreateEntity().id;
+    Lighting::LightContext::RegisterEntity(runtime->graphicsEntityId);
+    Lighting::LightContext::SetupSpotLight(
+        runtime->graphicsEntityId,
+        {
+            .color = light.color.vec,
+            .intensity = light.intensity,
+            .innerConeAngle = Math::deg2rad(light.innerConeAngle),
+            .outerConeAngle = Math::deg2rad(light.outerConeAngle),
+            .range = light.range,
+            .stageMask = light.stageMask,
+            .castShadows = light.castShadows
+        }
+    );
+    Lighting::LightContext::SetPosition(runtime->graphicsEntityId, pos);
+    Lighting::LightContext::SetRotation(runtime->graphicsEntityId, rot);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecaySpotLightRuntime(Game::World*, Game::Entity, SpotLightRuntime* runtime)
+{
+    DeregisterLight(runtime->graphicsEntityId);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitAreaLight(Game::World* world, Game::Entity entity, AreaLight*)
+{
+    AttachRuntimeComponent(world, entity, Game::GetComponentId<AreaLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayAreaLight(Game::World* world, Game::Entity entity, AreaLight*)
+{
+    DetachRuntimeComponent(world, entity, Game::GetComponentId<AreaLightRuntime>());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::InitAreaLightRuntime(Game::World* world, Game::Entity entity, AreaLightRuntime* runtime)
+{
+    ClearRuntimeAttachPending(world, entity, Game::GetComponentId<AreaLightRuntime>());
+
+    const AreaLight light = world->HasComponent<AreaLight>(entity) ? world->GetComponent<AreaLight>(entity) : AreaLight();
+    const Game::Position pos = world->GetComponent<Game::Position>(entity);
+    const Game::Orientation rot = world->GetComponent<Game::Orientation>(entity);
+    const Game::Scale scale = world->GetComponent<Game::Scale>(entity);
+
+    runtime->graphicsEntityId = Graphics::CreateEntity().id;
+    Lighting::LightContext::RegisterEntity(runtime->graphicsEntityId);
+    Lighting::LightContext::SetupAreaLight(
+        runtime->graphicsEntityId,
+        {
+            .shape = (Lighting::LightContext::AreaLightShape)light.shape,
+            .color = light.color.vec,
+            .intensity = light.intensity,
+            .range = light.range,
+            .stageMask = light.stageMask,
+            .twoSided = light.twoSided,
+            .castShadows = light.castShadows,
+            .renderMesh = light.renderMesh
+        }
+    );
+    Lighting::LightContext::SetPosition(runtime->graphicsEntityId, pos);
+    Lighting::LightContext::SetRotation(runtime->graphicsEntityId, rot);
+    Lighting::LightContext::SetScale(runtime->graphicsEntityId, scale);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsManager::DecayAreaLightRuntime(Game::World*, Game::Entity, AreaLightRuntime* runtime)
+{
+    DeregisterLight(runtime->graphicsEntityId);
 }
 
 //------------------------------------------------------------------------------
@@ -903,23 +1320,6 @@ GraphicsManager::InitTerrain(Game::World* world, Game::Entity entity, Terrain* t
 
 //------------------------------------------------------------------------------
 /**
-*/
-void
-GraphicsManager::InitModel(Game::World* world, Game::Entity entity, Model* model)
-{
-    auto res = model->resource;
-    model->graphicsEntityId = Graphics::CreateEntity().id;
-    Game::Position pos = world->GetComponent<Game::Position>(entity);
-    Game::Orientation orient = world->GetComponent<Game::Orientation>(entity);
-    Game::Scale scale = world->GetComponent<Game::Scale>(entity);
-    Math::mat4 worldTransform = Math::trs(pos, orient, scale);
-    RegisterModelEntity(
-        model->graphicsEntityId, model->resource, model->anim, model->skeleton, model->stages.GetBits(0), model->raytracing, model->loop, worldTransform
-    );
-}
-
-//------------------------------------------------------------------------------
-/**
     An entity without an effect named stays without a graphics entity, so a particle component
     can be added before its effect is picked
 */
@@ -947,19 +1347,21 @@ GraphicsManager::InitParticle(Game::World* world, Game::Entity entity, Particle*
 
 //------------------------------------------------------------------------------
 /**
-    Cleanup all graphics entities
+    Cleanup all graphics entities. A world that is cleaned up never runs its decay buffers, so the
+    render state of every component that made one is taken back here. What a runtime component
+    made, that component gives back
 */
 void
 GraphicsManager::OnCleanup(Game::World* world)
 {
-    { // Model cleanup
-        Game::Filter filter = Game::FilterBuilder().Including<Model>().Build();
+    { // Model cleanup, the render state made by the runtime component
+        Game::Filter filter = Game::FilterBuilder().Including<ModelRuntime>().Build();
         Game::Dataset data = world->Query(filter);
 
         for (int v = 0; v < data.numViews; v++)
         {
             Game::Dataset::View const& view = data.views[v];
-            Model const* const componentData = (Model*)view.buffers[0];
+            ModelRuntime const* const componentData = (ModelRuntime*)view.buffers[0];
 
             for (IndexT i = 0; i < view.numInstances; ++i)
             {
@@ -970,52 +1372,61 @@ GraphicsManager::OnCleanup(Game::World* world)
         Game::DestroyFilter(filter);
     }
     { // Pointlight cleanup
-        Game::Filter filter = Game::FilterBuilder().Including<PointLight>().Build();
+        Game::Filter filter = Game::FilterBuilder().Including<PointLightRuntime>().Build();
         Game::Dataset data = world->Query(filter);
 
         for (int v = 0; v < data.numViews; v++)
         {
             Game::Dataset::View const& view = data.views[v];
-            PointLight const* const componentData = (PointLight*)view.buffers[0];
+            PointLightRuntime const* const componentData = (PointLightRuntime*)view.buffers[0];
 
             for (IndexT i = 0; i < view.numInstances; ++i)
-            {
                 DeregisterLight((componentData + i)->graphicsEntityId);
-            }
         }
 
         Game::DestroyFilter(filter);
     }
     { // Spotlight cleanup
-        Game::Filter filter = Game::FilterBuilder().Including<SpotLight>().Build();
+        Game::Filter filter = Game::FilterBuilder().Including<SpotLightRuntime>().Build();
         Game::Dataset data = world->Query(filter);
 
         for (int v = 0; v < data.numViews; v++)
         {
             Game::Dataset::View const& view = data.views[v];
-            SpotLight const* const componentData = (SpotLight*)view.buffers[0];
+            SpotLightRuntime const* const componentData = (SpotLightRuntime*)view.buffers[0];
 
             for (IndexT i = 0; i < view.numInstances; ++i)
-            {
                 DeregisterLight((componentData + i)->graphicsEntityId);
-            }
         }
 
         Game::DestroyFilter(filter);
     }
     { // AreaLight cleanup
-        Game::Filter filter = Game::FilterBuilder().Including<AreaLight>().Build();
+        Game::Filter filter = Game::FilterBuilder().Including<AreaLightRuntime>().Build();
         Game::Dataset data = world->Query(filter);
 
         for (int v = 0; v < data.numViews; v++)
         {
             Game::Dataset::View const& view = data.views[v];
-            AreaLight const* const componentData = (AreaLight*)view.buffers[0];
+            AreaLightRuntime const* const componentData = (AreaLightRuntime*)view.buffers[0];
 
             for (IndexT i = 0; i < view.numInstances; ++i)
-            {
                 DeregisterLight((componentData + i)->graphicsEntityId);
-            }
+        }
+
+        Game::DestroyFilter(filter);
+    }
+    { // DirectionalLight cleanup
+        Game::Filter filter = Game::FilterBuilder().Including<DirectionalLightRuntime>().Build();
+        Game::Dataset data = world->Query(filter);
+
+        for (int v = 0; v < data.numViews; v++)
+        {
+            Game::Dataset::View const& view = data.views[v];
+            DirectionalLightRuntime const* const componentData = (DirectionalLightRuntime*)view.buffers[0];
+
+            for (IndexT i = 0; i < view.numInstances; ++i)
+                DeregisterLight((componentData + i)->graphicsEntityId);
         }
 
         Game::DestroyFilter(filter);
@@ -1106,22 +1517,6 @@ GraphicsManager::OnCleanup(Game::World* world)
 }
 
 } // namespace GraphicsFeature
-
-template <>
-void
-IO::JsonReader::Get<Graphics::GraphicsEntityId>(Graphics::GraphicsEntityId& ret, char const* attr)
-{
-    // read nothing
-    ret = Graphics::GraphicsEntityId();
-}
-
-template <>
-void
-IO::JsonWriter::Add<Graphics::GraphicsEntityId>(Graphics::GraphicsEntityId const& id, Util::String const& val)
-{
-    // Write nothing
-    return;
-}
 
 //------------------------------------------------------------------------------
 /**

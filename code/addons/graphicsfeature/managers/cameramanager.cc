@@ -9,6 +9,8 @@
 #include "graphics/cameracontext.h"
 #include "visibility/visibilitycontext.h"
 #include "game/gameserver.h"
+#include "game/world.h"
+#include "util/delegate.h"
 #include "basegamefeature/components/basegamefeature.h"
 #include "basegamefeature/components/position.h"
 #include "basegamefeature/components/orientation.h"
@@ -55,11 +57,9 @@ CameraManager::RegisterView(const Graphics::ViewId view)
     if (ViewGetCamera(view) != Graphics::GraphicsEntityId::Invalid())
         n_warning("WARNING: View already has a camera entity assigned which is being overridden!\n");
 
-    auto displayMode = CoreGraphics::WindowGetDisplayMode(CoreGraphics::MainWindow);
-
     Graphics::CameraContext::RegisterEntity(data.gid);
     Graphics::CameraContext::AddLODCamera(data.gid);
-    Graphics::CameraContext::SetupProjectionFov(data.gid, displayMode.GetAspectRatio(), Math::deg2rad(60.f), 0.01f, 1000.0f);
+    Graphics::CameraContext::SetupProjectionFov(data.gid, 1.0f, Math::deg2rad(70.f), 0.01f, 1000.0f);
     Visibility::ObserverContext::RegisterEntity(data.gid);
     Visibility::ObserverContext::Setup(data.gid, Visibility::VisibilityEntityType::Camera, ViewGetStageMask(view));
     ViewSetCamera(view, data.gid);
@@ -71,28 +71,21 @@ CameraManager::RegisterView(const Graphics::ViewId view)
 /**
 */
 void
-UpdateCameraSettings(Graphics::GraphicsEntityId gid, Camera& settings, Camera const& change)
+CameraManager::ResolveCamera(Game::World* world, Game::Entity entity)
 {
-    // check for changes
-    bool changed = false;
-    changed |= settings.fieldOfView != change.fieldOfView;
-    changed |= settings.orthographicWidth != change.orthographicWidth;
-    changed |= settings.projectionMode != change.projectionMode;
-    changed |= settings.zFar != change.zFar;
-    changed |= settings.zNear != change.zNear;
-    changed |= settings.aspectRatio != change.aspectRatio;
+    if (!world->HasComponent<Camera>(entity))
+        return;
 
-    if (changed)
+    const Camera camera = world->GetComponent<Camera>(entity);
+    if (!camera.enabled)
+        return;
+
+    for (ViewData& data : Singleton->viewHandleMap)
     {
-        if (change.projectionMode == ProjectionMode::Perspective)
-            Graphics::CameraContext::SetupProjectionFov(gid, change.aspectRatio, Math::deg2rad(change.fieldOfView), change.zNear, change.zFar);
-        else
-            Graphics::CameraContext::SetupOrthographic(gid, change.orthographicWidth, change.orthographicWidth * change.aspectRatio, change.zNear, change.zFar);
-        settings = change;
-    }
-    else
-    {
-        settings.localTransform = change.localTransform;
+        if (data.candidate != Game::Entity::Invalid() && camera.priority <= data.candidatePriority)
+            continue;
+        data.candidate = entity;
+        data.candidatePriority = camera.priority;
     }
 }
 
@@ -100,26 +93,64 @@ UpdateCameraSettings(Graphics::GraphicsEntityId gid, Camera& settings, Camera co
 /**
 */
 void
-CameraManager::InitUpdateCameraProcessor()
+CameraManager::OnFrame()
 {
+    Manager::OnFrame();
+
     Game::World* world = Game::GetWorld(WORLD_DEFAULT);
-    // Setup processor that handles both worldtransform and camera (heirarchy)
-    Game::ProcessorBuilder(world, "CameraManager.UpdateCameraWorldTransform")
-        .Func(
-            [](Game::World*, Camera const& camera, Game::Position const& parentPosition, Game::Orientation const& parentOrientation)
+    if (world == nullptr)
+        return;
+
+    for (ViewData& data : viewHandleMap)
+    {
+        data.candidate = Game::Entity::Invalid();
+        data.candidatePriority = 0;
+        if (data.entity != Game::Entity::Invalid() && world->HasComponent<Camera>(data.entity))
+        {
+            const Camera camera = world->GetComponent<Camera>(data.entity);
+            if (camera.enabled)
             {
-                if (IsViewHandleValid(camera.viewHandle))
-                {
-                    Graphics::GraphicsEntityId gid = Singleton->viewHandleMap[Ids::Index(camera.viewHandle)].gid;
-                    Camera& settings = Singleton->viewHandleMap[Ids::Index(camera.viewHandle)].currentSettings;
-                    UpdateCameraSettings(gid, settings, camera);
-                    Math::mat4 parentTransform = Math::translation(parentPosition) * Math::rotationquat(parentOrientation);
-                    Graphics::CameraContext::SetView(gid, settings.localTransform * parentTransform);
-                }
+                data.candidate = data.entity;
+                data.candidatePriority = camera.priority;
             }
-        )
-        .RunInEditor()
-        .Build();
+        }
+    }
+
+    world->EnumerateEntities(Util::Delegate<void(Game::World*, Game::Entity)>::FromMethod<CameraManager, &CameraManager::ResolveCamera>(this));
+
+    for (ViewData& data : viewHandleMap)
+    {
+        if (data.candidate == Game::Entity::Invalid())
+            continue;
+
+        const Camera camera = world->GetComponent<Camera>(data.candidate);
+        const Game::Position pos = world->GetComponent<Game::Position>(data.candidate);
+        const Game::Orientation orient = world->GetComponent<Game::Orientation>(data.candidate);
+
+        // an aspect of 0 on the component is the windows aspect
+        float aspect = camera.aspectRatio;
+        if (aspect <= 0.0f)
+        {
+            if (CoreGraphics::MainWindow != CoreGraphics::InvalidWindowId)
+            {
+                const CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(CoreGraphics::MainWindow);
+                if (mode.GetHeight() > 0)
+                    aspect = mode.GetAspectRatio();
+            }
+            if (aspect <= 0.0f)
+                aspect = 1.0f;
+        }
+
+        if (camera.projectionMode == ProjectionMode::Orthographic)
+            Graphics::CameraContext::SetupOrthographic(data.gid, camera.orthographicWidth, camera.orthographicWidth * aspect, camera.zNear, camera.zFar);
+        else
+            Graphics::CameraContext::SetupProjectionFov(data.gid, aspect, Math::deg2rad(camera.fieldOfView), camera.zNear, camera.zFar);
+
+        const Math::mat4 worldTransform = Math::trs(pos, orient, Math::vec3(1.0f));
+        Graphics::CameraContext::SetView(data.gid, Math::inverse(worldTransform));
+
+        data.entity = data.candidate;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -129,7 +160,6 @@ void
 CameraManager::OnActivate()
 {
     Manager::OnActivate();
-    this->InitUpdateCameraProcessor();
 }
 
 //------------------------------------------------------------------------------
@@ -164,4 +194,16 @@ CameraManager::GetLocalTransform(ViewHandle handle)
     return Graphics::CameraContext::GetTransform(gid);
 }
 
-} // namespace Game
+//------------------------------------------------------------------------------
+/**
+*/
+Game::Entity
+CameraManager::GetActiveCamera(ViewHandle handle)
+{
+    n_assert(CameraManager::HasInstance());
+    if (!Singleton->viewHandlePool.IsValid(handle))
+        return Game::Entity::Invalid();
+    return Singleton->viewHandleMap[Ids::Index(handle)].entity;
+}
+
+} // namespace GraphicsFeature

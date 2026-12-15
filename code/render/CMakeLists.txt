@@ -295,6 +295,8 @@ ENDIF()
                 vkcommandbuffer.h
                 vkcommandbufferthread.cc
                 vkcommandbufferthread.h
+                vkdebugcapture.cc
+                vkdebugcapture.h
                 vkevent.cc
                 vkevent.h
                 vkfence.cc

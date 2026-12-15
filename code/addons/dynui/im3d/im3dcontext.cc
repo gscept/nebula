@@ -71,6 +71,77 @@ struct Im3dState
 static Im3dState imState;
 
 __ImplementPluginContext(Im3dContext);
+
+namespace
+{
+//------------------------------------------------------------------------------
+/**
+*/
+void
+DebugDrawPoint(const Math::vec3& position, const Math::vec4& color, float size, uint32_t flags)
+{
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PushLayerId(imState.depthLayerId);
+    Im3d::DrawPoint(Im3d::Vec3(position), size, Im3d::Color(Im3d::Vec4(color)));
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PopLayerId();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+DebugDrawLine(const Math::vec3& from, const Math::vec3& to, const Math::vec4& color0, const Math::vec4& color1, float width, uint32_t flags)
+{
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PushLayerId(imState.depthLayerId);
+    // the width is set per vertex in Im3d, and for a line vertex it is the line's width
+    Im3d::BeginLines();
+    Im3d::Vertex(Im3d::Vec3(from), width, Im3d::Color(Im3d::Vec4(color0)));
+    Im3d::Vertex(Im3d::Vec3(to), width, Im3d::Color(Im3d::Vec4(color1)));
+    Im3d::End();
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PopLayerId();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+DebugDrawTriangle(const Math::vec3& a, const Math::vec3& b, const Math::vec3& c, const Math::vec4& colorA, const Math::vec4& colorB, const Math::vec4& colorC, uint32_t flags)
+{
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PushLayerId(imState.depthLayerId);
+    Im3d::BeginTriangles();
+    Im3d::Vertex(Im3d::Vec3(a), Im3d::Color(Im3d::Vec4(colorA)));
+    Im3d::Vertex(Im3d::Vec3(b), Im3d::Color(Im3d::Vec4(colorB)));
+    Im3d::Vertex(Im3d::Vec3(c), Im3d::Color(Im3d::Vec4(colorC)));
+    Im3d::End();
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PopLayerId();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+DebugDrawText(const Math::vec3& position, const char* text, float size, const Math::vec4& color, uint32_t flags)
+{
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PushLayerId(imState.depthLayerId);
+    Im3d::Text(Im3d::Vec3(position), size, Im3d::Color(Im3d::Vec4(color)), Im3d::TextFlags::TextFlags_Default, "%s", text);
+    if ((flags & Debug::DrawFlag_CheckDepth) != 0) Im3d::PopLayerId();
+}
+
+} // namespace
+
+//------------------------------------------------------------------------------
+/**
+*/
+static void
+RegisterDebugDraw()
+{
+    Debug::DrawBackend backend;
+    backend.Point = &DebugDrawPoint;
+    backend.Line = &DebugDrawLine;
+    backend.Triangle = &DebugDrawTriangle;
+    backend.Text = &DebugDrawText;
+    Debug::SetDrawBackend(backend);
+}
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -178,6 +249,7 @@ Im3dContext::Create()
     }
     Im3d::NewFrame();
 
+    RegisterDebugDraw();
 }
 
 //------------------------------------------------------------------------------
@@ -186,6 +258,8 @@ Im3dContext::Create()
 void
 Im3dContext::Discard()
 {
+    Debug::ClearDrawBackend();
+
     CoreGraphics::BufferUnmap(imState.vbo);
 
     CoreGraphics::DestroyBuffer(imState.vbo);
@@ -201,224 +275,6 @@ Im3dContext::SetView(const Graphics::ViewId view)
     imState.view = view;
 }
 
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawText(const Math::vec3& position, Util::String const& name, const float size, const Math::vec4 color, uint32_t renderFlags)
-{
-    if (renderFlags & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::Text(position, size, Im3d::Vec4(color), Im3d::TextFlags::TextFlags_Default, name.AsCharPtr());
-    if (renderFlags & CheckDepth) Im3d::PopLayerId();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawPoint(const Math::vec3& position, const float size, const Math::vec4 color, uint32_t renderFlags)
-{
-    if (renderFlags & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::DrawPoint(Im3d::Vec3(position), size, Im3d::Vec4(color));
-    if (renderFlags & CheckDepth) Im3d::PopLayerId();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawLine(const Math::line& line, const float size, const Math::vec4 color, uint32_t renderFlags)
-{
-    if (renderFlags & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::DrawLine(line.start(), line.end(), size, Im3d::Vec4(color));
-    if (renderFlags & CheckDepth) Im3d::PopLayerId();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawQuad(const Math::point& a, const Math::point& b, const Math::point& c, const Math::point& d, const Math::vec4 color, uint32_t renderFlags)
-{
-    if (renderFlags & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::SetColor(Im3d::Vec4(color));
-    if (renderFlags & Wireframe) 
-    {
-        Im3d::DrawQuad(Im3d::Vec3(a), Im3d::Vec3(b), Im3d::Vec3(c), Im3d::Vec3(d));
-    }
-    else
-    {
-        Im3d::DrawQuadFilled(Im3d::Vec3(a), Im3d::Vec3(b), Im3d::Vec3(c), Im3d::Vec3(d));
-    }
-    if (renderFlags & CheckDepth) Im3d::PopLayerId();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void 
-Im3dContext::DrawBox(const Math::bbox & box, const Math::vec4 & color, uint32_t depthFlag)
-{
-    Im3d::PushDrawState();
-    if (depthFlag & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::SetSize(1.0f);    
-    Im3d::SetColor(Im3d::Vec4(color));
-    if (depthFlag &Wireframe)
-    {
-        Im3d::DrawAlignedBox(box.pmin, box.pmax);
-    }
-    if (depthFlag & Solid)
-    {
-        Im3d::DrawAlignedBoxFilled(box.pmin, box.pmax);
-    }
-    if (depthFlag & CheckDepth) Im3d::PopLayerId();
-    Im3d::PopDrawState();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawBox(const Math::mat4& transform, const Math::vec4 & color, uint32_t depthFlag)
-{
-    Math::bbox box;
-    box.pmin.set(-0.5f, -0.5f, -0.5f);
-    box.pmax.set(0.5f, 0.5f, 0.5f);
-
-    DrawOrientedBox(transform, box, color, depthFlag);
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawOrientedBox(const Math::mat4& transform, const Math::bbox & box, const Math::vec4 & color, uint32_t depthFlag)
-{
-    Im3d::PushDrawState();
-
-    Im3d::Vec3 p[8];
-    for (int i = 0; i < 8; i++)
-    {
-        p[i] = xyz(transform * Math::vec4(box.corner_point(i)));
-    }    
-    if (depthFlag & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::SetSize(2.0f);
-    Im3d::SetColor(Im3d::Vec4(color));
-    Im3d::BeginLineLoop();
-        Im3d::Vertex(p[0]);
-        Im3d::Vertex(p[1]);
-        Im3d::Vertex(p[2]);
-        Im3d::Vertex(p[3]);
-    Im3d::End();
-    Im3d::BeginLineLoop();
-        Im3d::Vertex(p[4]);
-        Im3d::Vertex(p[5]);
-        Im3d::Vertex(p[6]);
-        Im3d::Vertex(p[7]);
-    Im3d::End();
-    Im3d::BeginLines();
-        Im3d::Vertex(p[0]); Im3d::Vertex(p[6]);
-        Im3d::Vertex(p[1]); Im3d::Vertex(p[5]);
-        Im3d::Vertex(p[2]); Im3d::Vertex(p[4]);
-        Im3d::Vertex(p[3]); Im3d::Vertex(p[7]);
-    Im3d::End();
-    if (depthFlag & CheckDepth) Im3d::PopLayerId();
-    Im3d::PopDrawState();
-}
-
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawSphere(const Math::mat4& modelTransform, const Math::vec4& color, uint32_t depthFlag)
-{
-    Im3d::PushDrawState();
-    if (depthFlag & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::SetSize(2.0f);    
-    Im3d::SetColor(Im3d::Vec4(color));
-    Im3d::PushMatrix(modelTransform);
-    //Im3d::PushEnableSorting(true);
-    if (depthFlag & Wireframe)
-    {
-        Im3d::DrawSphere(Vec3(0.0f), 1.0f, 16);
-    }        
-    if (depthFlag & Solid)
-    {
-        Im3d::DrawSphereFilled(Vec3(0.0f), 1.0f, 64);
-    }            
-    //Im3d::PopEnableSorting();
-    Im3d::PopMatrix();
-    if (depthFlag & CheckDepth) Im3d::PopLayerId();
-    Im3d::PopDrawState();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawSphere(const Math::point& pos, float radius, const Math::vec4& color, uint32_t depthFlag)
-{
-    Im3d::PushDrawState();
-    if (depthFlag & CheckDepth) Im3d::PushLayerId(imState.depthLayerId);
-    Im3d::SetSize(2.0f);
-    Im3d::SetColor(Im3d::Vec4(color));
-    if (depthFlag & Wireframe)
-    {
-        Im3d::DrawSphere(Vec3(pos), radius, 16);
-    }
-    if (depthFlag & Solid)
-    {
-        Im3d::DrawSphereFilled(Vec3(pos), radius, 16);
-    }
-    if (depthFlag & CheckDepth) Im3d::PopLayerId();
-    Im3d::PopDrawState();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void Im3dContext::DrawCylinder(const Math::point& start, const Math::point& end, float radius, const Math::vec4& color)
-{
-    Im3d::PushDrawState();
-    
-    Im3d::SetSize(2.0f);
-    Im3d::SetColor(Im3d::Vec4(color));
-    Im3d::DrawCylinder(Vec3(start), Vec3(end), radius, 16);
-    
-    Im3d::PopDrawState();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void 
-Im3dContext::DrawCone(const Math::point& start, const Math::point& end, float startRadius, float endRadius, const Math::vec4& color, uint32_t renderFlags)
-{
-    Im3d::PushDrawState();
-
-    Im3d::SetSize(2.0f);
-    Im3d::SetColor(Im3d::Vec4(color));
-    Im3d::DrawCone2(Vec3(start), Vec3(end), startRadius, endRadius, 16);
-
-    Im3d::PopDrawState();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-Im3dContext::DrawAxes(Math::mat4 viewProjection)
-{
-    Im3d::PushDrawState();
-
-    Im3d::SetSize(2.0f);
-    Im3d::PushMatrix(viewProjection);
-    Im3d::DrawXyzAxes();
-    Im3d::PopMatrix();
-
-    Im3d::PopDrawState();
-}
 
 //------------------------------------------------------------------------------
 /**

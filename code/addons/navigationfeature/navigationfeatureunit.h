@@ -8,9 +8,12 @@
     (C) 2022 Individual contributors, see AUTHORS file
 */
 #include "game/featureunit.h"
-#include "graphics/graphicsentity.h"
 #include "streamnavmeshcache.h"
 #include "navbuild/navareas.h"
+
+#if WITH_NEBULA_EDITOR
+#include "graphics/graphicsentity.h"
+#endif
 
 //------------------------------------------------------------------------------
 namespace NavigationFeature
@@ -45,8 +48,9 @@ private:
     Ptr<Navigation::StreamNavMeshCache> navMeshCache;
 };
 
-/// render editor ui 
+#if WITH_NEBULA_EDITOR
 void RenderUI(Graphics::GraphicsEntityId camera);
+#endif
 /// draw the loaded navmeshes and the agents walking them, for this frame
 void DrawNavMeshesAndAgents();
 /// the loader of the baked navmeshes, null before the feature is activated

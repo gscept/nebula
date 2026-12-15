@@ -51,6 +51,15 @@ SwapchainGetVkSurface(const CoreGraphics::SwapchainId id)
     return swapchainAllocator.Get<Swapchain_Surface>(id.id);
 }
 
+//------------------------------------------------------------------------------
+/**
+*/
+uint
+SwapchainGetLastPresentedImage(const CoreGraphics::SwapchainId id)
+{
+    return swapchainAllocator.Get<Swapchain_LastPresented>(id.id);
+}
+
 }
 namespace CoreGraphics
 {
@@ -68,6 +77,8 @@ CreateSwapchain(const SwapchainCreateInfo& info)
     VkSwapchainKHR& swapchain = swapchainAllocator.Get<Swapchain_Swapchain>(id);
     swapchainAllocator.Set<Swapchain_CurrentBackbuffer>(id, 0);
     swapchainAllocator.Set<Swapchain_CurrentSemaphorePair>(id, 0);
+    // nothing has been shown yet, index 0 is as good a guess as any
+    swapchainAllocator.Set<Swapchain_LastPresented>(id, 0);
     VkQueue& queue = swapchainAllocator.Get<Swapchain_Queue>(id);
     Util::Array<VkImage>& images = swapchainAllocator.Get<Swapchain_Images>(id);
     Util::Array<VkImageView>& views = swapchainAllocator.Get<Swapchain_ImageViews>(id);
@@ -247,6 +258,7 @@ CreateSwapchain(const SwapchainCreateInfo& info)
     // create swapchain
     res = vkCreateSwapchainKHR(dev, &swapchainInfo, nullptr, &swapchain);
     n_assert(res == VK_SUCCESS);
+    swapchainAllocator.Set<Swapchain_Format>(id, format);
 
     uint numBuffers;
     res = vkGetSwapchainImagesKHR(dev, swapchain, &numBuffers, nullptr);
@@ -538,6 +550,7 @@ SwapchainPresent(const SwapchainId id)
 
     // present
     VkResult res = vkQueuePresentKHR(queue, &info);
+    swapchainAllocator.Set<Swapchain_LastPresented>(id.id, currentBackbuffer);
     switch (res)
     {
         case VK_SUCCESS:

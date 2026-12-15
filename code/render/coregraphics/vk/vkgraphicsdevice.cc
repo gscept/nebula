@@ -24,6 +24,8 @@
 #include "coregraphics/vk/vktextureview.h"
 #include "coregraphics/vk/vkaccelerationstructure.h"
 #include "coregraphics/vk/vkswapchain.h"
+#include "coregraphics/vk/vkdebugcapture.h"
+#include "coregraphics/window.h"
 #include "coregraphics/vk/vkpipeline.h"
 #include "coregraphics/graphicsdevice.h"
 #include "profiling/profiling.h"
@@ -2610,7 +2612,7 @@ NewFrame()
 CoreGraphics::ImageFileFormat::Code
 SaveScreenshot(CoreGraphics::ImageFileFormat::Code fmt, const Ptr<IO::Stream>& outStream)
 {
-    return CoreGraphics::ImageFileFormat::InvalidImageFileFormat;
+    return CoreGraphics::SaveScreenshot(fmt, outStream, Math::rectangle<int>(), 0, 0);
 }
 
 //------------------------------------------------------------------------------
@@ -2619,6 +2621,34 @@ SaveScreenshot(CoreGraphics::ImageFileFormat::Code fmt, const Ptr<IO::Stream>& o
 CoreGraphics::ImageFileFormat::Code
 SaveScreenshot(CoreGraphics::ImageFileFormat::Code fmt, const Ptr<IO::Stream>& outStream, const Math::rectangle<int>& rect, int x, int y)
 {
+    DisplayDevice* disp = DisplayDevice::Instance();
+    if (!disp || !disp->IsOpen())
+        return CoreGraphics::ImageFileFormat::InvalidImageFileFormat;
+
+    // the first window with a swapchain is the main display. Windows come from
+    // the graphics layer's own list, the display device does not keep one
+    const Util::Array<WindowId>& windows = WindowGetCreated();
+    for (IndexT i = 0; i < windows.Size(); i++)
+    {
+        const CoreGraphics::SwapchainId swapchain = WindowGetSwapchain(windows[i]);
+        if (CoreGraphics::InvalidSwapchainId == swapchain)
+            continue;
+
+        int width = rect.width();
+        int height = rect.height();
+        int regionX = 0;
+        int regionY = 0;
+        if (width > 0 && height > 0)
+        {
+            regionX = rect.left + x;
+            regionY = rect.top + y;
+        }
+
+        Util::String error;
+        if (Vulkan::DebugCaptureScreenshot(swapchain, regionX, regionY, width, height, outStream, fmt, error))
+            return fmt;
+        n_warning("Screenshot: %s\n", error.AsCharPtr());
+    }
     return CoreGraphics::ImageFileFormat::InvalidImageFileFormat;
 }
 

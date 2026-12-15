@@ -13,6 +13,8 @@
 //------------------------------------------------------------------------------
 #include "util/delegate.h"
 #include "util/stringatom.h"
+#include "util/string.h"
+#include "util/array.h"
 #include "game/entity.h"
 #include "game/componentid.h"
 #include "basegamefeature/components/position.h"
@@ -49,6 +51,10 @@ public:
 
     static void DrawInspector(Game::Entity owner, ComponentId component, void* data, bool* commit);
 
+    /// Turns the field values of a component into text, one line per field.
+    using StringifyFunc = void(*)(Game::Entity, Game::ComponentId, const void*, Util::Array<Util::String>&);
+    static void StringifyInspector(Game::Entity owner, ComponentId component, const void* data, Util::Array<Util::String>& out);
+
     /// Set a custom component inspector draw function
     static void OverrideInspector(ComponentId component, DrawFunc func);
     /// Set a custom draw function for one field of a component, it gets the field data instead of the component data
@@ -80,6 +86,7 @@ private:
     static ComponentInspection* Singleton;
 
     Util::Array<DrawFunc> inspectors;
+    Util::Array<StringifyFunc> stringifiers;
 
     struct FieldOverride
     {
@@ -370,6 +377,150 @@ template<> void ComponentDrawFuncT<Util::BitField<64>>(Game::Entity, ComponentId
 //------------------------------------------------------------------------------
 /**
 */
+template<typename TYPE>
+inline void
+ComponentStringifyValueT(const void* data, Util::String& out)
+{
+    if constexpr (InspectorBezierType<TYPE>::numPoints > 0)
+    {
+        const float* values = (const float*)data;
+        out = "";
+        for (int point = 0; point < InspectorBezierType<TYPE>::numPoints; point++)
+        {
+            out.Append(Util::String::Sprintf("p%d(", point));
+            for (int c = 0; c < InspectorBezierType<TYPE>::numComponents; c++)
+            {
+                if (c > 0)
+                    out.Append(", ");
+                out.Append(Util::String::Sprintf("%g", values[point * InspectorBezierType<TYPE>::strideFloats + c]));
+            }
+            out.Append(") ");
+        }
+    }
+    else
+    {
+        const byte* bytes = (const byte*)data;
+        Util::String hex;
+        for (size_t i = 0; i < sizeof(TYPE); i++)
+        {
+            hex.Append(Util::String::Sprintf("%02x", bytes[i]));
+        }
+        out = Util::String::Sprintf("<bytes[%d] %s>", (int)sizeof(TYPE), hex.AsCharPtr());
+    }
+}
+
+template<> void ComponentStringifyValueT<bool>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<char>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<int8_t>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<uint8_t>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<short>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<unsigned short>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<int>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<unsigned int>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<int64_t>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<uint64_t>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<float>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<double>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Util::StringAtom>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::vec2>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::vec3>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::vec4>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::point>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::vector>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::quat>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Math::mat4>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Util::Color>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Util::BitField<16>>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Util::BitField<32>>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Util::BitField<64>>(const void*, Util::String&);
+template<> void ComponentStringifyValueT<Game::Entity>(const void*, Util::String&);
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<typename TYPE, std::size_t i = 0>
+inline void
+ComponentStringifyField(Game::Entity owner, ComponentId component, const void* data, Util::Array<Util::String>& out)
+{
+    if constexpr (i < TYPE::Traits::num_fields)
+    {
+        using field_tuple = typename TYPE::Traits::field_types;
+        using field_type = typename std::tuple_element<i, field_tuple>::type;
+        const void* fieldData = (const byte*)data + TYPE::Traits::field_byte_offsets[i];
+
+        Util::String value;
+        if constexpr (std::is_enum<field_type>())
+        {
+            // the generated traits keep the value names of enums, hand written traits may not
+            const int current = (int)*(const field_type*)fieldData;
+            if constexpr (requires { TYPE::Traits::field_enum_names; })
+            {
+                const char* const* names = TYPE::Traits::field_enum_names[i];
+                const int count = (int)TYPE::Traits::field_enum_counts[i];
+                const int* const values = TYPE::Traits::field_enum_values[i];
+                if (names != nullptr && count > 0)
+                {
+                    Util::String name;
+                    for (int k = 0; k < count; k++)
+                    {
+                        if (values[k] == current)
+                        {
+                            name = names[k];
+                            break;
+                        }
+                    }
+                    if (name.IsValid())
+                        value = Util::String::Sprintf("%s (%d)", name.AsCharPtr(), current);
+                    else
+                        value = Util::String::Sprintf("(unnamed value %d)", current);
+                }
+                else
+                {
+                    value = Util::String::Sprintf("%d", current);
+                }
+            }
+            else
+            {
+                value = Util::String::Sprintf("%d", current);
+            }
+        }
+        else
+        {
+            ComponentStringifyValueT<field_type>(fieldData, value);
+        }
+
+        out.Append(Util::String::Sprintf("%s = %s", TYPE::Traits::field_names[i], value.AsCharPtr()));
+        ComponentStringifyField<TYPE, i + 1>(owner, component, data, out);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template<typename TYPE>
+inline void
+ComponentStringifyFuncT(Game::Entity owner, ComponentId component, const void* data, Util::Array<Util::String>& out)
+{
+    if constexpr (requires { &TYPE::Traits::num_fields; })
+    {
+        if constexpr (TYPE::Traits::num_fields > 0 && !std::is_enum<TYPE>())
+        {
+            ComponentStringifyField<TYPE>(owner, component, data, out);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    The Game::Entity traits don't carry a field type list, so the generic field
+    walking above can't be used for it. This mirrors the inspector draw
+    specialization of the same name.
+*/
+template<> void ComponentStringifyFuncT<Game::Entity>(Game::Entity, ComponentId, const void*, Util::Array<Util::String>&);
+
+//------------------------------------------------------------------------------
+/**
+*/
 template<typename COMPONENT_TYPE>
 void
 ComponentInspection::Register(ComponentId component)
@@ -382,9 +533,17 @@ ComponentInspection::Register(ComponentId component)
         reg->inspectors.Resize(reg->inspectors.Capacity());
         reg->inspectors.Fill(first, reg->inspectors.Size() - first, nullptr);
     }
+    while (reg->stringifiers.Size() <= component.id)
+    {
+        IndexT first = reg->stringifiers.Size();
+        reg->stringifiers.Grow();
+        reg->stringifiers.Resize(reg->stringifiers.Capacity());
+        reg->stringifiers.Fill(first, reg->stringifiers.Size() - first, nullptr);
+    }
 
     n_assert(reg->inspectors[component.id] == nullptr);
     reg->inspectors[component.id] = &Game::ComponentDrawFuncT<COMPONENT_TYPE>;
+    reg->stringifiers[component.id] = &Game::ComponentStringifyFuncT<COMPONENT_TYPE>;
 }
 
 } // namespace Game

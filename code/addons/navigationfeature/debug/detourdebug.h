@@ -1,8 +1,20 @@
-#include "DebugDraw.h"
-#include "util/array.h"
-#include "math/vector.h"
-#include "coregraphics/rendershape.h"
+#pragma once
+//------------------------------------------------------------------------------
+/**
+    @struct Navigation::DebugDraw
 
+    Recast and Detour draw their own shapes through duDebugDraw. This puts them on the debug draw
+    interface (Debug::)
+
+    @copyright
+    (C) 2022 Individual contributors, see AUTHORS file
+*/
+//------------------------------------------------------------------------------
+#include "DebugDraw.h"
+#include "debug/debugdraw.h"
+#include "math/vec3.h"
+#include "math/vec4.h"
+#include "util/array.h"
 
 namespace Navigation
 {
@@ -48,9 +60,15 @@ virtual void vertex(const float x, const float y, const float z, unsigned int co
 virtual void end() ;
 
 private:
+	struct Vertex
+	{
+		Math::vec3 pos;
+		Math::vec4 color;
+	};
+
 	duDebugDrawPrimitives current;
-	Util::Array<CoreGraphics::RenderShape::RenderShapeVertex> points;
-	CoreGraphics::RenderShape::RenderFlag flag;
+	Util::Array<Vertex> points;
+	uint32_t flag;
 
 };
 

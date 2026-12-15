@@ -9,6 +9,7 @@
 #include "core/sysfunc.h"
 #include "options.h"
 #include "core/debug/corepagehandler.h"
+#include "core/debug/cvarpagehandler.h"
 #include "threading/debug/threadpagehandler.h"
 #include "memory/debug/memorypagehandler.h"
 #include "io/debug/iopagehandler.h"
@@ -21,6 +22,7 @@
 #include "jobs2/jobs2.h"
 #include "input/inputserver.h"
 #include "basegamefeature/basegamefeatureunit.h"
+#include "game/debug/gamepagehandler.h"
 #include "nflatbuffer/flatbufferinterface.h"
 #include "profiling/profiling.h"
 
@@ -140,11 +142,12 @@ GameApplication::Open()
         this->httpServerProxy = Http::HttpServerProxy::Create();
         this->httpServerProxy->Open();
         this->httpServerProxy->AttachRequestHandler(Debug::CorePageHandler::Create());
+        this->httpServerProxy->AttachRequestHandler(Debug::CVarPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::ThreadPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::MemoryPageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::ConsolePageHandler::Create());
         this->httpServerProxy->AttachRequestHandler(Debug::IoPageHandler::Create());
-        //this->httpServerProxy->AttachRequestHandler(Debug::GamePageHandler::Create());
+        this->httpServerProxy->AttachRequestHandler(Debug::GamePageHandler::Create());
 
         // setup debug subsystem
         this->debugInterface = DebugInterface::Create();

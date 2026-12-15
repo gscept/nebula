@@ -25,6 +25,7 @@
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
 #include "visibility/visibilitycontext.h"
+#include "debug/debugdraw.h"
 #include "dynui/im3d/im3dcontext.h"
 #include "dynui/imguicontext.h"
 #include "math/rectangle.h"
@@ -44,6 +45,7 @@
 #include "frame/editorview.h"
 #include "frame/default.h"
 #include "graphicsfeature/graphicsfeatureunit.h"
+#include "graphicsfeature/managers/cameramanager.h"
 #include "graphicsfeature/editor/rendersettings.h"
 #include "graphicsfeature/editor/environmentpanel.h"
 #include "graphicsfeature/editor/resourcespanel.h"
@@ -64,17 +66,11 @@ static const float FarPlane = 1000.0f;
 
 //------------------------------------------------------------------------------
 /**
-    The editor's words for how a shape is drawn, put on the frame script's flags.
 */
 uint32_t
-Im3dFlags(int flags)
+DebugFlags(int flags)
 {
-    uint32_t renderFlags = Im3d::CheckDepth;
-    if (flags & Editor::Gizmo::DrawFlag_Wireframe)
-        renderFlags |= Im3d::Wireframe;
-    if (flags & Editor::Gizmo::DrawFlag_AlwaysOnTop)
-        renderFlags |= Im3d::AlwaysOnTop;
-    return renderFlags;
+    return flags != 0 ? (uint32_t)flags : (uint32_t)Debug::DrawFlag_CheckDepth;
 }
 
 //------------------------------------------------------------------------------
@@ -83,18 +79,26 @@ Im3dFlags(int flags)
 void
 DrawLine(const Math::vec3& from, const Math::vec3& to, const Math::vec4& color, float width, int flags)
 {
-    Im3d::Im3dContext::DrawLine(Math::line(from, to), width, color, Im3dFlags(flags));
+    Debug::DrawLine(from, to, width, color, DebugFlags(flags));
 }
 
 //------------------------------------------------------------------------------
 /**
-    A box is drawn as its edges at the line width the frame script uses, so the width the editor gives
-    is not used here.
 */
 void
 DrawBox(const Math::bbox& box, const Math::vec4& color, float width, int flags)
 {
-    Im3d::Im3dContext::DrawBox(box, color, Im3dFlags(flags));
+    Debug::DrawBox(box, color, DebugFlags(flags), width);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The unit cube at a transform, which is what a gizmo that turns its own box draws.
+*/
+void
+DrawBoxTransform(const Math::mat4& transform, const Math::vec4& color, float width, int flags)
+{
+    Debug::DrawBox(transform, color, DebugFlags(flags), width);
 }
 
 //------------------------------------------------------------------------------
@@ -103,7 +107,18 @@ DrawBox(const Math::bbox& box, const Math::vec4& color, float width, int flags)
 void
 DrawPoint(const Math::vec3& position, const Math::vec4& color, float size, int flags)
 {
-    Im3d::Im3dContext::DrawPoint(position, size, color, Im3dFlags(flags));
+    Debug::DrawPoint(position, size, color, DebugFlags(flags));
+}
+
+//------------------------------------------------------------------------------
+/**
+    A ring in a plane. How many lines the ring is cut into is this side's, because this is the side
+    that knows how a ring looks on its canvas.
+*/
+void
+DrawCircle(const Math::vec3& center, float radius, const Math::vec3& normal, const Math::vec4& color, float width, int flags)
+{
+    Debug::DrawCircle(center, radius, normal, color, width, DebugFlags(flags));
 }
 
 //------------------------------------------------------------------------------
@@ -120,8 +135,12 @@ ModelBounds(Game::World* world, Game::Entity entity, Math::bbox& out)
     if (!world->HasComponent<GraphicsFeature::Model>(entity))
         return false;
 
-    const GraphicsFeature::Model& model = world->GetComponent<GraphicsFeature::Model>(entity);
-    if (model.graphicsEntityId == uint(-1))
+    // the render state of a model lives on the runtime half the Model component attaches
+    if (!world->HasComponent<GraphicsFeature::ModelRuntime>(entity))
+        return false;
+
+    const GraphicsFeature::ModelRuntime& runtime = world->GetComponent<GraphicsFeature::ModelRuntime>(entity);
+    if (runtime.graphicsEntityId == uint(-1))
         return false;
 
     // ComputeBoundingBox answers in world space, and the editor puts the box where the entity stands,
@@ -129,7 +148,7 @@ ModelBounds(Game::World* world, Game::Entity entity, Math::bbox& out)
     // origin is picked and outlined at twice its position. The inverse is affine only up to float
     // error in its last column, which the affine transform warns about every frame, so the box goes
     // through the general one
-    const Graphics::GraphicsEntityId gid(model.graphicsEntityId);
+    const Graphics::GraphicsEntityId gid(runtime.graphicsEntityId);
     Math::bbox box = Models::ModelContext::ComputeBoundingBox(gid);
     if (box.pmin == box.pmax)
     {
@@ -375,10 +394,11 @@ GraphicsViewportPanel::OnRender(const Math::mat4& view, const Math::mat4& projec
 
 //------------------------------------------------------------------------------
 /**
-    The game draws with the camera the camera manager drives: a game level names one with its
-    Camera component, and the manager writes the view and projection onto the entity the view draws
-    with. An authored camera without a view handle is driven here instead, off its transform and
-    settings, so the Game mode can look through what the scene authored.
+    The game draws with the camera the camera manager resolved for its view: the enabled Camera
+    component with the highest priority, written onto the entity the view draws with. The manager
+    answers which entity that is, and the panel shows the same one. When no camera drives the view,
+    what the scene authored is read straight off its transform and settings instead, so the Game
+    mode can still look through what the scene named.
 
     The game entity is the one holding the Camera component, which is what lets the panel name the
     camera in its overlay.
@@ -398,6 +418,16 @@ GraphicsViewportPanel::OnGameView(Game::Entity& camera, Math::mat4& view, Math::
         return false;
 
     const uint viewHandle = GraphicsFeatureUnit::Instance()->GetDefaultViewHandle();
+    const Game::Entity driving = CameraManager::GetActiveCamera(viewHandle);
+    if (driving != Game::Entity::Invalid())
+    {
+        // the camera manager drove the view's camera from this entity this frame
+        camera = driving;
+        view = Graphics::CameraContext::GetView(viewCamera);
+        projection = Graphics::CameraContext::GetProjection(viewCamera);
+        return true;
+    }
+
     Editor::Scene* scene = this->core != nullptr ? this->core->GetScene() : nullptr;
     if (scene != nullptr)
     {
@@ -418,27 +448,23 @@ GraphicsViewportPanel::OnGameView(Game::Entity& camera, Math::mat4& view, Math::
                     continue;
 
                 camera = entities[i];
-                if (cameras[i].viewHandle == viewHandle)
+                // no camera drives the view, read this one as authored. The camera looks down its
+                // own -z. The projection is built on a scratch camera, so the game view's own is
+                // untouched
+                if (this->probeCamera == Graphics::InvalidGraphicsEntityId)
                 {
-                    // the camera manager drives the view's camera from this component
-                    view = Graphics::CameraContext::GetView(viewCamera);
-                    projection = Graphics::CameraContext::GetProjection(viewCamera);
+                    this->probeCamera = Graphics::CreateEntity();
+                    Graphics::CameraContext::RegisterEntity(this->probeCamera);
                 }
+                Math::mat4 transform = Math::translation(positions[i]) * Math::rotationquat(orientations[i]);
+                view = Math::inverse(transform);
+                if (cameras[i].projectionMode == GraphicsFeature::ProjectionMode::Orthographic)
+                    Graphics::CameraContext::SetupOrthographic(this->probeCamera, cameras[i].orthographicWidth,
+                        cameras[i].orthographicWidth * aspect, cameras[i].zNear, cameras[i].zFar);
                 else
-                {
-                    // nothing drives this one, read it as authored. The camera looks down its own -z.
-                    // The projection is built on a scratch camera, so the game view's own is untouched
-                    if (this->probeCamera == Graphics::InvalidGraphicsEntityId)
-                    {
-                        this->probeCamera = Graphics::CreateEntity();
-                        Graphics::CameraContext::RegisterEntity(this->probeCamera);
-                    }
-                    Math::mat4 transform = Math::translation(positions[i]) * Math::rotationquat(orientations[i]);
-                    view = Math::inverse(transform);
                     Graphics::CameraContext::SetupProjectionFov(this->probeCamera, aspect, Math::deg2rad(cameras[i].fieldOfView),
                         cameras[i].zNear, cameras[i].zFar, Graphics::PRIMARY_STAGE_MASK);
-                    projection = Graphics::CameraContext::GetProjection(this->probeCamera);
-                }
+                projection = Graphics::CameraContext::GetProjection(this->probeCamera);
             }
         }
         Game::DestroyFilter(filter);
@@ -578,7 +604,9 @@ RegisterEditorContributions()
     Editor::Gizmo::Interface gizmoInterface;
     gizmoInterface.line = Editor::Gizmo::LineDelegate::FromFunction<&DrawLine>();
     gizmoInterface.box = Editor::Gizmo::BoxDelegate::FromFunction<&DrawBox>();
+    gizmoInterface.boxTransform = Editor::Gizmo::BoxTransformDelegate::FromFunction<&DrawBoxTransform>();
     gizmoInterface.point = Editor::Gizmo::PointDelegate::FromFunction<&DrawPoint>();
+    gizmoInterface.circle = Editor::Gizmo::CircleDelegate::FromFunction<&DrawCircle>();
     gizmoInterface.bounds = Editor::Gizmo::BoundsDelegate::FromFunction<&ModelBounds>();
     Editor::Gizmo::Fill(gizmoInterface);
 
@@ -634,9 +662,9 @@ RegisterEditorProcessors()
         .OnlyModified()
         .RunInEditor()
         .Func(
-            [](Game::World* world, Game::Position const& pos, Game::Orientation const& orient, Game::Scale const& scale, GraphicsFeature::Model const& model)
+            [](Game::World* world, Game::Position const& pos, Game::Orientation const& orient, Game::Scale const& scale, GraphicsFeature::ModelRuntime const& runtime)
             {
-                Models::ModelContext::SetTransform(model.graphicsEntityId, Math::trs(pos, orient, scale));
+                Models::ModelContext::SetTransform(runtime.graphicsEntityId, Math::trs(pos, orient, scale));
             }
         )
         .Build();
@@ -646,9 +674,9 @@ RegisterEditorProcessors()
         .OnlyModified()
         .RunInEditor()
         .Func(
-            [](Game::World* world, Game::Position const& pos, GraphicsFeature::PointLight const& light)
+            [](Game::World* world, Game::Position const& pos, GraphicsFeature::PointLightRuntime const& runtime)
             {
-                Lighting::LightContext::SetPosition(light.graphicsEntityId, pos);
+                Lighting::LightContext::SetPosition(runtime.graphicsEntityId, pos);
             }
         )
         .Build();
@@ -658,10 +686,10 @@ RegisterEditorProcessors()
         .OnlyModified()
         .RunInEditor()
         .Func(
-            [](Game::World* world, Game::Position const& pos, Game::Orientation const& rot, GraphicsFeature::SpotLight const& light)
+            [](Game::World* world, Game::Position const& pos, Game::Orientation const& rot, GraphicsFeature::SpotLightRuntime const& runtime)
             {
-                Lighting::LightContext::SetPosition(light.graphicsEntityId, pos);
-                Lighting::LightContext::SetRotation(light.graphicsEntityId, rot);
+                Lighting::LightContext::SetPosition(runtime.graphicsEntityId, pos);
+                Lighting::LightContext::SetRotation(runtime.graphicsEntityId, rot);
             }
         )
         .Build();
@@ -671,11 +699,11 @@ RegisterEditorProcessors()
         .OnlyModified()
         .RunInEditor()
         .Func(
-            [](Game::World* world, Game::Position const& pos, Game::Orientation const& rot, Game::Scale const& scale, GraphicsFeature::AreaLight const& light)
+            [](Game::World* world, Game::Position const& pos, Game::Orientation const& rot, Game::Scale const& scale, GraphicsFeature::AreaLightRuntime const& runtime)
             {
-                Lighting::LightContext::SetPosition(light.graphicsEntityId, pos);
-                Lighting::LightContext::SetRotation(light.graphicsEntityId, rot);
-                Lighting::LightContext::SetScale(light.graphicsEntityId, scale);
+                Lighting::LightContext::SetPosition(runtime.graphicsEntityId, pos);
+                Lighting::LightContext::SetRotation(runtime.graphicsEntityId, rot);
+                Lighting::LightContext::SetScale(runtime.graphicsEntityId, scale);
             }
         )
         .Build();

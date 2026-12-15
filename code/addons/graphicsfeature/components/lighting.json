@@ -8,12 +8,18 @@
     }
   },
   "components": {
-    "PointLight": {
-      "graphicsEntityId": {
-        "type": "uint",
-        "default": -1,
-        "hideInInspector": true
+    "DirectionalLight": {
+      "color": {
+        "type": "color",
+        "default": [ 1.0, 1.0, 1.0, 1.0 ]
       },
+      "intensity": {
+        "type": "float",
+        "default": 1000.0,
+        "description": "The light shines along the negative z axis of the entity"
+      }
+    },
+    "PointLight": {
       "color": {
         "type": "color",
         "default": [ 1.0, 1.0, 1.0, 1.0 ]
@@ -33,11 +39,6 @@
       "castShadows": "bool"
     },
     "SpotLight": {
-      "graphicsEntityId": {
-        "type": "uint",
-        "default": -1,
-        "hideInInspector": true
-      },
       "color": {
         "type": "color",
         "default": [ 1.0, 1.0, 1.0, 1.0 ]
@@ -65,11 +66,6 @@
       "castShadows": "bool"
     },
     "AreaLight": {
-      "graphicsEntityId": {
-        "type": "uint",
-        "default": -1,
-        "hideInInspector": true
-      },
       "shape": {
         "type": "GraphicsFeature::AreaLightShape",
         "default": 0
@@ -93,6 +89,34 @@
       "twoSided": "bool",
       "castShadows": "bool",
       "renderMesh": "bool"
+    },
+    "DirectionalLightRuntime": {
+      "graphicsEntityId": {
+        "type": "uint",
+        "default": -1,
+        "hideInInspector": true
+      }
+    },
+    "PointLightRuntime": {
+      "graphicsEntityId": {
+        "type": "uint",
+        "default": -1,
+        "hideInInspector": true
+      }
+    },
+    "SpotLightRuntime": {
+      "graphicsEntityId": {
+        "type": "uint",
+        "default": -1,
+        "hideInInspector": true
+      }
+    },
+    "AreaLightRuntime": {
+      "graphicsEntityId": {
+        "type": "uint",
+        "default": -1,
+        "hideInInspector": true
+      }
     }
   }
 }

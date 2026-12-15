@@ -52,12 +52,18 @@ const BufferId
 CreateBuffer(const BufferCreateInfo& info)
 {
     Ids::Id32 id = bufferAllocator.Alloc();
+
+#ifdef WITH_NEBULA_EDITOR
+    TrackedBuffers.Append(BufferId(id));
+#endif
+
     VkBufferLoadInfo& loadInfo = bufferAllocator.Get<Buffer_LoadInfo>(id);
     VkBufferRuntimeInfo& runtimeInfo = bufferAllocator.Get<Buffer_RuntimeInfo>(id);
     VkBufferMapInfo& mapInfo = bufferAllocator.Get<Buffer_MapInfo>(id);
 
     loadInfo.sparseExtension = 0xFFFFFFFF;
     loadInfo.dev = Vulkan::GetCurrentDevice();
+    loadInfo.name = info.name;
     runtimeInfo.usageFlags = info.usageFlags;
 
     VkBufferUsageFlags flags = 0;
@@ -288,6 +294,11 @@ DestroyBuffer(const BufferId id)
     CoreGraphics::DelayedDeleteBuffer(id);
     CoreGraphics::DelayedFreeMemory(loadInfo.mem);
     loadInfo.mem = CoreGraphics::Alloc{};
+
+#ifdef WITH_NEBULA_EDITOR
+    TrackedBuffers.EraseIndex(TrackedBuffers.FindIndex(id));
+#endif
+
     bufferAllocator.Dealloc(id.id);
 }
 
@@ -325,6 +336,24 @@ const uint64_t
 BufferGetByteSize(const BufferId id)
 {
     return bufferAllocator.ConstGet<Buffer_LoadInfo>(id.id).byteSize;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+const Util::StringAtom&
+BufferGetName(const BufferId id)
+{
+    return bufferAllocator.ConstGet<Buffer_LoadInfo>(id.id).name;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+const BufferAccessMode
+BufferGetAccessMode(const BufferId id)
+{
+    return bufferAllocator.ConstGet<Buffer_LoadInfo>(id.id).mode;
 }
 
 //------------------------------------------------------------------------------
