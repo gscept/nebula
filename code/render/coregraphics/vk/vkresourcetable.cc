@@ -158,12 +158,18 @@ ResourceTableLayoutAllocTable(const CoreGraphics::ResourceTableLayoutId& id, con
 /**
 */
 void
-ResourceTableLayoutDeallocTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorSet& set, const IndexT index)
+ResourceTableLayoutFreeTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorPool pool, const VkDescriptorSet set, const IndexT index)
 {
-    VkDescriptorPool& pool = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPools>(id.id)[index];
     VkResult res = vkFreeDescriptorSets(dev, pool, 1, &set);
     n_assert(res == VK_SUCCESS);
-    resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id)[index]++;
+
+    // The layout may have been destroyed since the set was queued, and its id given to a new layout. Its pools are
+    // only destroyed after this, so a pool at the same index with the same handle is still the one the set came from
+    const Util::Array<VkDescriptorPool>& pools = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPools>(id.id);
+    if (index < pools.Size() && pools[index] == pool)
+    {
+        resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id)[index]++;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -1089,14 +1095,20 @@ DestroyResourceTableLayout(const ResourceTableLayoutId& id)
 {
     VkDevice& dev = resourceTableLayoutAllocator.Get<ResourceTableLayout_Device>(id.id);
     VkDescriptorSetLayout& layout = resourceTableLayoutAllocator.Get<ResourceTableLayout_SetLayout>(id.id);
-    vkDestroyDescriptorSetLayout(dev, layout, nullptr);
 
-    // destroy all pools
+    // Frames still on the GPU may have sets from these pools bound, and the descriptors live in the pool's memory,
+    // so the pools go when those frames are done. Sets already queued for deletion are freed before that
+    Vulkan::DelayedDeleteVkDescriptorSetLayout(dev, layout);
+    layout = VK_NULL_HANDLE;
     Util::Array<VkDescriptorPool>& pools = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPools>(id.id);
     for (IndexT i = 0; i < pools.Size(); i++)
-        vkDestroyDescriptorPool(dev, pools[i], nullptr);
-
+    {
+        Vulkan::DelayedDeleteVkDescriptorPool(dev, pools[i]);
+    }
     pools.Clear();
+
+    // a new layout given this id starts without pools, so it must not inherit their free counts
+    resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id).Clear();
 
     resourceTableLayoutAllocator.Dealloc(id.id);
 }

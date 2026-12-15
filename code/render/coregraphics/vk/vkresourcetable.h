@@ -103,8 +103,8 @@ void SetupEmptyDescriptorSetLayout();
 const VkDescriptorSetLayout& ResourceTableLayoutGetVk(const CoreGraphics::ResourceTableLayoutId& id);
 /// allocate new descriptor set from pool
 void ResourceTableLayoutAllocTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, uint overallocationSize, IndexT& outIndex, VkDescriptorSet& outSet);
-/// deallocate descriptor set from pool
-void ResourceTableLayoutDeallocTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorSet& set, const IndexT index);
+/// free a descriptor set from its pool, and count it free if the layout still owns that pool
+void ResourceTableLayoutFreeTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorPool pool, const VkDescriptorSet set, const IndexT index);
 /// Get descriptor pool
 const VkDescriptorPool& ResourceTableLayoutGetVkDescriptorPool(const CoreGraphics::ResourceTableLayoutId& id, const IndexT index);
 

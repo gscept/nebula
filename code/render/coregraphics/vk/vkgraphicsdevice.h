@@ -43,6 +43,10 @@ VkSemaphore GetRenderingSemaphore();
 
 /// Add VkBuffer for late delete
 void DelayedDeleteVkBuffer(const VkDevice dev, const VkBuffer buf);
+/// Add VkDescriptorPool for late delete, after the sets freed from it in the same frame
+void DelayedDeleteVkDescriptorPool(const VkDevice dev, const VkDescriptorPool pool);
+/// Add VkDescriptorSetLayout for late delete
+void DelayedDeleteVkDescriptorSetLayout(const VkDevice dev, const VkDescriptorSetLayout layout);
 
 /// Get query pool
 VkQueryPool GetQueryPool(const CoreGraphics::QueryType query);
