@@ -190,6 +190,7 @@ CharacterContext::Setup(
     characterContextAllocator.Set<Loaded>(cid.id, NoneLoaded);
     characterContextAllocator.Set<EntityId>(cid.id, id);
     characterContextAllocator.Set<JointMasks>(cid.id, Util::FixedArray<CoreAnimation::AnimSampleMask>());
+    characterContextAllocator.Set<UserControlledJointSet>(cid.id, Util::FixedArray<bool>());
 
     // check to make sure we registered this entity for observation, then get the visibility context
     const ContextEntityId visId = Visibility::ObservableContext::GetContextId(id);
@@ -226,6 +227,7 @@ CharacterContext::Setup(
             characterContextAllocator.Get<JointPalette>(cid.id).Resize(joints.Size());
             characterContextAllocator.Get<JointPaletteScaled>(cid.id).Resize(joints.Size());
             characterContextAllocator.Get<UserControlledJoint>(cid.id).Resize(joints.Size());
+            characterContextAllocator.Set<UserControlledJointSet>(cid.id, Util::FixedArray<bool>(joints.Size(), false));
 
             // setup job joints
             IndexT i;
@@ -812,6 +814,52 @@ CharacterContext::GetFiredEvents(const Graphics::GraphicsEntityId id)
 
 //------------------------------------------------------------------------------
 /**
+    The update's jobs read the transforms between the graphics server's pre and post logic calls, so they're set
+    outside of those, which the game's frame events are
+*/
+bool
+CharacterContext::SetJointOverride(const Graphics::GraphicsEntityId id, const IndexT joint, const Math::mat4& transform)
+{
+    const ContextEntityId cid = GetContextId(id);
+    n_assert(cid != InvalidContextEntityId);
+    Util::FixedArray<bool>& set = characterContextAllocator.Get<UserControlledJointSet>(cid.id);
+    if (joint < 0 || joint >= set.Size())
+    {
+        return false;
+    }
+    characterContextAllocator.Get<UserControlledJoint>(cid.id)[joint] = transform;
+    set[joint] = true;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+CharacterContext::ClearJointOverride(const Graphics::GraphicsEntityId id, const IndexT joint)
+{
+    const ContextEntityId cid = GetContextId(id);
+    n_assert(cid != InvalidContextEntityId);
+    Util::FixedArray<bool>& set = characterContextAllocator.Get<UserControlledJointSet>(cid.id);
+    if (joint >= 0 && joint < set.Size())
+    {
+        set[joint] = false;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+CharacterContext::ClearJointOverrides(const Graphics::GraphicsEntityId id)
+{
+    const ContextEntityId cid = GetContextId(id);
+    n_assert(cid != InvalidContextEntityId);
+    characterContextAllocator.Get<UserControlledJointSet>(cid.id).Fill(false);
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 const bool
 IsExpired(const CharacterContext::AnimationRuntime& runtime, const Timing::Time time)
@@ -876,6 +924,7 @@ struct CharacterJobContext
     const Util::Array<Util::FixedArray<Math::mat4>>* jointPalettes;
     const Util::Array<Util::FixedArray<Math::mat4>>* scaledJointPalettes;
     const Util::Array<Util::FixedArray<Math::mat4>>* userJoints;
+    const Util::Array<Util::FixedArray<bool>>* userJointSets;
     float** tmpSamples;
     uchar** tmpSampleCounts;
     Math::mat4** tmpJoints;
@@ -1109,6 +1158,21 @@ EvalCharacter(SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocat
             sampleClip(playing, playing.blend * fadeWeight, playing.sampleTime);
         }
 
+        // the joints set with SetJointOverride replace the pose the clips give them. With no clip sampled the joints
+        // that aren't set are in the idle pose
+        const Util::FixedArray<bool>& userJointSet = context->userJointSets->Get(index);
+        const Util::FixedArray<Math::mat4>& userJoints = context->userJoints->Get(index);
+        bool anyUserJoint = false;
+        for (IndexT joint = 0; joint < userJointSet.Size() && !anyUserJoint; joint++)
+        {
+            anyUserJoint = userJointSet[joint];
+        }
+        if (anyUserJoint && !runSkeletonThisFrame)
+        {
+            IdleSamples(idleSamples, sampleBuffer);
+            runSkeletonThisFrame = true;
+        }
+
         // If we have no animations, just skip the character skeleton update
         if (!runSkeletonThisFrame)
             continue;
@@ -1157,15 +1221,28 @@ EvalCharacter(SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocat
 
             Math::vec3 baseScale = xyz(idleSamples[jointIndex * 3 + 2]);
 
-            // update unscaled matrix
-            // animation rotation
-            scaledMatrix = Math::affine(scale, rotate, translate);
-            unscaledMatrix = Math::affine(Math::vec3(1), rotate, translate);
-            if (InvalidIndex != comps.parentJointIndex)
+            if (anyUserJoint && userJointSet[jointIndex])
             {
-                const Math::mat4& parentUnscaledMatrix = unscaledMatrixBase[comps.parentJointIndex];
-                scaledMatrix = parentUnscaledMatrix * scaledMatrix;
-                unscaledMatrix = parentUnscaledMatrix * unscaledMatrix;
+                // a joint set from outside is where it's set in model space, the joints under it follow it without
+                // its scale, like they do a joint the clips scale
+                scaledMatrix = userJoints[jointIndex];
+                unscaledMatrix = scaledMatrix;
+                unscaledMatrix.x_axis() = Math::normalize3(scaledMatrix.x_axis());
+                unscaledMatrix.y_axis() = Math::normalize3(scaledMatrix.y_axis());
+                unscaledMatrix.z_axis() = Math::normalize3(scaledMatrix.z_axis());
+            }
+            else
+            {
+                // update unscaled matrix
+                // animation rotation
+                scaledMatrix = Math::affine(scale, rotate, translate);
+                unscaledMatrix = Math::affine(Math::vec3(1), rotate, translate);
+                if (InvalidIndex != comps.parentJointIndex)
+                {
+                    const Math::mat4& parentUnscaledMatrix = unscaledMatrixBase[comps.parentJointIndex];
+                    scaledMatrix = parentUnscaledMatrix * scaledMatrix;
+                    unscaledMatrix = parentUnscaledMatrix * unscaledMatrix;
+                }
             }
 
             skinMatrixBase[jointIndex] = scaledMatrix * invPoseMatrixBase[jointIndex];
@@ -1190,6 +1267,7 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
     const Util::Array<Util::FixedArray<Math::mat4>>& jointPalettes = characterContextAllocator.GetArray<JointPalette>();
     const Util::Array<Util::FixedArray<Math::mat4>>& scaledJointPalettes = characterContextAllocator.GetArray<JointPaletteScaled>();
     const Util::Array<Util::FixedArray<Math::mat4>>& userJoints = characterContextAllocator.GetArray<UserControlledJoint>();
+    const Util::Array<Util::FixedArray<bool>>& userJointSets = characterContextAllocator.GetArray<UserControlledJointSet>();
     const Util::Array<Graphics::GraphicsEntityId>& models = characterContextAllocator.GetArray<EntityId>();
     const Util::Array<bool>& supportsBlending = characterContextAllocator.GetArray<SupportMix>();
     const Util::Array<IndexT>& characterSkinNodeIndices = characterContextAllocator.GetArray<CharacterSkinNodeIndexOffset>();
@@ -1223,6 +1301,7 @@ CharacterContext::UpdateAnimations(const Graphics::FrameContext& ctx)
         charCtx.jointPalettes = &jointPalettes;
         charCtx.scaledJointPalettes = &scaledJointPalettes;
         charCtx.userJoints = &userJoints;
+        charCtx.userJointSets = &userJointSets;
         charCtx.entities = &models;
         charCtx.frameTime = ctx.frameTime;
         charCtx.ticks = ctx.ticks;

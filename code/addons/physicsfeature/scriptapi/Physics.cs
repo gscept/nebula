@@ -503,6 +503,52 @@ namespace PhysicsFeature
         public const uint CharacterCollisionUp = 1 << 1;
         public const uint CharacterCollisionDown = 1 << 2;
 
+        // ------------------------------------------------------------------------------------------
+        // Joints
+        // ------------------------------------------------------------------------------------------
+
+        public const uint InvalidJointId = 0xFFFFFFFF;
+
+        /// <summary>
+        /// Whether the id is in the joint pool. The jointId field of a joint component is filled by the
+        /// feature on the physics frame, and a joint which broke or was released is not in the pool.
+        /// </summary>
+        public static bool IsJointValid(uint jointId)
+        {
+            return Native.IsJointValid(jointId);
+        }
+
+        /// <summary>
+        /// The angle of a hinge in degrees, or the angle around the X axis of a D6 joint. The angle is 0 where
+        /// the bodies were when the joint was built.
+        /// </summary>
+        /// <remarks>
+        /// A distance joint has no angle and an id which names no joint answers with 0.
+        /// </remarks>
+        public static float GetJointAngle(uint jointId)
+        {
+            return Native.GetJointAngle(jointId);
+        }
+
+        /// <summary>
+        /// Tell the physics feature that a physics component of the entity was written.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A component written with Entity.SetComponent is only stored. The feature builds bodies, colliders,
+        /// characters and joints from their components when it is told that they changed, and this is how a
+        /// script tells it. Adding and removing a component needs no call.
+        /// </para>
+        /// <para>
+        /// A joint which broke has its broken field set and is not built again until a script clears the field
+        /// and calls this.
+        /// </para>
+        /// </remarks>
+        public static void MarkChanged<T>(Entity entity) where T : struct, NativeComponent
+        {
+            Native.MarkComponentChanged(entity.Id, ComponentManager.Instance.GetComponentId<T>());
+        }
+
         private static class Native
         {
             [DllImport("__Internal", EntryPoint = "Physics_IsActorValid")]
@@ -600,6 +646,16 @@ namespace PhysicsFeature
 
             [DllImport("__Internal", EntryPoint = "Physics_SetCharacterHeight")]
             public static extern void SetCharacterHeight(uint characterId, float newHeight);
+
+            [DllImport("__Internal", EntryPoint = "Physics_IsJointValid")]
+            [return: MarshalAs(UnmanagedType.I1)]
+            public static extern bool IsJointValid(uint jointId);
+
+            [DllImport("__Internal", EntryPoint = "Physics_GetJointAngle")]
+            public static extern float GetJointAngle(uint jointId);
+
+            [DllImport("__Internal", EntryPoint = "Physics_MarkComponentChanged")]
+            public static extern void MarkComponentChanged(ulong entity, uint componentId);
         }
     }
 }

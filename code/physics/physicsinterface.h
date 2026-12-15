@@ -91,6 +91,7 @@ struct ConstraintId
     Ids::Id32 id;
     ConstraintId() : id(Ids::InvalidId32) {}
     ConstraintId(uint32_t i) : id(i) {}
+    const bool operator==(const ConstraintId& rhs) const { return id == rhs.id; }
 };
 
 struct AggregateId
@@ -119,6 +120,11 @@ struct Actor
     bool ownsActor = true;
 
     Util::Array<ShapeId> shapes;
+
+    /// the joints attached to the actor, on either side. PhysX takes a joint out of the scene when one of
+    /// its actors is released, so the actor has to know which joints to release with it
+    Util::Array<ConstraintId> joints;
+
     float mass;
     uint32_t collisionGroup;
     uint32_t feedback;
@@ -191,12 +197,135 @@ struct Character
 #endif
 };
 
+//------------------------------------------------------------------------------
+/**
+    The kinds of joint. A distance joint is a PhysX distance joint, every other kind is a D6 joint with
+    the degrees of freedom of that kind, which is what gives a hinge a spring towards a target angle.
+*/
+enum JointType
+{
+    JointType_Fixed = 0,    ///< no relative motion
+    JointType_Distance = 1, ///< keeps the two anchors within a distance range, optionally with a spring
+    JointType_Hinge = 2,    ///< rotates around the X axis of the joint frame
+    JointType_D6 = 3,       ///< every degree of freedom is locked, limited or free on its own
+};
+
+//------------------------------------------------------------------------------
+/**
+    What a degree of freedom of a D6 joint allows.
+*/
+enum JointMotion
+{
+    JointMotion_Locked = 0,  ///< no motion
+    JointMotion_Limited = 1, ///< motion within the limit
+    JointMotion_Free = 2,    ///< the full range of motion
+};
+
+//------------------------------------------------------------------------------
+/**
+    A joint description / create info.
+
+    The joint belongs to the actor and is connected to the connected actor, which follows how PhysX names
+    the two sides: the connected actor is actor0, the parent the joint frame is measured from, and the actor
+    is actor1. An angle or a drive velocity is the motion of the actor relative to the connected actor.
+
+    Angles are in radians. Only the parameters of the joint type are read.
+*/
+struct JointDescription
+{
+    JointType type = JointType_Fixed;
+
+    /// the body the joint belongs to
+    ActorId actor;
+    /// the body it is connected to. An invalid id attaches the joint to the world
+    ActorId connectedActor;
+
+    /// the joint frame relative to the actor
+    Math::transform frame;
+    /// the joint frame relative to the connected actor, in world space when the joint is attached to the world
+    Math::transform connectedFrame;
+
+    /// the force and the torque that break the joint. 0 means the joint does not break
+    float breakForce = 0.0f;
+    float breakTorque = 0.0f;
+
+    /// whether the two bodies collide with each other
+    bool collideConnected = false;
+
+    struct DistanceParams
+    {
+        /// the anchors are kept at least this far apart. 0 leaves the lower end open
+        float minDistance = 0.0f;
+        /// and at most this far apart
+        float maxDistance = 0.0f;
+        /// the spring which pulls the anchors back into the range. 0 makes the range a hard limit
+        float stiffness = 10.0f;
+        float damping = 0.2f;
+        /// how far the distance may leave the range before the joint acts
+        float tolerance = 0.025f;
+    } distance;
+
+    struct HingeParams
+    {
+        /// the rotation is kept between the lower and the upper limit
+        bool limitEnabled = false;
+        float lowerLimit = 0.0f;
+        float upperLimit = 0.0f;
+        /// how much of the velocity is kept when the limit is hit, between 0 and 1
+        float limitBounce = 0.0f;
+
+        /// spring towards the target angle. Damping on its own slows the rotation down
+        float stiffness = 0.0f;
+        float damping = 0.0f;
+        float targetAngle = 0.0f;
+
+        /// a motor drives the rotation at a velocity in radians per second, with at most the force. The motor
+        /// takes the place of the spring's damping, so a spring and a motor together drive towards the target
+        /// angle at most at the motor's force
+        bool motorEnabled = false;
+        float motorVelocity = 0.0f;
+        float motorForce = 0.0f;
+    } hinge;
+
+    struct D6Params
+    {
+        /// what each degree of freedom allows: along X, Y and Z, around X (twist), Y and Z (swing)
+        JointMotion linearX = JointMotion_Locked;
+        JointMotion linearY = JointMotion_Locked;
+        JointMotion linearZ = JointMotion_Locked;
+        JointMotion angularX = JointMotion_Locked;
+        JointMotion angularY = JointMotion_Locked;
+        JointMotion angularZ = JointMotion_Locked;
+
+        /// how far the limited linear axes may move together, which is a line, a disc or a sphere depending on
+        /// how many of them are limited
+        float linearLimit = 0.0f;
+        /// a spring makes the linear limit soft. 0 makes it hard
+        float linearLimitStiffness = 0.0f;
+        float linearLimitDamping = 0.0f;
+
+        /// the range of the twist, around X
+        float twistLowerLimit = 0.0f;
+        float twistUpperLimit = 0.0f;
+        /// the half angles of the swing cone, around Y and around Z
+        float swingYLimit = 0.0f;
+        float swingZLimit = 0.0f;
+    } d6;
+
+    uint64_t userData = 0;
+};
+
+//------------------------------------------------------------------------------
+/**
+    A joint this context holds. The description is kept as it was last applied, which is how the joint's
+    current frames and actors are read back without asking PhysX.
+*/
 struct Constraint
 {
     ConstraintId id;
     Ids::Id32 res;
     physx::PxJoint* joint;
-    uint64_t userData;
+    JointDescription desc;
 };
 
 struct Aggregate
@@ -247,6 +376,20 @@ struct TriggerEvent
 };
 
 using TriggerEventCallbackType = void (*) (const Util::Array<TriggerEvent>&);
+
+//------------------------------------------------------------------------------
+/**
+    A joint which broke on a step, because the force or the torque on it went over what it was given.
+    PhysX keeps a broken joint, but it no longer constrains anything.
+*/
+struct JointBreakEvent
+{
+    ConstraintId joint;
+    /// the user data of the joint's description
+    uint64_t userData;
+};
+
+using JointBreakCallbackType = void (*) (const Util::Array<JointBreakEvent>&);
 
 struct CharacterCreateInfo
 {
@@ -394,8 +537,10 @@ struct Scene
     UpdateFunctionType updateFunction = nullptr;
     EventCallbackType eventCallback = nullptr;
     TriggerEventCallbackType triggerEventCallback = nullptr;
+    JointBreakCallbackType jointBreakCallback = nullptr;
     Util::Array<Physics::ContactEvent> eventBuffer;
     Util::Array<Physics::TriggerEvent> triggerEventBuffer;
+    Util::Array<Physics::JointBreakEvent> jointBreakBuffer;
     Util::Set<Ids::Id32> activeActors;
 };
 
@@ -408,6 +553,8 @@ void ShutDown();
 void Step(Timing::Time delta);
 /// one sync simulation step of a single scene. Actor reads and writes have to happen outside of this
 void Step(Timing::Time delta, IndexT scene);
+/// send buffered OmniPVD data to opvd-viewer (-omnipvd), call once per frame, also when not stepping
+void FlushOmniPvd();
 
 ///
 IndexT CreateScene();
@@ -423,6 +570,8 @@ void SetActiveActorCallback(UpdateFunctionType callback, IndexT sceneId = 0);
 void SetEventCallback(EventCallbackType callback, IndexT sceneId = 0);
 /// called once per step for every trigger pair PhysX reported on that step
 void SetTriggerEventCallback(TriggerEventCallbackType callback, IndexT sceneId = 0);
+/// called once per step with the joints that broke on that step
+void SetJointBreakCallback(JointBreakCallbackType callback, IndexT sceneId = 0);
 
 
 /// render a debug visualization of the level
@@ -434,7 +583,7 @@ void SetOnSleepCallback(Util::Delegate<void(ActorId* id, SizeT num)> const& call
 void SetOnWakeCallback(Util::Delegate<void(ActorId* id, SizeT num)> const& callback);
 
 ///
-IndexT SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFriction, float restition, float density);
+IndexT SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFriction, float restition, float density, Physics::CombineMode frictionCombineMode = CombineMode_Average, Physics::CombineMode restitutionCombineMode = CombineMode_Average, Physics::CombineMode dampingCombineMode = CombineMode_Average);
 ///
 Material & GetMaterial(IndexT idx);
 ///

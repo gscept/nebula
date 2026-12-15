@@ -156,6 +156,19 @@ public:
     /// stops fires the ones up to its end. Paused clips fire none
     static const Util::Array<FiredEvent>& GetFiredEvents(const Graphics::GraphicsEntityId id);
 
+    /// set the transform of a joint by its index in the skeleton, it replaces the one the clips give the joint from the next
+    /// update on, until it's cleared. The transform is in the character's model space, the space the model's transform
+    /// takes to the world, the space GetJointTransforms has the joints in: it's the joint's whole transform, scale
+    /// included, not one relative to its parent joint. The skin follows it through the joint's inverse bind pose, so the
+    /// joint's transform in the bind pose shows the skin as the model has it. The joints under it that aren't set follow it
+    /// without its scale, with the pose the clips give them. With no clip playing the joints that aren't set are in the
+    /// skeleton's idle pose. Returns false if the skeleton isn't loaded yet or has no joint of the index
+    static bool SetJointOverride(const Graphics::GraphicsEntityId id, const IndexT joint, const Math::mat4& transform);
+    /// let the clips move a joint set with SetJointOverride again
+    static void ClearJointOverride(const Graphics::GraphicsEntityId id, const IndexT joint);
+    /// let the clips move all joints set with SetJointOverride again
+    static void ClearJointOverrides(const Graphics::GraphicsEntityId id);
+
     /// runs before frame is updated
     static void UpdateAnimations(const Graphics::FrameContext& ctx);
     /// run after frame
@@ -250,7 +263,8 @@ private:
         AnimationIndex,
         FiredEvents,
         PendingFiredEvents,
-        JointMasks
+        JointMasks,
+        UserControlledJointSet
     };
 
     typedef Ids::IdAllocator<
@@ -271,7 +285,9 @@ private:
         IndexT,
         Util::Array<FiredEvent>,
         Util::Array<FiredEvent>,
-        Util::FixedArray<CoreAnimation::AnimSampleMask>
+        Util::FixedArray<CoreAnimation::AnimSampleMask>,
+        /// the joints SetJointOverride set, which UserControlledJoint has the transforms of
+        Util::FixedArray<bool>
     > CharacterContextAllocator;
     static CharacterContextAllocator characterContextAllocator;
 

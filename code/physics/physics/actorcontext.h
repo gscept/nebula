@@ -71,6 +71,8 @@ public:
 
     /// apply a global impulse vector at the next time step at a global position
     static void ApplyImpulseAtPos(ActorId id, const Math::vector& impulse, const Math::point& pos);
+    /// add a world space force and torque to the next step and wake the body. Returns false and adds nothing for an actor which takes no forces: a static or kinematic one, or one outside a scene
+    static bool ApplyForce(ActorId id, Math::vector const& force, Math::vector const& torque);
 
     /// modify collision callback handling
     static void SetCollisionFeedback(ActorId id, CollisionFeedback feedback);

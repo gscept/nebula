@@ -66,5 +66,13 @@ NEBULA_EXPORT uint32_t Physics_MoveCharacter(uint32_t characterId, Math::vec3 di
 NEBULA_EXPORT void Physics_SetCharacterPosition(uint32_t characterId, Math::vec3 footPosition);
 NEBULA_EXPORT void Physics_SetCharacterHeight(uint32_t characterId, float newHeight);
 
+NEBULA_EXPORT bool Physics_IsJointValid(uint32_t jointId);
+
+/// The angle of a hinge or the angle around the X axis of a D6 or fixed joint, in degrees. 0 for a distance joint or an id which names no joint
+NEBULA_EXPORT float Physics_GetJointAngle(uint32_t jointId);
+
+/// Tells the feature that a script wrote a physics component of the entity, which a write from a script does not do by itself
+NEBULA_EXPORT void Physics_MarkComponentChanged(uint64_t entity, uint32_t componentId);
+
 } // namespace ScriptApi
 } // namespace PhysicsFeature

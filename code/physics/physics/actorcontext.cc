@@ -5,6 +5,7 @@
 #include "foundation/stdneb.h"
 #include "PxConfig.h"
 #include "physics/actorcontext.h"
+#include "physics/jointcontext.h"
 #include "physics/physxstate.h"
 #include "physics/utils.h"
 #include "physics/geometry.h"
@@ -370,6 +371,7 @@ ActorContext::AllocateActorId(PxRigidActor* pxActor, ActorResourceId res)
     actor.axisLock.Clear();
     actor.userData = 0;
     actor.shapes.Clear();
+    actor.joints.Clear();
     return id;
 }
 
@@ -389,6 +391,10 @@ ActorContext::DiscardActor(ActorId id)
         UnregisterActor(id);
         return;
     }
+
+    // PhysX takes a joint out of the scene when one of its actors is released, and the joint would be
+    // left behind constraining nothing, so the joints go first
+    JointContext::DestroyJointsOfActor(id);
 
     PxScene* scene = actor.actor->getScene();
     if (scene != nullptr)
@@ -440,6 +446,8 @@ void
 ActorContext::UnregisterActor(ActorId id)
 {
     n_assert(ActorContext::actorPool.IsValid(id.id));
+
+    JointContext::DestroyJointsOfActor(id);
 
     Actor& actor = GET_ACTOR(id);
     for (IndexT i = 0; i < actor.shapes.Size(); i++)
@@ -699,6 +707,26 @@ ActorContext::ApplyImpulseAtPos(ActorId id, const Math::vector& impulse, const M
     n_assert(ActorContext::actorPool.IsValid(id.id));
     PxRigidDynamic* actor = GET_DYNAMIC(id);    
     PxRigidBodyExt::addForceAtPos(*actor, Neb2PxVec(impulse), Neb2PxPnt(pos));
+}
+
+//------------------------------------------------------------------------------
+/**
+    PhysX reports an error for a force on a kinematic body or on one outside a scene, so those are
+    checked here. The force is summed with any other force of the step and cleared after it.
+*/
+bool
+ActorContext::ApplyForce(ActorId id, Math::vector const& force, Math::vector const& torque)
+{
+    n_assert(ActorContext::actorPool.IsValid(id.id));
+    PxRigidDynamic* body = GET_RIGID(id)->is<PxRigidDynamic>();
+    if (body == nullptr || body->getScene() == nullptr || IsKinematic(body))
+    {
+        return false;
+    }
+
+    body->addForce(Neb2PxVec(force), PxForceMode::eFORCE);
+    body->addTorque(Neb2PxVec(torque), PxForceMode::eFORCE);
+    return true;
 }
 
 //------------------------------------------------------------------------------

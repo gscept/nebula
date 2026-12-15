@@ -18,6 +18,7 @@
 #include "memdb/tablesignature.h"
 #include "physicsinterface.h"
 #include "physics/actorcontext.h"
+#include "physics/jointcontext.h"
 #include "resources/resourceserver.h"
 #include "components/physicsfeature.h"
 #include "game/api.h"
@@ -36,7 +37,8 @@ enum PhysicsPending : uint32_t
     PendingBody = 1 << 2,       ///< create or update the physx actor of the body component
     PendingStructural = 1 << 3, ///< the actor has to look through its shapes for owners which no longer have a component. Only needed when the handle of an entity cannot name the shape it built, because a handle which can name its shape releases that shape itself
     PendingController = 1 << 4, ///< build or rebuild the character controller of the entity. A controller reads its shape parameters when it is created, so a change to them means making a new one
-    PendingAll = PendingPose | PendingShape | PendingBody | PendingStructural | PendingController,
+    PendingJoint = 1 << 5,      ///< build or update the joints of the joint components. Joints are built after every body of the pass, because a joint needs the actors on both of its sides
+    PendingAll = PendingPose | PendingShape | PendingBody | PendingStructural | PendingController | PendingJoint,
 };
 
 class PhysicsManager : public Game::Manager
@@ -80,6 +82,27 @@ public:
 
     /// decay callback of the character component
     static void OnCharacterDecay(Game::World*, Game::Entity, PhysicsFeature::Character*);
+
+    /// init callback of the joint components. A joint is built on the body of the entity, so an entity
+    /// without a body has a joint component which does nothing until it gets one
+    template <typename JOINT>
+    static void InitJointComponent(Game::World*, Game::Entity, JOINT*);
+
+    /// decay callback of the joint components, which releases the joint the component built
+    template <typename JOINT>
+    static void OnJointComponentDecay(Game::World*, Game::Entity, JOINT*);
+
+    /// releases a joint which was built for the entity. An id which does not name a joint of the entity is
+    /// ignored, which is the case for a component copied from another world
+    static void ReleaseJoint(Game::Entity, uint32_t jointId);
+
+    /// the joint components of the entity changed. A joint which broke is only built again once the
+    /// broken field is cleared, and this has to be called after clearing it
+    static void MarkJointChanged(Game::World*, Game::Entity);
+
+    /// the joint break callback of the physics scene. The joint is released, the broken field of its
+    /// component set, and a JointBreakEventMessage sent for the entity
+    static void OnJointBreak(Util::Array<Physics::JointBreakEvent> const& events);
 
     /// queues up work for an entity, see PhysicsPending. An entity which is already queued keeps what is
     /// already queued, its component values are read when the queue is drained
@@ -143,7 +166,8 @@ private:
 
     // rebuilds everything which was queued since the last frame. An entity stays queued while the
     // actor of the body its shape hangs off is not built yet. Geometry which cannot be loaded is a
-    // warned failure, nothing polls for the resource, whoever streams it pings when it is ready
+    // warned failure, nothing polls for the resource, whoever streams it pings when it is ready.
+    // Joints are built last, once every body of the pass has its actor
     void RebuildQueued();
 
     Util::Array<Game::Entity> rebuildQueue;
@@ -170,6 +194,31 @@ inline void
 PhysicsManager::OnBodyComponentDecay(Game::World* world, Game::Entity entity, COMPONENT_TYPE*)
 {
     PhysicsManager::Mark(world, entity, PendingBody | PendingStructural);
+}
+
+//------------------------------------------------------------------------------
+/**
+    A component also starts living when an entity is copied from another world, which is what the editor
+    does when it starts the game. The joint the id names belongs to that world, so a component which
+    starts out here names nothing.
+*/
+template <typename JOINT>
+inline void
+PhysicsManager::InitJointComponent(Game::World* world, Game::Entity entity, JOINT* joint)
+{
+    joint->jointId = Ids::InvalidId32;
+    joint->broken = false;
+    PhysicsManager::MarkJointChanged(world, entity);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+template <typename JOINT>
+inline void
+PhysicsManager::OnJointComponentDecay(Game::World*, Game::Entity entity, JOINT* joint)
+{
+    PhysicsManager::ReleaseJoint(entity, joint->jointId);
 }
 
 } // namespace PhysicsFeature

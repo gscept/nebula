@@ -55,6 +55,8 @@ PhysicsFeatureUnit::OnAttach()
     this->RegisterComponentType<PhysicsResource>({ .OnInit = &PhysicsManager::InitPhysicsResource, .OnDecay = &PhysicsManager::OnBodyComponentDecay<PhysicsFeature::PhysicsResource> });
     this->RegisterComponentType<Rigidbody>({ .OnInit = &PhysicsManager::InitRigidbody, .OnDecay = &PhysicsManager::OnBodyComponentDecay<PhysicsFeature::Rigidbody> });
     this->RegisterComponentType<StaticBody>({ .OnInit = &PhysicsManager::InitStaticBody, .OnDecay = &PhysicsManager::OnBodyComponentDecay<PhysicsFeature::StaticBody> });
+    // read on every physics step and never built into the actor, so it needs no init and no change marks
+    this->RegisterComponentType<ConstantForce>();
     this->RegisterComponentType<BoxCollider>({ .OnInit = &PhysicsManager::InitBoxCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::BoxCollider> });
     this->RegisterComponentType<SphereCollider>({ .OnInit = &PhysicsManager::InitSphereCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::SphereCollider> });
     this->RegisterComponentType<CapsuleCollider>({ .OnInit = &PhysicsManager::InitCapsuleCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::CapsuleCollider> });
@@ -62,7 +64,13 @@ PhysicsFeatureUnit::OnAttach()
     this->RegisterComponentType<MeshCollider>({ .OnInit = &PhysicsManager::InitMeshCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::MeshCollider> });
     this->RegisterComponentType<HeightFieldCollider>({ .OnInit = &PhysicsManager::InitHeightFieldCollider, .OnDecay = &PhysicsManager::OnColliderComponentDecay<PhysicsFeature::HeightFieldCollider> });
     this->RegisterComponentType<TriggerVolume>({ .decay = true, .OnInit = &PhysicsManager::InitTriggerVolume, .OnDecay = &PhysicsManager::OnTriggerVolumeDecay });
-    
+
+    // A joint is built on the body of its entity and on the body it is connected to, once both have their actors
+    this->RegisterComponentType<FixedJoint>({ .OnInit = &PhysicsManager::InitJointComponent<FixedJoint>, .OnDecay = &PhysicsManager::OnJointComponentDecay<FixedJoint> });
+    this->RegisterComponentType<DistanceJoint>({ .OnInit = &PhysicsManager::InitJointComponent<DistanceJoint>, .OnDecay = &PhysicsManager::OnJointComponentDecay<DistanceJoint> });
+    this->RegisterComponentType<HingeJoint>({ .OnInit = &PhysicsManager::InitJointComponent<HingeJoint>, .OnDecay = &PhysicsManager::OnJointComponentDecay<HingeJoint> });
+    this->RegisterComponentType<D6Joint>({ .OnInit = &PhysicsManager::InitJointComponent<D6Joint>, .OnDecay = &PhysicsManager::OnJointComponentDecay<D6Joint> });
+
 #if WITH_NEBULA_EDITOR
     // The feature's own contribution. It is registered at attach, because the editor reads the
     // registry at open
@@ -188,6 +196,8 @@ PhysicsFeatureUnit::OnActivate()
         }
     });
 
+    Physics::SetJointBreakCallback(&PhysicsManager::OnJointBreak);
+
 }
 
 //------------------------------------------------------------------------------
@@ -241,6 +251,18 @@ PhysicsFeatureUnit::SceneForWorld(Game::World* world)
         this->physicsWorlds.Add(world, Physics::CreateScene());
     }
     return this->physicsWorlds[world];
+}
+
+//------------------------------------------------------------------------------
+/**
+    Objects created outside a simulation step (levels loaded in the editor,
+    which never steps) would otherwise wait in the OmniPVD send buffer.
+*/
+void
+PhysicsFeatureUnit::OnEndFrame()
+{
+    FeatureUnit::OnEndFrame();
+    Physics::FlushOmniPvd();
 }
 
 //------------------------------------------------------------------------------

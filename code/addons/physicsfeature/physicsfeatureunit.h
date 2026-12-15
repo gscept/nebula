@@ -45,6 +45,8 @@ public:
 
     /// called when game debug visualization is on
     virtual void OnRenderDebug();
+    /// called at the end of every frame
+    virtual void OnEndFrame();
 
     /// returns the physics scene belonging to a game world
     IndexT SceneForWorld(Game::World* world);
