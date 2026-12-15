@@ -303,11 +303,9 @@ PhysxState::onContact(const physx::PxContactPairHeader& pairHeader, const physx:
         {
             return;
         }
-        PxScene* pxScene = baseDynamic->getScene();
-        n_assert(pxScene != nullptr);
-        SizeT sceneIdx = (SizeT)(uint64_t)pxScene->userData;
-        n_assert(this->activeSceneIds.FindIndex(sceneIdx) != InvalidIndex && this->activeScenes.IsValidIndex(sceneIdx));
-        Scene& scene = this->activeScenes[sceneIdx];
+        // PhysX reports contacts from inside the fetchResults of the scene they happened in
+        n_assert(this->fetchingScene != InvalidIndex && this->activeScenes.IsValidIndex(this->fetchingScene));
+        Scene& scene = this->activeScenes[this->fetchingScene];
         Physics::ContactEvent& event = scene.eventBuffer.Emplace();
         event.actor0 = actor0;
         event.actor1 = actor1;
@@ -396,6 +394,9 @@ PhysxState::onTrigger(physx::PxTriggerPair* pairs, physx::PxU32 count)
 void
 PhysxState::onConstraintBreak(physx::PxConstraintInfo* constraints, physx::PxU32 count)
 {
+    n_assert(this->fetchingScene != InvalidIndex && this->activeScenes.IsValidIndex(this->fetchingScene));
+    Scene& scene = this->activeScenes[this->fetchingScene];
+
     for (physx::PxU32 i = 0; i < count; i++)
     {
         if (constraints[i].type != PxConstraintExtIDs::eJOINT)
@@ -409,12 +410,6 @@ PhysxState::onConstraintBreak(physx::PxConstraintInfo* constraints, physx::PxU32
         {
             continue;
         }
-
-        PxScene* pxScene = pxJoint->getScene();
-        n_assert(pxScene != nullptr);
-        SizeT sceneIdx = (SizeT)(uint64_t)pxScene->userData;
-        n_assert(this->activeSceneIds.FindIndex(sceneIdx) != InvalidIndex && this->activeScenes.IsValidIndex(sceneIdx));
-        Scene& scene = this->activeScenes[sceneIdx];
 
         JointBreakEvent& event = scene.jointBreakBuffer.Emplace();
         event.joint = id;
