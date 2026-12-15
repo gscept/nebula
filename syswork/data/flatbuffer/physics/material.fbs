@@ -32,6 +32,14 @@ enum ColliderType : byte
     HeightField = 5
 }
 
+enum CombineMode : byte
+{
+    Average = 0,
+    Min = 1,
+    Multiply = 2,
+    Max = 3
+}
+
 table MaterialDefinition
 {
     name : string;
@@ -39,6 +47,9 @@ table MaterialDefinition
     restitution : float = 1.0;
     static_friction : float = 0.5;
     dynamic_friction : float = 0.5;
+    friction_combine : CombineMode = Average;
+    restition_combine : CombineMode = Average;
+    damping_combine : CombineMode = Average;
 }
 
 table Materials

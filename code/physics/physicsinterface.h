@@ -583,7 +583,7 @@ void SetOnSleepCallback(Util::Delegate<void(ActorId* id, SizeT num)> const& call
 void SetOnWakeCallback(Util::Delegate<void(ActorId* id, SizeT num)> const& callback);
 
 ///
-IndexT SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFriction, float restition, float density);
+IndexT SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFriction, float restition, float density, Physics::CombineMode frictionCombineMode = CombineMode_Average, Physics::CombineMode restitutionCombineMode = CombineMode_Average, Physics::CombineMode dampingCombineMode = CombineMode_Average);
 ///
 Material & GetMaterial(IndexT idx);
 ///

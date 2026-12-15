@@ -50,6 +50,8 @@ public:
     
     Util::StackArray<IndexT, 8> activeSceneIds;
     Util::StackArray<IndexT, 8> deadSceneIds;
+    /// the scene whose fetchResults is running, PhysX calls the simulation event callbacks from there
+    IndexT fetchingScene;
 
     physx::PxOverlapHit overlapBuffer[MAX_SHAPE_OVERLAPS];
 

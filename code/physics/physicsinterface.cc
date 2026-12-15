@@ -319,7 +319,7 @@ LoadMaterialTable(const IO::URI & materialTable)
         Flat::FlatbufferInterface::DeserializeFlatbuffer<Physics::Materials>(materials, (uint8_t*)materialsString.AsCharPtr());
         for (auto const& material : materials.entries)
         {
-            SetPhysicsMaterial(material->name, material->static_friction, material->dynamic_friction, material->restitution, material->density);
+            SetPhysicsMaterial(material->name, material->static_friction, material->dynamic_friction, material->restitution, material->density, material->friction_combine, material->restition_combine, material->damping_combine);
         }
     }
 }
@@ -359,8 +359,20 @@ SetOnWakeCallback(Util::Delegate<void(ActorId* id, SizeT num)> const& callback)
 /**
 */
 IndexT
-SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFriction, float restitution, float density)
+SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFriction, float restitution, float density, Physics::CombineMode frictionCombineMode, Physics::CombineMode restitutionCombineMode, Physics::CombineMode dampingCombineMode)
 {
+    static const auto convertCombine = [](Physics::CombineMode mode)
+    {
+        switch (mode)
+        {
+            case CombineMode_Average : return PxCombineMode::eAVERAGE;
+            case CombineMode_Min : return PxCombineMode::eMIN;
+            case CombineMode_Max : return PxCombineMode::eMAX;
+            case CombineMode_Multiply : return PxCombineMode::eMULTIPLY;
+            default: n_error("unknown PxCombineMode");
+        }
+        return PxCombineMode::eAVERAGE;
+    };
     n_assert(state.physics);
     if (state.materialNameTable.Contains(name))
     {
@@ -370,11 +382,17 @@ SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFri
         mat.material->setDynamicFriction(dynamicFriction);
         mat.material->setStaticFriction(staticFriction);
         mat.material->setRestitution(restitution);
+        mat.material->setFrictionCombineMode(convertCombine(frictionCombineMode));
+        mat.material->setRestitutionCombineMode(convertCombine(restitutionCombineMode));
+        mat.material->setDampingCombineMode(convertCombine(dampingCombineMode));
         return idx;
     }
     else
     {
         PxMaterial* newMat = state.physics->createMaterial(staticFriction, dynamicFriction, restitution);
+        newMat->setFrictionCombineMode(convertCombine(frictionCombineMode));
+        newMat->setRestitutionCombineMode(convertCombine(restitutionCombineMode));
+        newMat->setDampingCombineMode(convertCombine(dampingCombineMode));
         state.materials.Append(Material());
         IndexT newIdx = state.materials.Size() - 1;
         Material& mat = state.materials[newIdx];

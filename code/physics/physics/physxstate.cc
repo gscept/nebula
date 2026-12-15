@@ -31,7 +31,7 @@ namespace Physics
 //------------------------------------------------------------------------------
 /**
 */
-PhysxState::PhysxState() : foundation(nullptr), physics(nullptr), pvd(nullptr), transport(nullptr), omniPvd(nullptr), omniPvdStream(nullptr)
+PhysxState::PhysxState() : foundation(nullptr), physics(nullptr), pvd(nullptr), transport(nullptr), omniPvd(nullptr), omniPvdStream(nullptr), fetchingScene(InvalidIndex)
 {
     // empty
 }
@@ -346,18 +346,15 @@ ResolveEntity(ShapeId shape, ActorId actor)
 
 //------------------------------------------------------------------------------
 /**
+    PhysX reports the trigger pairs of one scene at a time, from inside that scene's fetchResults, so
+    every pair belongs to the scene Step is fetching. The pair's actors are not asked: a removed shape's
+    actor may be gone with it (a level unloading).
 */
 void
 PhysxState::onTrigger(physx::PxTriggerPair* pairs, physx::PxU32 count)
 {
-    if (count == 0)
-        return;
-
-    PxScene* pxScene = pairs[0].triggerActor->getScene();
-    n_assert(pxScene != nullptr);
-    SizeT sceneIdx = (SizeT)(uint64_t)pxScene->userData;
-    n_assert(this->activeSceneIds.FindIndex(sceneIdx) != InvalidIndex && this->activeScenes.IsValidIndex(sceneIdx));
-    Scene& scene = this->activeScenes[sceneIdx];
+    n_assert(this->fetchingScene != InvalidIndex && this->activeScenes.IsValidIndex(this->fetchingScene));
+    Scene& scene = this->activeScenes[this->fetchingScene];
 
     for (physx::PxU32 i = 0; i < count; i++)
     {
@@ -578,7 +575,9 @@ PhysxState::Step(Timing::Time delta, IndexT sceneId)
 
     PreSceneUpdates(scene);
     scene.scene->simulate(delta);
+    this->fetchingScene = sceneId;
     scene.scene->fetchResults(true);
+    this->fetchingScene = InvalidIndex;
     this->FlushOmniPvd();
     if (scene.updateFunction != nullptr)
     {
