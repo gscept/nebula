@@ -397,11 +397,11 @@ GraphicsManager::InitUpdateModelTransformProcessor()
 static bool
 FindSkeletonBoneJoint(Game::World* world, SkeletonBone const& bone, Graphics::GraphicsEntityId& outCharacter, IndexT& outJoint)
 {
-    if (!world->IsValid(bone.character) || !world->HasComponent<Model>(bone.character))
+    if (!world->IsValid(bone.character) || !world->HasComponent<ModelRuntime>(bone.character))
     {
         return false;
     }
-    const Graphics::GraphicsEntityId gid = world->GetComponent<Model>(bone.character).graphicsEntityId;
+    const Graphics::GraphicsEntityId gid = world->GetComponent<ModelRuntime>(bone.character).graphicsEntityId;
     if (gid == Graphics::InvalidGraphicsEntityId || !Characters::CharacterContext::IsEntityRegistered(gid))
     {
         return false;
