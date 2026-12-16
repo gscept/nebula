@@ -235,6 +235,11 @@ IO::JsonReader::Get<Gltf::Asset>(Gltf::Asset& item, const char* key)
 template<> bool
 IO::JsonReader::GetOpt<Gltf::Animation::Sampler::Type>(Gltf::Animation::Sampler::Type& item, const char* key)
 {
+    if (!this->HasAttr(key))
+    {
+        // interpolation is optional in the spec
+        return false;
+    }
     Util::String type = this->GetString(key);
     switch (chash(type.AsCharPtr()))
     {
