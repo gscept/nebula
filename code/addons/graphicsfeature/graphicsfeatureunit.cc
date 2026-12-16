@@ -1,9 +1,10 @@
-//------------------------------------------------------------------------------
+﻿//------------------------------------------------------------------------------
 //  graphicsfeature/graphicsfeatureunit.cc
 //  (C) 2018-2020 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 #include "application/stdneb.h"
 #include "graphicsfeature/graphicsfeatureunit.h"
+#include "graphicsfeature/runtimeattach.h"
 #include "graphicsfeature/terrain/terrainfile.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
@@ -351,6 +352,16 @@ GraphicsFeatureUnit::OnActivate()
     FrameScript_shadows::SetupPipelines();
     if (this->defaultView != Graphics::InvalidViewId)
         this->defaultViewHandle = CameraManager::RegisterView(this->defaultView);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsFeatureUnit::OnBeforeCleanup(Game::World* world)
+{
+    ClearRuntimeAttachPendingWorld(world);
+    FeatureUnit::OnBeforeCleanup(world);
 }
 
 //------------------------------------------------------------------------------

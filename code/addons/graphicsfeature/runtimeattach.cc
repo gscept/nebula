@@ -62,6 +62,19 @@ ClearRuntimeAttachPending(Game::World* world, Game::Entity entity, Game::Compone
 /**
 */
 void
+ClearRuntimeAttachPendingWorld(Game::World* world)
+{
+    for (IndexT i = pendingRuntimeAttach.Size(); i-- > 0;)
+    {
+        if (pendingRuntimeAttach[i].world == world)
+            pendingRuntimeAttach.EraseIndexSwap(i);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 AttachRuntimeComponent(Game::World* world, Game::Entity entity, Game::ComponentId runtime)
 {
     if (world == nullptr)

@@ -987,6 +987,15 @@ void
 World::Reset()
 {
     this->cacheValid = false;
+
+    this->allocQueue.Clear();
+    this->deallocQueue.Clear();
+    this->addStagedQueue.Clear();
+    this->removeComponentQueue.Clear();
+
+    this->componentStageAllocator.Release();
+    this->stagedHeads.Fill(0, this->stagedHeads.Size(), InvalidIndex);
+
     this->db->Reset();
     this->hierarchy->Clear();
 }
@@ -1124,6 +1133,7 @@ World::AppendToDecayBuffer(Game::ComponentId component, const void* value)
     void* dst = ((byte*)decayBuffer.buffer) + (typeSize * (uint64_t)decayBuffer.size);
     decayBuffer.size++;
     Memory::Copy(value, dst, typeSize);
+
 }
 
 //------------------------------------------------------------------------------
@@ -1702,48 +1712,45 @@ World::GetInstance(Entity entity) const
 MemDb::TableId
 World::CreateEntityTable(EntityTableCreateInfo const& info)
 {
-    MemDb::TableSignature const oldSignature(info.components);
+    // The owner and the transforms own the first column indices, fixed by their traits, and they
+    // appear exactly once. An entity created this frame has no table yet when its components are
+    // staged, and its transforms come in as added components along with the rest: prepending the
+    // fixed columns over such a list used to count the transform columns twice.
+    constexpr ushort NUM_PROPS = 256;
+    ComponentId components[NUM_PROPS];
 
-    MemDb::TableId categoryId = this->db->FindTable(oldSignature);
+    const ComponentId ownerId = GetComponentId<Game::Entity>();
+    const ComponentId positionId = GetComponentId<Game::Position>();
+    const ComponentId orientationId = GetComponentId<Game::Orientation>();
+    const ComponentId scaleId = GetComponentId<Game::Scale>();
+
+    SizeT numComponents = 0;
+    components[numComponents++] = ownerId;
+    components[numComponents++] = positionId;
+    components[numComponents++] = orientationId;
+    components[numComponents++] = scaleId;
+    for (IndexT i = 0; i < info.components.Size() && numComponents < NUM_PROPS - 1; i++)
+    {
+        ComponentId const component = info.components[i];
+        if (component != ownerId && component != positionId && component != orientationId && component != scaleId)
+        {
+            components[numComponents++] = component;
+        }
+    }
+
+    n_assert(numComponents < NUM_PROPS);
+
+    MemDb::TableSignature const signature(components, numComponents);
+    MemDb::TableId categoryId = this->db->FindTable(signature);
     if (categoryId != MemDb::TableId::Invalid())
     {
         return categoryId;
     }
 
-    constexpr ushort NUM_PROPS = 256;
-    ComponentId components[NUM_PROPS];
-
     MemDb::TableCreateInfo tableInfo;
     tableInfo.name = info.name;
-    tableInfo.numAttributes = 0;
-
-    if (info.components[Game::Entity::Traits::fixed_column_index] != GetComponentId<Game::Entity>() &&
-        info.components[Game::Position::Traits::fixed_column_index] != GetComponentId<Game::Position>() &&
-        info.components[Game::Orientation::Traits::fixed_column_index] != GetComponentId<Game::Orientation>() &&
-        info.components[Game::Scale::Traits::fixed_column_index] != GetComponentId<Game::Scale>())
-    {
-        // always have owner and transform as first columns
-        components[Game::Entity::Traits::fixed_column_index] = GetComponentId<Entity>();
-        components[Game::Position::Traits::fixed_column_index] = GetComponentId<Position>();
-        components[Game::Orientation::Traits::fixed_column_index] = GetComponentId<Orientation>();
-        components[Game::Scale::Traits::fixed_column_index] = GetComponentId<Scale>();
-
-        tableInfo.numAttributes = 4 + info.components.Size();
-
-        n_assert(tableInfo.numAttributes < NUM_PROPS);
-
-        for (int i = 0; i < info.components.Size(); i++)
-        {
-            components[i + 4] = info.components[i];
-        }
-        tableInfo.attributeIds = components;
-    }
-    else
-    {
-        tableInfo.numAttributes = info.components.Size();
-        n_assert(tableInfo.numAttributes < NUM_PROPS);
-        tableInfo.attributeIds = &info.components[0];
-    }
+    tableInfo.numAttributes = numComponents;
+    tableInfo.attributeIds = components;
 
     // Create an instance table
     categoryId = this->db->CreateTable(tableInfo);

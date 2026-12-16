@@ -15,6 +15,13 @@ namespace Nebula
         /// <summary>Set an integer console variable. False if there is no such variable.</summary>
         public static bool SetInt(string name, int value) => SetIntNative(name, value);
 
+        [DllImport("__Internal", EntryPoint = "CVarSetFloat")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        private static extern bool SetFloatNative([MarshalAs(UnmanagedType.LPUTF8Str)] string name, float value);
+
+        /// <summary>Set a float console variable. False if there is no such variable.</summary>
+        public static bool SetFloat(string name, float value) => SetFloatNative(name, value);
+
         [DllImport("__Internal", EntryPoint = "CVarGetInt")]
         private static extern int GetIntNative([MarshalAs(UnmanagedType.LPUTF8Str)] string name, int defaultValue);
 

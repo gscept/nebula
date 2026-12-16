@@ -40,6 +40,9 @@ public:
     void OnActivate() override;
     /// Called upon deactivation of feature unit
     void OnDeactivate() override;
+    /// Drop the runtime attaches staged in a world that is cleaned up. Its entity ids come back
+    /// around, and a pending add answers for the entity it was staged for
+    void OnBeforeCleanup(Game::World* world) override;
 
     /// called on begin of frame
     void OnBeginFrame() override;

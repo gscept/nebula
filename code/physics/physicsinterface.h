@@ -482,6 +482,8 @@ struct ColliderDescription
     /// local transform of the shape, relative to the actor it belongs to
     Math::transform transform;
 
+    Math::vec3 scale = Math::vec3(1.0f, 1.0f, 1.0f);
+
     /// shape parameters. Only the ones matching the collider type are read
     Math::vec3 boxExtents = Math::vec3(0.5f, 0.5f, 0.5f);   // half extents
     float sphereRadius = 0.5f;

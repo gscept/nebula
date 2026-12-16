@@ -230,10 +230,15 @@ PhysicsManager::MarkComponentChange(Game::World* world, Game::Entity entity, Gam
 
     if (component == Game::GetComponentId<Game::Position>() ||
         component == Game::GetComponentId<Game::Orientation>() ||
-        component == Game::GetComponentId<Game::Scale>() ||
         component == Game::GetComponentId<Game::HTransform>())
     {
         PhysicsManager::MarkPoseChanged(world, entity);
+    }
+    else if (component == Game::GetComponentId<Game::Scale>())
+    {
+        // the entity scale sizes the collider geometry, so the shapes rebuild on top of the pose move
+        PhysicsManager::MarkPoseChanged(world, entity);
+        PhysicsManager::MarkShapeChanged(world, entity);
     }
 }
 
@@ -818,6 +823,28 @@ BuildCollider(Game::World* world, Game::Entity entity, PhysicsFeature::PhysicsAc
     {
         desc.transform = TransformToBody(world, entity, bodyEntity) * desc.transform;
     }
+
+    // the collider shape is sized by the entity's scale: PhysX actors and shape poses carry no
+    // scale at all, so the scale chain from the body down to this collider, and the body's own
+    // scale, rides the shape desc into the cooked geometry
+    Math::vec3 shapeScale = Math::_plus1;
+    {
+        Game::Entity current = entity;
+        while (current != bodyEntity && current != Game::Entity::Invalid())
+        {
+            if (!world->HasComponent<Game::HTransform>(current))
+                break;
+            Game::HTransform const& ht = world->GetComponent<Game::HTransform>(current);
+            shapeScale = shapeScale * ht.localScale;
+            current = ht.parent;
+        }
+    }
+    if (world->HasComponent<Game::Scale>(bodyEntity))
+    {
+        Game::Scale const bodyScale = world->GetComponent<Game::Scale>(bodyEntity);
+        shapeScale = shapeScale * Math::vec3(bodyScale.x, bodyScale.y, bodyScale.z);
+    }
+    desc.scale = shapeScale;
 
     desc.userData = userData;
 

@@ -494,7 +494,7 @@
                     {
                         "batch": "FlatGeometryLit",
                         "shader": "system_shaders/skinned",
-                        "variation": "Skinned|Environment|AlphaMask"
+                        "variation": "Skinned|Environment|AlphaTest"
                     }
                 ]
             },
@@ -882,7 +882,7 @@
                     {
                         "batch": "Picking",
                         "shader": "system_shaders/picking",
-                        "variation": "Alt0"
+                        "variation": "Billboard"
                     },
                     {
                         "batch": "Unlit",

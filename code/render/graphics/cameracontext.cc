@@ -48,12 +48,14 @@ void
 CameraContext::UpdateCameras(const Graphics::FrameContext& ctx)
 {
     const Util::Array<Math::mat4>& proj = cameraAllocator.GetArray<Camera_Projection>();
-    const Util::Array<Math::mat4>& views = cameraAllocator.GetArray<Camera_View>();
+    Util::Array<Math::mat4>& views = cameraAllocator.GetArray<Camera_View>();
+    const Util::Array<Math::mat4>& pending = cameraAllocator.GetArray<Camera_ViewPending>();
     const Util::Array<Math::mat4>& viewproj = cameraAllocator.GetArray<Camera_ViewProjection>();
 
     IndexT i;
     for (i = 0; i < viewproj.Size(); i++)
     {
+        views[i] = pending[i];
         viewproj[i] = proj[i] * views[i];
     }
 }
@@ -91,7 +93,7 @@ void
 CameraContext::SetView(const Graphics::GraphicsEntityId id, const Math::mat4& mat)
 {
     const ContextEntityId cid = GetContextId(id);
-    cameraAllocator.Set<Camera_View>(cid.id, mat);
+    cameraAllocator.Set<Camera_ViewPending>(cid.id, mat);
 }
 
 //------------------------------------------------------------------------------

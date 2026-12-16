@@ -52,6 +52,21 @@ CVarSetInt(const char* name, int value)
 //------------------------------------------------------------------------------
 /**
 */
+bool
+CVarSetFloat(const char* name, float value)
+{
+    if (name == nullptr)
+        return false;
+    Core::CVar* cvar = Core::CVarGet(name);
+    if (cvar == nullptr)
+        return false;
+    Core::CVarWriteFloat(cvar, value);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 int
 CVarGetInt(const char* name, int defaultValue)
 {

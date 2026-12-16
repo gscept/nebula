@@ -45,14 +45,17 @@ SetupMemoryPools(
         pool.heap = &CoreGraphics::Heaps[type.heapIndex];
         pool.maxSize = heap.size;
         pool.memoryType = i;
-        pool.mapMemory = false;
+        
+        // Host-visible memory types must always have their blocks mapped. On unified-memory
+        // drivers the same type gets picked for device-local pools as well, and the host
+        // paths would otherwise grab memory from a block which was never mapped.
+        pool.mapMemory = AllBits(type.propertyFlags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
         pool.blockSize = 0;
         pool.size = 0;
 
         if (AllBits(type.propertyFlags, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) && !deviceLocalFound)
         {
             // device memory is persistent, allocate conservatively
-            pool.mapMemory = false;
             pool.blockSize = deviceLocalMemory;
             deviceLocalFound = true;
             pool.budgetCounter = N_DEVICE_ONLY_GPU_MEMORY;

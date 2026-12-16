@@ -56,7 +56,7 @@ MeshLoader::MeshLoader()
         , VertexComponent{ VertexComponent::IndexName::TexCoord1, VertexComponent::Short2, 0 }
         , VertexComponent{ VertexComponent::IndexName::Normal, VertexComponent::Byte4N, 1 }
         , VertexComponent{ VertexComponent::IndexName::Tangent, VertexComponent::Byte4N, 1 }
-        , VertexComponent{ VertexComponent::IndexName::Color, VertexComponent::Byte4N, 1 }
+        , VertexComponent{ VertexComponent::IndexName::Color, VertexComponent::UByte4N, 1 }
     };
     Layouts[(uint)CoreGraphics::VertexLayoutType::Colors] = CreateVertexLayout(vlCreateInfo);
 

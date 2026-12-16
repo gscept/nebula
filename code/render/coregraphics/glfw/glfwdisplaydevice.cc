@@ -255,6 +255,11 @@ GLFWDisplayDevice::GetMonitors()
         monitor.redBits = mode->redBits;
         monitor.greenBits = mode->greenBits;
         monitor.blueBits = mode->blueBits;
+        int mx = 0;
+        int my = 0;
+        glfwGetMonitorPos(glfwMonitors[i], &mx, &my);
+        monitor.xpos = mx;
+        monitor.ypos = my;
         monitors[i] = monitor;
     }
     return monitors;

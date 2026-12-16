@@ -642,6 +642,8 @@ ModelContext::ChangeModel(const Graphics::GraphicsEntityId gfxId, const Resource
     modelContextAllocator.Get<Model_NodeLookup>(cid.id).Clear();
     TransformInstanceAllocator.Dealloc(modelContextAllocator.Get<Model_NodeInstanceTransform>(cid.id).allocation);
     RenderInstanceAllocator.Dealloc(modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id).allocation);
+    modelContextAllocator.Get<Model_NodeInstanceTransform>(cid.id) = NodeInstanceRange{};
+    modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id) = NodeInstanceRange{};
     NodeLayoutChanged();
 
     // Currently super broken, needs to be identical to the Setup functions
@@ -663,6 +665,8 @@ ModelContext::ChangeMaterial(const Graphics::GraphicsEntityId id, const Material
     const ContextEntityId cid = GetContextId(id);
     Util::Array<uint32_t>& roots = modelContextAllocator.Get<Model_NodeInstanceRoots>(cid.id);
     NodeInstanceRange& stateRange = modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id);
+    if (stateRange.begin == stateRange.end)
+        return;
     uint index = (uint)stateRange.allocation.offset;
 
     DestroyMaterialInstance(NodeInstances.renderable.nodeStates[index].materialInstance);
@@ -685,6 +689,8 @@ ModelContext::ChangeMaterial(const Graphics::GraphicsEntityId id, IndexT node, c
     const ContextEntityId cid = GetContextId(id);
     Util::Array<uint32_t>& roots = modelContextAllocator.Get<Model_NodeInstanceRoots>(cid.id);
     NodeInstanceRange& stateRange = modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id);
+    if (stateRange.begin == stateRange.end)
+        return;
     uint index = (uint)stateRange.allocation.offset + node;
 
     DestroyMaterialInstance(NodeInstances.renderable.nodeStates[index].materialInstance);
@@ -943,6 +949,37 @@ ModelContext::SetAlwaysVisible(const Graphics::GraphicsEntityId id)
 //------------------------------------------------------------------------------
 /**
 */
+bool
+ModelContext::SetNodeVisible(const Graphics::GraphicsEntityId id, const Util::StringAtom& name, const bool visible)
+{
+    if (!IsEntityRegistered(id))
+    {
+        return false;
+    }
+    const ContextEntityId cid = GetContextId(id);
+    const Util::Dictionary<Util::StringAtom, IndexT>& lookup = modelContextAllocator.Get<Model_NodeLookup>(cid.id);
+    const IndexT idx = lookup.FindIndex(name);
+    if (idx == InvalidIndex)
+    {
+        return false;
+    }
+    const NodeInstanceRange& nodes = modelContextAllocator.Get<Model_NodeInstanceStates>(cid.id);
+    const IndexT node = nodes.begin + lookup.ValueAtIndex(idx);
+    n_assert(node < nodes.end);
+    if (visible)
+    {
+        NodeInstances.renderable.nodeFlags[node] = SetBits(NodeInstances.renderable.nodeFlags[node], NodeInstanceFlags::NodeInstance_Active);
+    }
+    else
+    {
+        NodeInstances.renderable.nodeFlags[node] = UnsetBits(NodeInstances.renderable.nodeFlags[node], NodeInstanceFlags::NodeInstance_Active);
+    }
+    return true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 const NodeInstanceRange&
 ModelContext::GetModelTransformableRange(const Graphics::GraphicsEntityId id)
 {
@@ -1066,7 +1103,7 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
 
             const NodeInstanceRange& transformRange = nodeInstanceTransformRanges[index];
             const Util::Array<uint32_t>& roots = nodeInstanceRoots[index];
-            if (hasPending[index])
+            if (hasPending[index] && (transformRange.begin != transformRange.end))
             {
                 // The pending transform is the root of the model
                 const Math::mat4 transform = pending[index];

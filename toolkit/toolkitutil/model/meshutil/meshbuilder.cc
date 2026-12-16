@@ -669,4 +669,40 @@ MeshBuilder::CalculateTangents()
     delete[] tangents1;
 }
 
+//------------------------------------------------------------------------------
+/**
+*/
+void
+MeshBuilder::FixBackwardsTriangles()
+{
+    if (!AllBits(this->componentMask, MeshBuilderVertex::Components::Normals))
+    {
+        return;
+    }
+    SizeT flipped = 0;
+    for (MeshBuilderTriangle& triangle : this->triangles)
+    {
+        const IndexT i0 = triangle.GetVertexIndex(0);
+        const IndexT i1 = triangle.GetVertexIndex(1);
+        const IndexT i2 = triangle.GetVertexIndex(2);
+        const MeshBuilderVertex& v0 = this->VertexAt(i0);
+        const MeshBuilderVertex& v1 = this->VertexAt(i1);
+        const MeshBuilderVertex& v2 = this->VertexAt(i2);
+        const vec3 edge1(v1.base.position.x - v0.base.position.x, v1.base.position.y - v0.base.position.y, v1.base.position.z - v0.base.position.z);
+        const vec3 edge2(v2.base.position.x - v0.base.position.x, v2.base.position.y - v0.base.position.y, v2.base.position.z - v0.base.position.z);
+        const vec3 faceNormal = cross(edge1, edge2);
+        const vec3 normal = normalize(v0.attributes.normal.normal + v1.attributes.normal.normal + v2.attributes.normal.normal);
+        if (dot(faceNormal, normal) < 0.0f)
+        {
+            triangle.SetVertexIndex(1, i2);
+            triangle.SetVertexIndex(2, i1);
+            ++flipped;
+        }
+    }
+    if (flipped > 0)
+    {
+        n_log(ToolkitUtil, "MeshBuilder: turned %d inside-out triangles of a mesh around", (int)flipped);
+    }
+}
+
 } // namespace ToolkitUtil

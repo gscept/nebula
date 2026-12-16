@@ -158,12 +158,16 @@ ResourceTableLayoutAllocTable(const CoreGraphics::ResourceTableLayoutId& id, con
 /**
 */
 void
-ResourceTableLayoutDeallocTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorSet& set, const IndexT index)
+ResourceTableLayoutFreeTable(const CoreGraphics::ResourceTableLayoutId& id, const VkDevice dev, const VkDescriptorPool pool, const VkDescriptorSet set, const IndexT index)
 {
-    VkDescriptorPool& pool = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPools>(id.id)[index];
     VkResult res = vkFreeDescriptorSets(dev, pool, 1, &set);
     n_assert(res == VK_SUCCESS);
-    resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id)[index]++;
+
+    const Util::Array<VkDescriptorPool>& pools = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPools>(id.id);
+    if (index < pools.Size() && pools[index] == pool)
+    {
+        resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id)[index]++;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -1089,14 +1093,18 @@ DestroyResourceTableLayout(const ResourceTableLayoutId& id)
 {
     VkDevice& dev = resourceTableLayoutAllocator.Get<ResourceTableLayout_Device>(id.id);
     VkDescriptorSetLayout& layout = resourceTableLayoutAllocator.Get<ResourceTableLayout_SetLayout>(id.id);
-    vkDestroyDescriptorSetLayout(dev, layout, nullptr);
 
-    // destroy all pools
+    Vulkan::DelayedDeleteVkDescriptorSetLayout(dev, layout);
+    layout = VK_NULL_HANDLE;
     Util::Array<VkDescriptorPool>& pools = resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPools>(id.id);
     for (IndexT i = 0; i < pools.Size(); i++)
-        vkDestroyDescriptorPool(dev, pools[i], nullptr);
-
+    {
+        Vulkan::DelayedDeleteVkDescriptorPool(dev, pools[i]);
+    }
     pools.Clear();
+
+    // a new layout given this id starts without pools, so it must not inherit their free counts
+    resourceTableLayoutAllocator.Get<ResourceTableLayout_DescriptorPoolFreeItems>(id.id).Clear();
 
     resourceTableLayoutAllocator.Dealloc(id.id);
 }

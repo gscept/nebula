@@ -81,6 +81,13 @@ ColliderGeometryHash(const ColliderDescription& desc)
     // descriptions of different types should never compare equal on their parameters alone
     HashMix(hash, (uint64_t)desc.type);
 
+    if (desc.type != ColliderType_Plane && desc.type != ColliderType_HeightField)
+    {
+        HashMix(hash, HashFloat(desc.scale.x));
+        HashMix(hash, HashFloat(desc.scale.y));
+        HashMix(hash, HashFloat(desc.scale.z));
+    }
+
     switch (desc.type)
     {
         case ColliderType_Sphere:
@@ -116,19 +123,39 @@ ColliderGeometryHash(const ColliderDescription& desc)
 //------------------------------------------------------------------------------
 /**
 */
+/**
+    The largest absolute scale axis. A sphere and a capsule have no per-axis scaling in PhysX, so
+    the largest axis carries it, which is the same approximation Bullet's setLocalScaling made.
+*/
+static float
+MaxScaleAxis(const Math::vec3& s)
+{
+    float ax = s.x < 0.0f ? -s.x : s.x;
+    float ay = s.y < 0.0f ? -s.y : s.y;
+    float az = s.z < 0.0f ? -s.z : s.z;
+    float m = ax > ay ? ax : ay;
+    return m > az ? m : az;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 static bool
 BuildGeometry(const ColliderDescription& desc, PxGeometryHolder& out)
 {
+    const Math::vec3 scale = desc.scale;
+
     switch (desc.type)
     {
         case ColliderType_Sphere:
-            out = PxSphereGeometry(desc.sphereRadius);
+            out = PxSphereGeometry(desc.sphereRadius * MaxScaleAxis(scale));
             return true;
         case ColliderType_Box:
-            out = PxBoxGeometry(Neb2PxVec(desc.boxExtents));
+            out = PxBoxGeometry(Neb2PxVec(desc.boxExtents * scale));
             return true;
         case ColliderType_Capsule:
-            out = PxCapsuleGeometry(desc.capsuleRadius, desc.capsuleHalfHeight);
+            out = PxCapsuleGeometry(desc.capsuleRadius * MaxScaleAxis(scale),
+                                    desc.capsuleHalfHeight * MaxScaleAxis(scale));
             return true;
         case ColliderType_Plane:
             out = PxPlaneGeometry();
@@ -145,6 +172,20 @@ BuildGeometry(const ColliderDescription& desc, PxGeometryHolder& out)
             if (!loader.LoadMesh(desc.resource, 0, desc.primGroup, input))
             {
                 return false;
+            }
+
+            // PhysX refuses a non-unit scale on a triangle mesh geometry, so the vertices are
+            // scaled before the cook, which also gives the convex topologies a properly scaled hull
+            if (scale.x != 1.0f || scale.y != 1.0f || scale.z != 1.0f)
+            {
+                for (SizeT v = 0; v < input.vertexCount; v++)
+                {
+                    float* p = reinterpret_cast<float*>(reinterpret_cast<byte*>(input.positions.Begin())
+                                                        + v * input.positionStride);
+                    p[0] *= scale.x;
+                    p[1] *= scale.y;
+                    p[2] *= scale.z;
+                }
             }
 
             input.topology = desc.topology;

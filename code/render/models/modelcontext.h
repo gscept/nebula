@@ -116,6 +116,8 @@ public:
     static void ChangeMaterial(const Graphics::GraphicsEntityId id, const Materials::MaterialId material);
     /// Changes the material for a specific node in the model, use GetNodeIndex to lookup by name
     static void ChangeMaterial(const Graphics::GraphicsEntityId id, IndexT node, const Materials::MaterialId material);
+    /// Shows or hides a single named node (skin) of a model entity
+    static bool SetNodeVisible(const Graphics::GraphicsEntityId id, const Util::StringAtom& name, bool visible);
 
 #if WITH_NEBULA_EDITOR
     static void ChangeMaterialOnModels(const Models::ModelId mdlId, IndexT node, const Materials::MaterialId material);

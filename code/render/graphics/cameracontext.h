@@ -94,6 +94,7 @@ private:
         Camera_Settings,
         Camera_Projection,
         Camera_View,
+        Camera_ViewPending,
         Camera_ViewProjection,
         Camera_StageMask,
         Camera_DepthOfField
@@ -102,6 +103,7 @@ private:
         Graphics::CameraSettings,
         Math::mat4,             // projection
         Math::mat4,             // view-transform
+        Math::mat4,             // view-transform written this frame, flipped in by UpdateCameras
         Math::mat4,             // view-projection
         Graphics::StageMask,    // Mask indicating the stages this camera exists in
         Graphics::DepthOfField

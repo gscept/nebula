@@ -92,6 +92,11 @@ public:
     /// helper function for calculating tangents and binormals
     void CalculateTangents();
 
+    /// turn around the corner order of triangles that face backwards against their own vertex
+    /// normals: some old assets are authored with the reversed corner order of D3D front-face
+    /// conventions
+    void FixBackwardsTriangles();
+
 private:
     /// a qsort() hook for generating a sorted index array
     static int __cdecl VertexSorter(const void* elm0, const void* elm1);

@@ -191,9 +191,9 @@ GameApplication::Close()
     this->gameServer->Stop();
     this->gameServer->CleanupWorld(Game::GetWorld(WORLD_DEFAULT));
 
-    this->gameServer->Close();
-
     this->resourceServer->StopResourceLoading();
+
+    this->gameServer->Close();
 
     this->CleanupGameFeatures();
     this->gameServer->RemoveGameFeature(this->baseGameFeature);

@@ -38,14 +38,16 @@ struct Nsk3Skeleton
 };
 
 /// the longest joint name the format keeps; longer ones are cut
-static const int Nsk3JointNameLength = 24;
+static const int Nsk3JointNameLength = 64;
 
 struct NEBULA_ALIGN16 Nsk3Joint
 {
-    // The name took the place of a Util::String whose memory the writer filled: 8 bytes that were its heap pointer
-    // (zero), then the name, unterminated when it fills all 24 bytes. The bytes are where they always were, so
-    // files written before still read
-    uint64_t nameUnused;
+    // NOTE: a plain char array, long enough that real joint names fit whole: the field used to be a
+    // Util::String, whose object bytes (heap pointer, local buffer, sizes) were what got written,
+    // so names were cut at 24 chars and long names that only differ past char 24
+    // (Character1_LeftHandIndex1/2/3) collapsed to one name and collided in SkeletonLoader.
+    // The joint record grows with the field (144 to 176 bytes), so .nsk files written by the old
+    // writer need repackaging; the magic stays NS01
     char name[Nsk3JointNameLength];
     float bind[16];
     float rotation[4];

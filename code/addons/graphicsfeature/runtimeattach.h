@@ -34,4 +34,8 @@ void DetachRuntimeComponent(Game::World* world, Game::Entity entity, Game::Compo
 /// Drop the pending mark of an add when the runtime component it staged initializes
 void ClearRuntimeAttachPending(Game::World* world, Game::Entity entity, Game::ComponentId runtime);
 
+/// Drop the pending marks of everything staged in a world, when the world is cleaned up. Its entity
+/// ids are handed out again, and a pending add that outlives them would answer for the new entity
+void ClearRuntimeAttachPendingWorld(Game::World* world);
+
 } // namespace GraphicsFeature

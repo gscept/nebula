@@ -143,7 +143,12 @@ template <unsigned int NUMBITS> constexpr BitField<NUMBITS>::BitField(std::initi
 template<unsigned int NUMBITS>
 inline BitField<NUMBITS>::BitField(const uint64_t mask)
 {
-    for (IndexT i = 0; i < NUMBITS; i++)
+    for (IndexT i = 0; i < size; i++)
+    {
+        this->bits[i] = 0;
+    }
+    
+    for (uint64_t i = 0; i < NUMBITS && i < 64; i++)
     {
         if (mask & (1ull << i))
         {

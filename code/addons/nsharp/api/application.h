@@ -32,6 +32,12 @@ NEBULA_EXPORT bool CVarSetInt(const char* name, int value);
 
 //------------------------------------------------------------------------------
 /**
+    Set a float console variable by name. Returns false if there is no such variable.
+*/
+NEBULA_EXPORT bool CVarSetFloat(const char* name, float value);
+
+//------------------------------------------------------------------------------
+/**
     Read an integer console variable by name. Returns defaultValue if there is no such variable.
 */
 NEBULA_EXPORT int CVarGetInt(const char* name, int defaultValue);

@@ -42,12 +42,29 @@
                 "ops": [
                     {
                         "render": {
-                            "name": "Opaque Pass Editor",
+                            "name": "Depth Pass Editor",
+                            "_comment": "The lit geometry pipelines test depth Equal and never write depth, so the depth buffer must be filled by a prepass before the opaque pass, just as in the game's frame script",
                             "depth": {
                                 "name": "ZBufferEditor",
                                 "clear_depth": 1,
                                 "clear_stencil": 0,
                                 "flags": "Store|StoreStencil"
+                            },
+                            "ops": [
+                                {
+                                    "batch": {
+                                        "name": "FlatGeometryDepth"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "render": {
+                            "name": "Opaque Pass Editor",
+                            "depth": {
+                                "name": "ZBufferEditor",
+                                "flags": "Load|Store"
                             },
                             "targets": [
                                 {

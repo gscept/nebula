@@ -38,7 +38,9 @@ namespace ToolkitUtil
 /**
     Gives the shapes of a regenerated scene the materials the shapes of the previous scene had, so reimporting keeps
     the materials assigned since. Shapes are matched by node name and primitive group, then by node name alone.
-    Skinned models are packaged as a single skin node that shares one material, so skins take the first one found.
+    Skin fragments are matched the same way: the packager writes each fragment as a node of its own with its own
+    material, so a skinned model keeps its parts apart - taking one material for all of them loses every part
+    after the first (a view model's gun drew the hand's material this way).
 */
 static void
 KeepMaterials(const SceneResourceT& oldScene, SceneResourceT& newScene)
@@ -78,23 +80,12 @@ KeepMaterials(const SceneResourceT& oldScene, SceneResourceT& newScene)
     for (auto& shape : newScene.shapes)
         restore(shape.get());
 
-    Util::String skinMaterial;
     for (const auto& skin : oldScene.skins)
-    {
-        if (skin != nullptr && skin->shape != nullptr && !skin->shape->material.IsEmpty())
-        {
-            skinMaterial = skin->shape->material;
-            break;
-        }
-    }
-    if (!skinMaterial.IsEmpty())
-    {
-        for (auto& skin : newScene.skins)
-        {
-            if (skin != nullptr && skin->shape != nullptr)
-                skin->shape->material = skinMaterial;
-        }
-    }
+        if (skin != nullptr)
+            remember(skin->shape.get());
+    for (auto& skin : newScene.skins)
+        if (skin != nullptr)
+            restore(skin->shape.get());
 }
 
 //------------------------------------------------------------------------------

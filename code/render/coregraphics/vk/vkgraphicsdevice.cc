@@ -104,7 +104,9 @@ struct GraphicsDeviceState : CoreGraphics::GraphicsDeviceState
             #endif
             >>> commandBuffers;
         Util::Array<Util::Tuple<VkDevice, VkCommandPool>> commandPools;
-        Util::Array<Util::Tuple<VkDevice, CoreGraphics::ResourceTableLayoutId, VkDescriptorSet, IndexT>> resourceTables;
+        Util::Array<Util::Tuple<VkDevice, CoreGraphics::ResourceTableLayoutId, VkDescriptorPool, VkDescriptorSet, IndexT>> resourceTables;
+        Util::Array<Util::Tuple<VkDevice, VkDescriptorPool>> descriptorPools;
+        Util::Array<Util::Tuple<VkDevice, VkDescriptorSetLayout>> descriptorSetLayouts;
         Util::Array<Util::Tuple<VkDevice, VkFramebuffer, VkRenderPass>> passes;
         Util::Array<Util::Tuple<VkDevice, VkAccelerationStructureKHR>> ases;
         Util::Array<Util::Tuple<VkDevice, VkSemaphore>> semaphores;
@@ -451,6 +453,26 @@ GetMemoryProperties()
 /**
 */
 void
+DelayedDeleteVkDescriptorPool(const VkDevice dev, const VkDescriptorPool pool)
+{
+    Threading::CriticalScope scope(&delayedDeleteSection);
+    state.pendingDeletes[state.currentBufferedFrameIndex].descriptorPools.Append(Util::MakeTuple(dev, pool));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+DelayedDeleteVkDescriptorSetLayout(const VkDevice dev, const VkDescriptorSetLayout layout)
+{
+    Threading::CriticalScope scope(&delayedDeleteSection);
+    state.pendingDeletes[state.currentBufferedFrameIndex].descriptorSetLayouts.Append(Util::MakeTuple(dev, layout));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 DelayedDeleteVkBuffer(const VkDevice dev, const VkBuffer buf)
 {
     Threading::CriticalScope scope(&delayedDeleteSection);
@@ -642,13 +664,26 @@ ClearPending()
     }
     pendingDeletes.textureViews.Clear();
 
-    // the layout's pool list and free counts are looked up now, not when the delete was queued: a layout that runs
-    // out of space appends a pool, which can move its free count array
-    for (const auto& [dev, layout, set, index] : pendingDeletes.resourceTables)
+    // the layout's free counts are looked up now, not when the delete was queued: a layout that runs out of space
+    // appends a pool, which can move its free count array. The pool may belong to a layout destroyed since, its
+    // destruction is queued too and runs below, after the sets are freed
+    for (const auto& [dev, layout, pool, set, index] : pendingDeletes.resourceTables)
     {
-        ResourceTableLayoutDeallocTable(layout, dev, set, index);
+        ResourceTableLayoutFreeTable(layout, dev, pool, set, index);
     }
     pendingDeletes.resourceTables.Clear();
+
+    for (const auto& [dev, pool] : pendingDeletes.descriptorPools)
+    {
+        vkDestroyDescriptorPool(dev, pool, nullptr);
+    }
+    pendingDeletes.descriptorPools.Clear();
+
+    for (const auto& [dev, layout] : pendingDeletes.descriptorSetLayouts)
+    {
+        vkDestroyDescriptorSetLayout(dev, layout, nullptr);
+    }
+    pendingDeletes.descriptorSetLayouts.Clear();
 
     for (const auto& [dev, fbo, pass] : pendingDeletes.passes)
     {
@@ -2185,8 +2220,9 @@ DelayedDeleteDescriptorSet(const ResourceTableId id)
     VkDescriptorSet set = ResourceTableGetVkDescriptorSet(id);
     ResourceTableLayoutId layout = ResourceTableGetLayout(id);
     IndexT index = ResourceTableGetVkPoolIndex(id);
+    VkDescriptorPool pool = ResourceTableLayoutGetVkDescriptorPool(layout, index);
     VkDevice dev = ResourceTableGetVkDevice(id);
-    state.pendingDeletes[state.currentBufferedFrameIndex].resourceTables.Append(Util::MakeTuple(dev, layout, set, index));
+    state.pendingDeletes[state.currentBufferedFrameIndex].resourceTables.Append(Util::MakeTuple(dev, layout, pool, set, index));
 }
 
 //------------------------------------------------------------------------------

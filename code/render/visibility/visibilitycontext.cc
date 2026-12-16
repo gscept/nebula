@@ -301,6 +301,8 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                     continue;
 
                 const uint32_t index = ids[i];
+                if (index >= (uint32_t)renderables->nodeFlags.Size())
+                    continue;
                 const Models::NodeInstanceFlags flags = renderables->nodeFlags[index];
                 if (!AllBits(flags, Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive))
                     continue;

@@ -29,6 +29,8 @@ struct Monitor
     SizeT width, height;
     SizeT redBits, greenBits, blueBits;
     SizeT refreshRate;
+    SizeT xpos = 0;
+    SizeT ypos = 0;
 };
 }
 //------------------------------------------------------------------------------

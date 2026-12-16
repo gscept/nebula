@@ -16,6 +16,7 @@
 #include "input/keyboard.h"
 #include "graphics/graphicsserver.h"
 #include "coregraphics/window.h"
+#include "core/cvar.h"
 #include "frame/default.h"
 
 #include <RmlUi/Core.h>
@@ -39,6 +40,24 @@ struct State
     bool debuggerVisible = false;
 };
 State* state = nullptr;
+
+//------------------------------------------------------------------------------
+/**
+    Give the context a density-independent pixel ratio, so a stylesheet 'px' is one pixel at a
+    reference UI height and the whole interface scales uniformly with the viewport instead of
+    stretching with its width (review round 9 item 6). RmlUi keeps the context's dimensions, its
+    mouse coordinates and the render interface's geometry in device pixels; only the stylesheet's
+    px/dp units go through the ratio, and the library re-resolves them whenever it changes.
+*/
+void
+ApplyDpRatio(Rml::Context* context)
+{
+    Core::CVar* reference = Core::CVarGet("ui_dp_reference_height");
+    const float referenceHeight = reference != nullptr ? Core::CVarReadFloat(reference) : 1080.0f;
+    const float ratio =
+        referenceHeight > 1.0f ? (float)context->GetDimensions().y / referenceHeight : 1.0f;
+    context->SetDensityIndependentPixelRatio(ratio);
+}
 
 //------------------------------------------------------------------------------
 /**
@@ -183,6 +202,12 @@ RmlUiContext::Create()
         : CoreGraphics::DisplayMode(0, 0, 1280, 1024);
     state->context = Rml::CreateContext("main", Rml::Vector2i(mode.GetWidth(), mode.GetHeight()));
     n_assert(state->context != nullptr);
+
+    // The height in pixels the UI stylesheets are authored against; 0 turns the uniform UI scaling
+    // off and leaves 1 dp = 1 device pixel
+    Core::CVarCreate(Core::CVar_Float, "ui_dp_reference_height", "1080",
+        "UI layout reference height in pixels: stylesheets lay out at this height and scale uniformly to the actual viewport height; 0 disables scaling");
+    ApplyDpRatio(state->context);
 
     // The UI renders into its own targets outside of any pass, so it can switch targets for layers and filters...
     FrameScript_default::RegisterSubgraph_StaticUI_Compute([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
@@ -432,6 +457,7 @@ RmlUiContext::Render(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectang
     if (state->context->GetDimensions() != dims)
     {
         state->context->SetDimensions(dims);
+        ApplyDpRatio(state->context);
     }
 
     N_CMD_SCOPE(cmdBuf, NEBULA_MARKER_GRAPHICS, "RmlUi");
@@ -459,6 +485,7 @@ RmlUiContext::OnViewportResized(const uint framescriptHash, SizeT width, SizeT h
 {
     n_assert(state != nullptr);
     state->context->SetDimensions(Rml::Vector2i(width, height));
+    ApplyDpRatio(state->context);
 }
 
 } // namespace RmlUi

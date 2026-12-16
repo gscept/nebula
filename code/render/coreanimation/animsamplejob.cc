@@ -44,6 +44,13 @@ FindNextInterval(
     if (time < sampleTimes[curve.firstIntervalOffset + key].start)
         key = 0;
 
+    const AnimKeyBuffer::Interval& first = sampleTimes[curve.firstIntervalOffset];
+    if (time < first.start)
+    {
+        key = 0;
+        return first;
+    }
+
     AnimKeyBuffer::Interval interval = sampleTimes[curve.firstIntervalOffset + key];
 
     // Check each time if it's behind the current time.
@@ -171,6 +178,8 @@ AnimSampleLinear(
 
             if (wrappedTime >= currentTime.end)
                 sampleWeight = 1.0f;
+            else if (wrappedTime <= currentTime.start)
+                sampleWeight = 0.0f;    // before the first key of the curve: hold that key
             else
                 sampleWeight = (wrappedTime - currentTime.start) * currentTime.duration;
         }

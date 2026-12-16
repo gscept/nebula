@@ -271,6 +271,15 @@ NFbxMeshNode::ExtractMesh(
         ArrayFreeStack(requiredIndices, indices);
     }
 
+    // Some old assets carry triangles whose corner order runs backwards against their own
+    // outward normals (the reversed front-face convention of D3D authored data); the renderer
+    // culls the visible side of every such triangle, so turn them around at import
+    if (AllBits(node->mesh.meshFlags, HasNormals))
+    {
+        mesh.SetComponents(componentMask);
+        mesh.FixBackwardsTriangles();
+    }
+
     // Every triangle corner was emitted as its own vertex, merge the identical ones. This has to happen before the
     // tangents are calculated, those accumulate over the triangles sharing a vertex and would otherwise differ per corner.
     mesh.SetComponents(componentMask);
@@ -332,9 +341,13 @@ NFbxMeshNode::ExtractSkin(SceneNode* node, Util::FixedArray<Math::uint4>& indice
             SceneNode* jointNode = nodeLookup[joint];
 
             n_assert(jointNode != nullptr);
-            n_assert(jointNode->skeleton.bindMatrix == Math::mat4()); 
             n_assert(jointNode->type == SceneNode::NodeType::Joint);
-            jointNode->skeleton.bindMatrix = FbxToMath(cluster->geometry_to_bone);
+            
+            Math::mat4 bindMatrix = FbxToMath(cluster->geometry_to_bone);
+            if (jointNode->skeleton.bindMatrix == Math::mat4())
+            {
+                jointNode->skeleton.bindMatrix = bindMatrix;
+            }
 
             size_t clusterVertexIndexCount = cluster->vertices.count;
             for (int vertexIndex = 0; vertexIndex < clusterVertexIndexCount; vertexIndex++)

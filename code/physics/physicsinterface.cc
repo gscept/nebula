@@ -158,7 +158,8 @@ CreateScene()
     scene.scene = state.physics->createScene(sceneDesc);
     scene.scene->setSimulationEventCallback(&state);
     scene.controllerManager= PxCreateControllerManager(*scene.scene);
-    
+    scene.controllerManager->setTessellation(true, 0.5f);
+
 #ifdef NEBULA_DEBUG
     scene.scene->getScenePvdClient()->setScenePvdFlags(PxPvdSceneFlag::eTRANSMIT_CONSTRAINTS | PxPvdSceneFlag::eTRANSMIT_CONTACTS | PxPvdSceneFlag::eTRANSMIT_SCENEQUERIES );
 #endif
