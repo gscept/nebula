@@ -212,7 +212,8 @@ Database::Query(TableSignature const& inclusive, TableSignature const& exclusive
         }
 
         Table const& tbl = this->tables[Ids::Index(tableIndex)];
-        if (this->IsValid(tbl.tid) && tbl.totalNumRows > 0)
+        
+        if (this->IsValid(tbl.tid))
             result.Append(tbl.tid);
     }
 
