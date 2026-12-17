@@ -28,6 +28,8 @@
 #include "neweditor/model/scene.h"
 #include "neweditor/model/selectioncontext.h"
 #include "neweditor/widgets/statusbar.h"
+
+#include <functional>
 #include "neweditor/viewtools/toolcontext.h"
 #include "game/entity.h"
 #include "timing/timer.h"
@@ -40,6 +42,7 @@ namespace Editor
 {
 
 class EditorPanel;
+class CommandScript;
 class FileBrowserModal;
 class ConfirmModal;
 class CommandPalette;
@@ -187,6 +190,8 @@ public:
     /// Log a message to the log and to every panel.
     void Log(LogMessageType type, const Util::String& msg) override;
 
+    void SetResourceResolver(std::function<uint64_t(const Util::String&)> resolver);
+
 private:
     /// the dockspace, the scene tabs and the toolbar
     void DrawShell();
@@ -281,9 +286,12 @@ private:
     /// one compile
     Timing::Timer sceneQuietTimer;
     void HandlePrefab(const Util::Array<Util::String>& args);
+    void HandleAddComponent(const Util::Array<Util::String>& args);
     void HandleSetComponent(const Util::Array<Util::String>& args);
     void HandleRemoveComponent(const Util::Array<Util::String>& args);
     void HandleGetComponent(const Util::Array<Util::String>& args);
+    void HandleList(const Util::Array<Util::String>& args);
+    void HandleRun(const Util::Array<Util::String>& args);
     void HandleUndo(const Util::Array<Util::String>& args);
     void HandleRedo(const Util::Array<Util::String>& args);
     void HandleSave(const Util::Array<Util::String>& args);
@@ -308,6 +316,15 @@ private:
     Util::Array<Ptr<EditorPanel>> panels;
     Util::Array<Util::Delegate<void()>> actions;
     Ptr<EditorLog> log;
+
+    /// A 'run' script: the same file the '--commands' switch reads, started from the console with
+    /// its frames counted from the frame the run started on
+    Ptr<CommandScript> runScript;
+    /// runs the lines whose frame has come. Called once a frame by Draw
+    void UpdateScript();
+
+    /// handed in by the project, see SetResourceResolver
+    std::function<uint64_t(const Util::String&)> resourceResolver;
     Ptr<StatusBar> statusBar;
     /// which panels were open the last time the editor ran
     Ptr<PanelSettings> panelSettings;

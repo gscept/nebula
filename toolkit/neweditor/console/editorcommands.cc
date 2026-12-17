@@ -167,6 +167,26 @@ EditorCommandSystem::GetCommands() const
 //------------------------------------------------------------------------------
 /**
 */
+Util::String
+CVarValueAsString(Core::CVar* cVar)
+{
+    switch (Core::CVarGetType(cVar))
+    {
+    case Core::CVar_Int:
+        return Util::String::FromInt(Core::CVarReadInt(cVar));
+    case Core::CVar_Float:
+        return Util::String::FromFloat(Core::CVarReadFloat(cVar));
+    case Core::CVar_String:
+        return Util::String(Core::CVarReadString(cVar));
+    default:
+        break;
+    }
+    return Util::String();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 bool
 EditorCommandSystem::EvaluateCVar(const Util::Array<Util::String>& splits)
 {
@@ -187,34 +207,14 @@ EditorCommandSystem::EvaluateCVar(const Util::Array<Util::String>& splits)
         Core::CVarSetModified(cVar, true);
 
         Util::String msg;
-        msg.Format("%s = %s", Core::CVarGetName(cVar), this->CVarValueAsString(cVar).AsCharPtr());
+        msg.Format("%s = %s", Core::CVarGetName(cVar), CVarValueAsString(cVar).AsCharPtr());
         this->core->Log(LogMessageType::N_SYSTEM, msg);
     }
     else
     {
-        this->core->Log(LogMessageType::N_MESSAGE, this->CVarValueAsString(cVar));
+        this->core->Log(LogMessageType::N_MESSAGE, CVarValueAsString(cVar));
     }
     return true;
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-Util::String
-EditorCommandSystem::CVarValueAsString(Core::CVar* cVar) const
-{
-    switch (Core::CVarGetType(cVar))
-    {
-    case Core::CVar_Int:
-        return Util::String::FromInt(Core::CVarReadInt(cVar));
-    case Core::CVar_Float:
-        return Util::String::FromFloat(Core::CVarReadFloat(cVar));
-    case Core::CVar_String:
-        return Util::String(Core::CVarReadString(cVar));
-    default:
-        break;
-    }
-    return Util::String();
 }
 
 } // namespace Editor

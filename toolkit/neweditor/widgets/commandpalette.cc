@@ -92,28 +92,6 @@ FuzzyScore(const Util::String& name, const Util::String& filter)
 
 //------------------------------------------------------------------------------
 /**
-    A cvar value as a string, which is what a row says for a cvar that has nothing to say about
-    itself
-*/
-static Util::String
-CVarValueAsString(Core::CVar* cVar)
-{
-    switch (Core::CVarGetType(cVar))
-    {
-    case Core::CVar_Int:
-        return Util::String::FromInt(Core::CVarReadInt(cVar));
-    case Core::CVar_Float:
-        return Util::String::FromFloat(Core::CVarReadFloat(cVar));
-    case Core::CVar_String:
-        return Util::String(Core::CVarReadString(cVar));
-    default:
-        break;
-    }
-    return Util::String();
-}
-
-//------------------------------------------------------------------------------
-/**
 */
 CommandPalette::CommandPalette() :
     core(nullptr),

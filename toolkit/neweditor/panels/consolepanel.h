@@ -80,7 +80,6 @@ private:
     void CommandHelp(const Util::Array<Util::String>& args);
     void CommandClear(const Util::Array<Util::String>& args);
     void CommandHistory(const Util::Array<Util::String>& args);
-    void CommandListCVars(const Util::Array<Util::String>& args);
 
     LogFilter activeFilter;
 

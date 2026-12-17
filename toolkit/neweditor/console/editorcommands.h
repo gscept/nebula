@@ -39,6 +39,11 @@ struct EditorCommand
     Util::Delegate<void(const Util::Array<Util::String>& args)> func;
 };
 
+//------------------------------------------------------------------------------
+/**
+*/
+Util::String CVarValueAsString(Core::CVar* cVar);
+
 class EditorCommandSystem : public Core::RefCounted
 {
     __DeclareClass(EditorCommandSystem)
@@ -66,8 +71,6 @@ public:
 private:
     /// read or write a console variable
     bool EvaluateCVar(const Util::Array<Util::String>& splits);
-    /// a cvar value as a string
-    Util::String CVarValueAsString(Core::CVar* cVar) const;
 
     Shell* core;
     Util::Array<EditorCommand> commands;

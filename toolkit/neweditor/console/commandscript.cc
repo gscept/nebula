@@ -25,6 +25,7 @@ static const IndexT DefaultFrame = 1;
 */
 CommandScript::CommandScript() :
     core(nullptr),
+    frameOffset(0),
     nextCommand(0),
     finished(false)
 {
@@ -44,9 +45,10 @@ CommandScript::~CommandScript()
     The path can be a Nebula URI, or a plain file path, which is read from disk.
 */
 bool
-CommandScript::Setup(Shell* core, const Util::String& path)
+CommandScript::Setup(Shell* core, const Util::String& path, IndexT frameOffset)
 {
     this->core = core;
+    this->frameOffset = frameOffset;
     this->commands.Clear();
     this->nextCommand = 0;
     this->finished = false;
@@ -110,6 +112,7 @@ void
 CommandScript::Discard()
 {
     this->commands.Clear();
+    this->frameOffset = 0;
     this->nextCommand = 0;
     this->finished = false;
     this->core = nullptr;
@@ -129,7 +132,7 @@ CommandScript::Update()
     while (this->nextCommand < this->commands.Size())
     {
         const ScriptCommand& entry = this->commands[this->nextCommand];
-        if (entry.frame > frame)
+        if (entry.frame + this->frameOffset > frame)
             break;
 
         this->core->Log(LogMessageType::N_INPUT, entry.command);

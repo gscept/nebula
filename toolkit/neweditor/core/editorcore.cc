@@ -13,6 +13,7 @@
 #include "neweditor/commands/revertrecordcommand.h"
 #include "neweditor/commands/setcomponentcommand.h"
 #include "neweditor/commands/unpackprefabcommand.h"
+#include "neweditor/console/commandscript.h"
 #include "neweditor/core/editorpanel.h"
 #include "neweditor/widgets/filebrowser.h"
 #include "neweditor/widgets/filebrowsermodal.h"
@@ -25,6 +26,7 @@
 #include "neweditor/base/iconregistry.h"
 #include "neweditor/base/palette.h"
 #include "appgame/gameapplication.h"
+#include "core/cvar.h"
 #include "game/component.h"
 #include "imgui.h"
 #include "io/assignregistry.h"
@@ -185,10 +187,16 @@ EditorCore::Setup()
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandlePrefab>(this));
     this->commands->Register("set", "set <entity> <component> <field> <value> - write one component field",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleSetComponent>(this));
+    this->commands->Register("add", "add <entity> <component> - Add a component on to an entity with its default values",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleAddComponent>(this));
+    this->commands->Register("run", "run <path> - run a file of '[frame] command' lines over the frames that follow",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleRun>(this));
     this->commands->Register("remove", "remove <entity> <component> - take a component off an entity",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleRemoveComponent>(this));
     this->commands->Register("get", "get <entity> <component> [field] - print what a component holds",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleGetComponent>(this));
+    this->commands->Register("list", "list [components [entity]|fields <component>|cvars] - print the names of components or fields",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandleList>(this));
     this->commands->Register("panel", "panel [list|open <name>|close <name>|focus <name>] - the editor's panels",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EditorCore, &EditorCore::HandlePanel>(this));
     this->commands->Register("keybind", "keybind [list|bind <action> <combo>|unbind <action>|reset [action]|save [path]|load [path]] - the editor shortcuts",
@@ -1039,6 +1047,8 @@ EditorCore::Draw()
         this->StartSceneWatch();
     }
     this->UpdateSceneWatch();
+
+    this->UpdateScript();
 
     const SizeT mappedFileFaults = IO::FSWrapper::GetMappedFileFaults();
     if (mappedFileFaults != this->mappedFileFaults)
@@ -2908,6 +2918,53 @@ FieldValueText(const char* typeName, const void* field)
 
 //------------------------------------------------------------------------------
 /**
+*/
+void
+EditorCore::HandleAddComponent(const Util::Array<Util::String>& args)
+{
+    if (args.Size() < 2)
+    {
+        this->Log(LogMessageType::N_WARNING, "add expects an entity and a component");
+        return;
+    }
+
+    const Ptr<Scene> scene = this->GetScene();
+
+    const Game::ComponentId component = Game::GetComponentId(args[1]);
+    if (component == Game::ComponentId::Invalid())
+    {
+        this->Log(LogMessageType::N_WARNING, Util::String("No component named ") + args[1]);
+        return;
+    }
+
+    const Game::Entity entity = this->EntityNamed(args[0]);
+    if (entity == Game::Entity::Invalid())
+    {
+        this->Log(LogMessageType::N_WARNING, Util::String("No entity named ") + args[0]);
+        return;
+    }
+
+    if (scene->GetAuthoringWorld()->HasComponent(entity, component))
+    {
+        this->Log(LogMessageType::N_WARNING, Util::String(args[0]) + " already has " + args[1]);
+        return;
+    }
+
+    Util::Blob value;
+    const SizeT typeSize = MemDb::AttributeRegistry::TypeSize(component);
+    if (typeSize > 0)
+        value = Util::Blob(MemDb::AttributeRegistry::DefaultValue(component), typeSize);
+
+    Ptr<AddComponentCommand> add = AddComponentCommand::Create();
+    add->scene = scene;
+    add->entity = entity;
+    add->component = component;
+    add->value = value;
+    this->GetCommandManager()->Execute(add);
+}
+
+//------------------------------------------------------------------------------
+/**
     set <entity> <component> <field> <value> - writes one field and leaves the rest of the component
     alone, which is the same as changing one widget in the inspector.
 */
@@ -2986,6 +3043,19 @@ EditorCore::HandleSetComponent(const Util::Array<Util::String>& args)
             return;
         }
         Memory::Copy(&target, at, sizeof(Game::Entity));
+    }
+    else if (Util::StringAtom(componentInterface->GetFieldTypenames()[field]) == "uint64_t"_atm && !args[3].IsValidInt() &&
+        this->resourceResolver != nullptr)
+    {
+        // A number a project uses as a resource handle can be written as the resource path itself.
+        // The project's resolver turns it back into the number
+        const uint64_t resource = this->resourceResolver(args[3]);
+        if (resource == ~uint64_t(0))
+        {
+            this->Log(LogMessageType::N_WARNING, Util::String("'") + args[3] + "' is not a resource the project knows");
+            return;
+        }
+        Memory::Copy(&resource, at, sizeof(uint64_t));
     }
     else if (!ParseFieldValue(componentInterface->GetFieldTypenames()[field], args[3], at))
     {
@@ -3132,6 +3202,132 @@ EditorCore::HandleGetComponent(const Util::Array<Util::String>& args)
 
 //------------------------------------------------------------------------------
 /**
+*/
+static Util::String
+ComponentRegisteredName(Game::ComponentId component)
+{
+    MemDb::Attribute* attribute = MemDb::AttributeRegistry::GetAttribute(component);
+    return attribute != nullptr ? Util::String(attribute->name.Value()) : Util::String();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorCore::HandleList(const Util::Array<Util::String>& args)
+{
+    Util::String what;
+    if (!args.IsEmpty())
+    {
+        what = args[0];
+        what.ToLower();
+    }
+
+    if (what == "component" || what == "components")
+    {
+        Util::Array<Util::String> names;
+        Util::String header;
+
+        if (args.Size() > 1)
+        {
+            const Game::Entity entity = this->EntityNamed(args[1]);
+            if (entity == Game::Entity::Invalid())
+            {
+                this->Log(LogMessageType::N_WARNING, Util::String("No entity named ") + args[1]);
+                return;
+            }
+
+            const Game::ComponentId ownerId = Game::GetComponentId<Game::Entity>();
+            for (const Game::ComponentId component : this->GetScene()->GetComponents(entity))
+            {
+                if (component != ownerId)
+                    names.Append(ComponentRegisteredName(component));
+            }
+
+            header.Format("%s has %d components:", args[1].AsCharPtr(), (int)names.Size());
+        }
+        else
+        {
+            for (const MemDb::Attribute* attribute : MemDb::AttributeRegistry::GetAllAttributes())
+            {
+                if (attribute != nullptr && attribute->name.IsValid())
+                    names.Append(Util::String(attribute->name.Value()));
+            }
+            names.Sort();
+
+            header.Format("%d components", (int)names.Size());
+        }
+
+        this->Log(LogMessageType::N_SYSTEM, header);
+        for (const Util::String& name : names)
+            this->Log(LogMessageType::N_SYSTEM, Util::String("  ") + name);
+        return;
+    }
+
+    if (what == "field" || what == "fields")
+    {
+        if (args.Size() < 2)
+        {
+            this->Log(LogMessageType::N_WARNING, "`list fields` expects a component, e.g. `list fields Game.Position`");
+            return;
+        }
+
+        const Game::ComponentId component = Game::GetComponentId(args[1]);
+        if (component == Game::ComponentId::Invalid())
+        {
+            this->Log(LogMessageType::N_WARNING,
+                Util::String("No component named ") + args[1] + ". Check `list components`");
+            return;
+        }
+
+        Game::ComponentInterface* componentInterface =
+            static_cast<Game::ComponentInterface*>(MemDb::AttributeRegistry::GetAttribute(component));
+        const IndexT numFields = componentInterface != nullptr ? (IndexT)componentInterface->GetNumFields() : 0;
+        if (numFields == 0)
+        {
+            this->Log(LogMessageType::N_SYSTEM, Util::String(args[1]) + " has no fields");
+            return;
+        }
+
+        Util::String header;
+        header.Format("%s has %d fields:", args[1].AsCharPtr(), numFields);
+        this->Log(LogMessageType::N_SYSTEM, header);
+
+        for (IndexT i = 0; i < numFields; i++)
+        {
+            Util::String line;
+            line.Format("  %-24s %s", componentInterface->GetFieldNames()[i], componentInterface->GetFieldTypenames()[i]);
+            this->Log(LogMessageType::N_SYSTEM, line);
+        }
+        return;
+    }
+
+    if (what == "cvar" || what == "cvars")
+    {
+        IndexT numCVars = 0;
+        for (Core::CVar* cVar = Core::CVarsBegin(); cVar != Core::CVarsEnd(); cVar = Core::CVarNext(cVar))
+            numCVars++;
+
+        Util::String header;
+        header.Format("%d console variables. The name reads one, the name and a value writes it:", (int)numCVars);
+        this->Log(LogMessageType::N_SYSTEM, header);
+
+        for (Core::CVar* cVar = Core::CVarsBegin(); cVar != Core::CVarsEnd(); cVar = Core::CVarNext(cVar))
+        {
+            Util::String msg;
+            msg.Format("  %s = %s", Core::CVarGetName(cVar), CVarValueAsString(cVar).AsCharPtr());
+            this->Log(LogMessageType::N_MESSAGE, msg);
+        }
+        return;
+    }
+
+    this->Log(LogMessageType::N_WARNING, "list components [entity] - every component the editor has, or the ones an entity has");
+    this->Log(LogMessageType::N_WARNING, "list fields <component>  - every field a component has");
+    this->Log(LogMessageType::N_WARNING, "list cvars               - every console variable and what it holds");
+}
+
+//------------------------------------------------------------------------------
+/**
     The stacks are the active scene's unless the panel last worked in has its own, so a tab that is
     not showing cannot be undone from here.
 */
@@ -3232,13 +3428,83 @@ EditorCore::HandleDuplicate(const Util::Array<Util::String>& args)
 void
 EditorCore::HandleDelete(const Util::Array<Util::String>& args)
 {
-    (void)args;
-
     if (PanelTakes(this->commandTarget, EditAction::Delete))
         return;
 
+    if (!args.IsEmpty())
+    {
+        Util::Array<Game::Entity> entities;
+        for (const Util::String& name : args)
+        {
+            const Game::Entity entity = this->EntityNamed(name);
+            if (entity == Game::Entity::Invalid())
+            {
+                this->Log(LogMessageType::N_WARNING, Util::String("No entity named ") + name);
+                return;
+            }
+            entities.Append(entity);
+        }
+        if (!this->DeleteEntities(entities))
+            this->Log(LogMessageType::N_WARNING, "Nothing to delete");
+        return;
+    }
+
     if (!this->DeleteEntities(this->GetSelection()->GetSelection()))
         this->Log(LogMessageType::N_WARNING, "Nothing to delete");
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorCore::HandleRun(const Util::Array<Util::String>& args)
+{
+    if (args.IsEmpty())
+    {
+        this->Log(LogMessageType::N_WARNING, "run expects a file of '[frame] command' lines");
+        return;
+    }
+
+    if (this->runScript != nullptr)
+    {
+        this->Log(LogMessageType::N_WARNING, "a run is already going. Finish it, or start the next one after it");
+        return;
+    }
+
+    Ptr<CommandScript> script = CommandScript::Create();
+    if (!script->Setup(this, args[0], App::GameApplication::FrameIndex))
+        return; // Setup says what went wrong
+
+    this->runScript = script;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorCore::UpdateScript()
+{
+    if (this->runScript == nullptr)
+        return;
+
+    this->runScript->Update();
+
+    // A script that has run out of lines is let go, so that another 'run' can start. The script
+    // reports the finish itself
+    if (this->runScript->IsFinished())
+    {
+        this->runScript->Discard();
+        this->runScript = nullptr;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorCore::SetResourceResolver(std::function<uint64_t(const Util::String&)> resolver)
+{
+    this->resourceResolver = resolver;
 }
 
 //------------------------------------------------------------------------------

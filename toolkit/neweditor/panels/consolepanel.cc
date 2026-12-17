@@ -9,7 +9,6 @@
 #include "neweditor/console/editorcommands.h"
 #include "neweditor/input/editorkeybinds.h"
 #include "neweditor/base/palette.h"
-#include "core/cvar.h"
 
 namespace Editor
 {
@@ -56,8 +55,6 @@ ConsolePanel::OnSetup()
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ConsolePanel, &ConsolePanel::CommandClear>(this));
     commands.Register("history", "list the commands that were run this session",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ConsolePanel, &ConsolePanel::CommandHistory>(this));
-    commands.Register("list", "list available cvars",
-        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ConsolePanel, &ConsolePanel::CommandListCVars>(this));
 
     this->core->GetKeybinds().Register("console.help", Input::Key::F1, Input::Modifier::NoModifier, "help");
     this->core->GetKeybinds().Register("console.clear", Input::Key::L, Input::Modifier::ControlModifier, "clear");
@@ -452,42 +449,6 @@ ConsolePanel::CommandHistory(const Util::Array<Util::String>& args)
 
     for (IndexT i = 0; i < this->previousCommands.Size(); i++)
         this->core->Log(LogMessageType::N_MESSAGE, this->previousCommands[i]);
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-Util::String
-CVarValueAsString(Core::CVar* cVar)
-{
-    switch (Core::CVarGetType(cVar))
-    {
-    case Core::CVar_Int:
-        return Util::String::FromInt(Core::CVarReadInt(cVar));
-    case Core::CVar_Float:
-        return Util::String::FromFloat(Core::CVarReadFloat(cVar));
-    case Core::CVar_String:
-        return Util::String(Core::CVarReadString(cVar));
-    default:
-        break;
-    }
-    return Util::String();
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-ConsolePanel::CommandListCVars(const Util::Array<Util::String>& args)
-{
-    (void)args;
-
-    for (Core::CVar* cVar = Core::CVarsBegin(); cVar != Core::CVarsEnd(); cVar = Core::CVarNext(cVar))
-    {
-        Util::String msg;
-        msg.Format("%s = %s", Core::CVarGetName(cVar), CVarValueAsString(cVar).AsCharPtr());
-        this->core->Log(LogMessageType::N_MESSAGE, msg);
-    }
 }
 
 //------------------------------------------------------------------------------

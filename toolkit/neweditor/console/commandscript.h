@@ -43,8 +43,10 @@ public:
     virtual ~CommandScript();
 
     /// read the file. The path can be a Nebula URI or a plain file path. Returns false if it could
-    /// not be read
-    bool Setup(Shell* core, const Util::String& path);
+    /// not be read. The frames the file names are counted from frameOffset: nothing for a file given
+    /// on the command line, where the app's frame counter is what a line is timed against, and the
+    /// frame the run started on for one started while the editor runs
+    bool Setup(Shell* core, const Util::String& path, IndexT frameOffset = 0);
     /// clear the parsed commands
     void Discard();
 
@@ -62,6 +64,8 @@ private:
     void Log(LogMessageType type, const Util::String& msg) const;
 
     Shell* core;
+    /// the frame the file's own frame numbers count from
+    IndexT frameOffset;
     Util::Array<ScriptCommand> commands;
     IndexT nextCommand;
     bool finished;
