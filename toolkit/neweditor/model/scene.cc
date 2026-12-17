@@ -197,6 +197,7 @@ Scene::ResetCamera()
 
     this->camera.rotx = CameraStartPitch;
     this->camera.roty = CameraStartYaw;
+    this->camera.rotz = 0;
     this->camera.forward = Math::normalize(CameraStart);
 
     // The pivot is the point the camera looks at, so an orbit the length of CameraStart puts it on

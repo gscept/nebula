@@ -58,6 +58,41 @@ static Core::CVar* ed_camera_alt_navigation = nullptr;
 //------------------------------------------------------------------------------
 /**
 */
+static bool
+IsPointAt(const Util::Array<Util::String>& args, IndexT start)
+{
+    return args.Size() >= start + 3 && args[start].IsValidFloat() && args[start + 1].IsValidFloat() && args[start + 2].IsValidFloat();
+}
+
+//------------------------------------------------------------------------------
+/**
+    The three words at start as a point. Only call it after IsPointAt has said they are one
+*/
+static Math::vec3
+PointAt(const Util::Array<Util::String>& args, IndexT start)
+{
+    return Math::vec3(args[start].AsFloat(), args[start + 1].AsFloat(), args[start + 2].AsFloat());
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static Game::Entity
+FindEntity(Editor::Scene* scene, const Util::String& name)
+{
+    const Util::Array<Editor::Editable>& editables = scene->GetEditables();
+    for (IndexT i = 0; i < editables.Size(); i++)
+    {
+        const Editor::Editable& editable = editables[i];
+        if (editable.guid.IsValid() && scene->HasInstance(editable.entity) && editable.name == name)
+            return editable.entity;
+    }
+    return Game::Entity::Invalid();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 ViewportPanel::ViewportPanel() :
     fieldOfView(DefaultFieldOfView),
     orthographic(false),
@@ -114,9 +149,15 @@ ViewportPanel::OnSetup()
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandLook>(this));
     commands.Register("camera", "camera [x y z tx ty tz] - print the camera or put it at x y z looking at tx ty tz",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandCamera>(this));
+    commands.Register("campos", "campos x y z - put the viewport camera at x y z, keeping the way it looks",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandCamPos>(this));
+    commands.Register("lookat", "lookat <entity|x y z> [up x y z] - turn the camera in place to look at an entity or a point. The up axis is 0 1 0 unless given",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandLookAt>(this));
+    commands.Register("lookdir", "lookdir x y z [up x y z] - turn the camera in place to look along a direction. The up axis is 0 1 0 unless given",
+        Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandLookDir>(this));
     commands.Register("speed", "speed [units per second] - print or set the viewport move speed",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandSpeed>(this));
-    commands.Register("focus", "focus the camera on the selection",
+    commands.Register("focus", "focus the camera on the selection. warp puts it at the focus at once instead of gliding there",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandFocus>(this));
     commands.Register("reset", "reset the viewport camera",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ViewportPanel, &ViewportPanel::CommandReset>(this));
@@ -767,6 +808,133 @@ ViewportPanel::CommandCamera(const Util::Array<Util::String>& args)
 //------------------------------------------------------------------------------
 /**
 */
+void
+ViewportPanel::CommandCamPos(const Util::Array<Util::String>& args)
+{
+    if (args.Size() != 3 || !IsPointAt(args, 0))
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "campos takes x y z");
+        return;
+    }
+
+    const Math::vec3 pos = PointAt(args, 0);
+    this->core->GetScene()->GetCamera().SetPosition(pos);
+
+    this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("camera at %.3f %.3f %.3f", pos.x, pos.y, pos.z));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ViewportPanel::CommandLookAt(const Util::Array<Util::String>& args)
+{
+    Editor::Scene* scene = this->core->GetScene();
+    Editor::EditorCamera& cam = scene->GetCamera();
+
+    if (args.IsEmpty())
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "lookat takes an entity name or x y z, and an optional up x y z");
+        return;
+    }
+
+    Math::vec3 point;
+    IndexT given = 3;
+    Util::String what;
+    if (IsPointAt(args, 0))
+    {
+        point = PointAt(args, 0);
+        what.Format("point %.3f %.3f %.3f", point.x, point.y, point.z);
+    }
+    else
+    {
+        given = 1;
+        const Game::Entity entity = FindEntity(scene, args[0]);
+        if (entity == Game::Entity::Invalid())
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, Util::String("No entity with name ") + args[0]);
+            return;
+        }
+
+        Math::bbox box;
+        if (!Editor::ToolContext::WorldBounds(scene, entity, box))
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, Util::String("Entity ") + args[0] + " has no bounds to look at");
+            return;
+        }
+
+        point = box.center().vec;
+        what = scene->GetEditable(entity).name;
+    }
+
+    Math::vec3 up(0, 1, 0);
+    if (args.Size() > given)
+    {
+        if (!IsPointAt(args, given))
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "lookat's up axis takes x y z");
+            return;
+        }
+        up = PointAt(args, given);
+        if (Math::lengthsq(up) == 0.0f)
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "lookat's up axis cannot be a zero vector");
+            return;
+        }
+    }
+
+    if (Math::lengthsq(cam.position - point) == 0.0f)
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "lookat needs a point the camera is not standing on");
+        return;
+    }
+
+    cam.TurnTo(point, up);
+    this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::String("Looking at ") + what);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ViewportPanel::CommandLookDir(const Util::Array<Util::String>& args)
+{
+    if (!IsPointAt(args, 0))
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "lookdir takes x y z, and an optional up x y z");
+        return;
+    }
+
+    const Math::vec3 dir = PointAt(args, 0);
+    if (Math::lengthsq(dir) == 0.0f)
+    {
+        this->core->Log(Editor::LogMessageType::N_WARNING, "lookdir needs a direction that is not zero");
+        return;
+    }
+
+    Math::vec3 up(0, 1, 0);
+    if (args.Size() > 3)
+    {
+        if (!IsPointAt(args, 3))
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "lookdir's up axis takes x y z");
+            return;
+        }
+        up = PointAt(args, 3);
+        if (Math::lengthsq(up) == 0.0f)
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "lookdir's up axis cannot be a zero vector");
+            return;
+        }
+    }
+
+    this->core->GetScene()->GetCamera().TurnAlong(dir, up);
+    this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("Looking along %.3f %.3f %.3f", dir.x, dir.y, dir.z));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 const char*
 ViewportPanel::GetViewModeName() const
 {
@@ -995,7 +1163,19 @@ ViewportPanel::CommandSpeed(const Util::Array<Util::String>& args)
 void
 ViewportPanel::CommandFocus(const Util::Array<Util::String>& args)
 {
-    (void)args;
+    // A focus glides by default, which is what a keybind gets. The warp argument is for whoever
+    // wants the camera there on this frame rather than the ones after
+    bool warp = false;
+    if (!args.IsEmpty())
+    {
+        if (args[0] == "warp")
+            warp = true;
+        else
+        {
+            this->core->Log(Editor::LogMessageType::N_WARNING, "focus takes no arguments or warp");
+            return;
+        }
+    }
 
     Editor::Scene* scene = this->core->GetScene();
     const Util::Array<Game::Entity>& entities = this->core->GetSelection()->GetSelection();
@@ -1044,9 +1224,10 @@ ViewportPanel::CommandFocus(const Util::Array<Util::String>& args)
 
     // A focus is a pivot: the selection becomes the point the camera orbits around, and the camera
     // stands back from it at the distance the framing worked out. The feedback loop is what takes
-    // it there over the frames after this one, which is what makes a focus glide rather than land
+    // it there over the frames after this one, which is what makes a focus glide rather than land,
+    // and warp is the focus that lands
     Editor::EditorCamera& cam = scene->GetCamera();
-    cam.SetPivot(center, distance);
+    cam.SetPivot(center, distance, warp);
 
     Util::String msg;
     if (numBoxes == 1)

@@ -197,6 +197,12 @@ private:
     void CommandLook(const Util::Array<Util::String>& args);
     /// camera [x y z tx ty tz] - print the camera or place it exactly
     void CommandCamera(const Util::Array<Util::String>& args);
+    /// campos x y z - put the camera at a point without turning it
+    void CommandCamPos(const Util::Array<Util::String>& args);
+    /// lookat <entity|x y z> [up] - turn in place to look at an entity or a point
+    void CommandLookAt(const Util::Array<Util::String>& args);
+    /// lookdir <forward> [up] - turn in place to look along a direction
+    void CommandLookDir(const Util::Array<Util::String>& args);
     void CommandSpeed(const Util::Array<Util::String>& args);
     void CommandFocus(const Util::Array<Util::String>& args);
     void CommandReset(const Util::Array<Util::String>& args);
