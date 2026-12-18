@@ -35,20 +35,26 @@ RigidbodyAxisLockFieldDrawFunc(Game::Entity, Game::ComponentId, void* data, bool
 
     ImGui::Text("Lock movement ");
     ImGui::PushID(8833447);
-    *(commit) = ImGui::Checkbox("X", &linearX);
+    if (ImGui::Checkbox("X", &linearX))
+        *commit = true;
     ImGui::SameLine();
-    *(commit) |= ImGui::Checkbox("Y", &linearY);
+    if (ImGui::Checkbox("Y", &linearY))
+        *commit = true;
     ImGui::SameLine();
-    *(commit) |= ImGui::Checkbox("Z", &linearZ);
+    if (ImGui::Checkbox("Z", &linearZ))
+        *commit = true;
     ImGui::PopID();
 
     ImGui::Text("Lock rotation ");
     ImGui::PushID(8833448);
-    *(commit) |= ImGui::Checkbox("X", &angX);
+    if (ImGui::Checkbox("X", &angX))
+        *commit = true;
     ImGui::SameLine();
-    *(commit) |= ImGui::Checkbox("Y", &angY);
+    if (ImGui::Checkbox("Y", &angY))
+        *commit = true;
     ImGui::SameLine();
-    *(commit) |= ImGui::Checkbox("Z", &angZ);
+    if (ImGui::Checkbox("Z", &angZ))
+        *commit = true;
     ImGui::PopID();
 
     bits->Clear();
