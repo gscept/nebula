@@ -25,6 +25,9 @@ namespace ScriptApi
 
 NEBULA_EXPORT bool Physics_IsActorValid(uint32_t actorId);
 NEBULA_EXPORT float Physics_GetMass(uint32_t actorId);
+NEBULA_EXPORT void Physics_SetMass(uint32_t actorId, float mass);
+NEBULA_EXPORT float Physics_GetAngularDamping(uint32_t actorId);
+NEBULA_EXPORT void Physics_SetAngularDamping(uint32_t actorId, float damping);
 NEBULA_EXPORT bool Physics_IsSleeping(uint32_t actorId);
 NEBULA_EXPORT void Physics_WakeUp(uint32_t actorId);
 NEBULA_EXPORT void Physics_Sleep(uint32_t actorId);
@@ -33,6 +36,11 @@ NEBULA_EXPORT Math::vec3 Physics_GetVelocity(uint32_t actorId);
 NEBULA_EXPORT void Physics_SetVelocity(uint32_t actorId, Math::vec3 velocity);
 NEBULA_EXPORT Math::vec3 Physics_GetAngularVelocity(uint32_t actorId);
 NEBULA_EXPORT void Physics_SetAngularVelocity(uint32_t actorId, Math::vec3 velocity);
+
+NEBULA_EXPORT Math::vec3 Physics_GetCenterOfMass(uint32_t actorId);
+NEBULA_EXPORT float Physics_GetPointImpulseResponse(uint32_t actorId, Math::vec3 point, Math::vec3 direction);
+NEBULA_EXPORT void Physics_SetActorTransform(uint32_t actorId, Math::vec3 position, Math::quat orientation);
+NEBULA_EXPORT void Physics_SetActorRotation(uint32_t actorId, Math::quat orientation);
 
 NEBULA_EXPORT void Physics_AddForce(uint32_t actorId, Math::vec3 force);
 NEBULA_EXPORT void Physics_AddImpulse(uint32_t actorId, Math::vec3 impulse);

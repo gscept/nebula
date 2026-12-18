@@ -91,6 +91,49 @@ Physics_GetMass(uint32_t actorId)
 //------------------------------------------------------------------------------
 /**
 */
+float
+Physics_GetAngularDamping(uint32_t actorId)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return 0.0f;
+
+    PxRigidBody* body = Physics::ActorContext::GetPxActor(id)->is<PxRigidBody>();
+    return body != nullptr ? body->getAngularDamping() : 0.0f;
+}
+
+void
+Physics_SetAngularDamping(uint32_t actorId, float damping)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return;
+
+    PxRigidBody* body = Physics::ActorContext::GetPxActor(id)->is<PxRigidBody>();
+    if (body != nullptr)
+        body->setAngularDamping(damping);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+Physics_SetMass(uint32_t actorId, float mass)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return;
+
+    PxRigidBody* body = Physics::ActorContext::GetPxActor(id)->is<PxRigidBody>();
+    if (body == nullptr)
+        return;
+
+    PxRigidBodyExt::setMassAndUpdateInertia(*body, mass);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 bool
 Physics_IsSleeping(uint32_t actorId)
 {
@@ -170,8 +213,92 @@ Physics_SetAngularVelocity(uint32_t actorId, Math::vec3 angularVelocity)
 
 //------------------------------------------------------------------------------
 /**
-    Newtons. The mode is what makes a force and an impulse different quantities here: a force is integrated
-    by the step, an impulse is the velocity change the step applies to the body
+*/
+Math::vec3
+Physics_GetCenterOfMass(uint32_t actorId)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return Math::vec3(0, 0, 0);
+
+    PxRigidActor* pxActor = Physics::ActorContext::GetPxActor(id);
+    if (pxActor == nullptr)
+        return Math::vec3(0, 0, 0);
+
+    PxRigidBody* body = pxActor->is<PxRigidBody>();
+    if (body == nullptr)
+        return Px2NebVec(pxActor->getGlobalPose().p);
+
+    return Px2NebVec(body->getGlobalPose().transform(body->getCMassLocalPose()).p);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+float
+Physics_GetPointImpulseResponse(uint32_t actorId, Math::vec3 point, Math::vec3 direction)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return 0.0f;
+
+    PxRigidBody* body = Physics::ActorContext::GetPxActor(id)->is<PxRigidBody>();
+    if (body == nullptr)
+        return 0.0f;
+
+    PxTransform const pose = body->getGlobalPose();
+    PxTransform const massLocal = body->getCMassLocalPose();
+    PxVec3 const lever = Neb2PxVec(point) - pose.transform(massLocal.p);
+    PxVec3 const twist = lever.cross(Neb2PxVec(direction));
+
+    // The inverse inertia tensor is stored along its own axes; carry the twist into that frame,
+    // scale it and carry it back, the way the simulation answers a torque. The pose quaternions
+    // are unit ones, so the conjugate is the inverse
+    PxQuat const massSpace = pose.q * massLocal.q;
+    PxVec3 const invDiag = body->getMassSpaceInvInertiaTensor();
+    PxVec3 local = massSpace.getConjugate().rotate(twist);
+    local = PxVec3(local.x * invDiag.x, local.y * invDiag.y, local.z * invDiag.z);
+    PxVec3 const twistResponse = massSpace.rotate(local);
+
+    return body->getInvMass() + twist.dot(twistResponse);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+Physics_SetActorTransform(uint32_t actorId, Math::vec3 position, Math::quat orientation)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return;
+
+    PxRigidActor* actor = Physics::ActorContext::GetPxActor(id);
+    if (actor != nullptr)
+        actor->setGlobalPose(PxTransform(Neb2PxVec(position), Neb2PxQuat(orientation)));
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+Physics_SetActorRotation(uint32_t actorId, Math::quat orientation)
+{
+    Physics::ActorId const id = ResolveActor(actorId);
+    if (id.id == Ids::InvalidId32)
+        return;
+
+    PxRigidActor* actor = Physics::ActorContext::GetPxActor(id);
+    if (actor == nullptr)
+        return;
+
+    PxTransform pose = actor->getGlobalPose();
+    pose.q = Neb2PxQuat(orientation);
+    actor->setGlobalPose(pose);
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 Physics_AddForce(uint32_t actorId, Math::vec3 force)
@@ -194,8 +321,6 @@ Physics_AddImpulse(uint32_t actorId, Math::vec3 impulse)
 
 //------------------------------------------------------------------------------
 /**
-    An impulse at a point also gives the body angular velocity, which is why this goes through the extension
-    rather than the body
 */
 void
 Physics_AddImpulseAtPoint(uint32_t actorId, Math::vec3 impulse, Math::vec3 point)

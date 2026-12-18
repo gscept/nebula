@@ -74,6 +74,29 @@ namespace PhysicsFeature
             return Native.GetMass(actorId);
         }
 
+        /// <summary>
+        /// The live body's angular damping. A grab raises it to smooth the servo's jitter and gives
+        /// the authored value back when the prop is released
+        /// </summary>
+        public static float GetAngularDamping(uint actorId)
+        {
+            return Native.GetAngularDamping(actorId);
+        }
+
+        public static void SetAngularDamping(uint actorId, float damping)
+        {
+            Native.SetAngularDamping(actorId, damping);
+        }
+
+        /// <summary>
+        /// Change a live body's mass, keeping the centre of mass and the inertia the shapes define.
+        /// A grab caps it at what the player can carry; the release sets the original back
+        /// </summary>
+        public static void SetMass(uint actorId, float mass)
+        {
+            Native.SetMass(actorId, mass);
+        }
+
         public static bool IsSleeping(uint actorId)
         {
             return Native.IsSleeping(actorId);
@@ -111,6 +134,46 @@ namespace PhysicsFeature
         public static void SetAngularVelocity(uint actorId, Vector3 angularVelocity)
         {
             Native.SetAngularVelocity(actorId, angularVelocity);
+        }
+
+        /// <summary>
+        /// Where the body's mass balances, in world space. The simulation turns forces about this
+        /// point, not about the actor's origin, so a lever arm is measured from here
+        /// </summary>
+        public static Vector3 GetCenterOfMass(uint actorId)
+        {
+            return Native.GetCenterOfMass(actorId);
+        }
+
+        /// <summary>
+        /// The velocity change at a world point from a unit impulse applied at that point along a
+        /// unit direction: inverse mass plus the angular give-and-take of the lever arm. A servo
+        /// that pulls on a point away from the centre of mass sizes its force against this
+        /// </summary>
+        public static float GetPointImpulseResponse(uint actorId, Vector3 point, Vector3 direction)
+        {
+            return Native.GetPointImpulseResponse(actorId, point, direction);
+        }
+
+        /// <summary>
+        /// Places a dynamic body in the simulation. The feature polls the actor's pose back onto the
+        /// entity every frame and only pushes entity transforms onto kinematic actors, so writing the
+        /// entity's own transform does not move a dynamic body. This asks the actor directly. The body
+        /// keeps its velocity; zero it with SetVelocity when that is not wanted.
+        /// </summary>
+        public static void SetActorTransform(uint actorId, Vector3 position, Quaternion orientation)
+        {
+            Native.SetActorTransform(actorId, position, orientation);
+        }
+
+        /// <summary>
+        /// Turns a dynamic body without touching its position, for a caller that steers the body's
+        /// facing every frame - a character turning to look where it looks. The position stays the
+        /// simulation's.
+        /// </summary>
+        public static void SetActorRotation(uint actorId, Quaternion orientation)
+        {
+            Native.SetActorRotation(actorId, orientation);
         }
 
         // ------------------------------------------------------------------------------------------
@@ -558,6 +621,15 @@ namespace PhysicsFeature
             [DllImport("__Internal", EntryPoint = "Physics_GetMass")]
             public static extern float GetMass(uint actorId);
 
+            [DllImport("__Internal", EntryPoint = "Physics_GetAngularDamping")]
+            public static extern float GetAngularDamping(uint actorId);
+
+            [DllImport("__Internal", EntryPoint = "Physics_SetAngularDamping")]
+            public static extern void SetAngularDamping(uint actorId, float damping);
+
+            [DllImport("__Internal", EntryPoint = "Physics_SetMass")]
+            public static extern void SetMass(uint actorId, float mass);
+
             [DllImport("__Internal", EntryPoint = "Physics_IsSleeping")]
             [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool IsSleeping(uint actorId);
@@ -579,6 +651,18 @@ namespace PhysicsFeature
 
             [DllImport("__Internal", EntryPoint = "Physics_SetAngularVelocity")]
             public static extern void SetAngularVelocity(uint actorId, Vector3 angularVelocity);
+
+            [DllImport("__Internal", EntryPoint = "Physics_GetCenterOfMass")]
+            public static extern Vector3 GetCenterOfMass(uint actorId);
+
+            [DllImport("__Internal", EntryPoint = "Physics_GetPointImpulseResponse")]
+            public static extern float GetPointImpulseResponse(uint actorId, Vector3 point, Vector3 direction);
+
+            [DllImport("__Internal", EntryPoint = "Physics_SetActorTransform")]
+            public static extern void SetActorTransform(uint actorId, Vector3 position, Quaternion orientation);
+
+            [DllImport("__Internal", EntryPoint = "Physics_SetActorRotation")]
+            public static extern void SetActorRotation(uint actorId, Quaternion orientation);
 
             [DllImport("__Internal", EntryPoint = "Physics_AddForce")]
             public static extern void AddForce(uint actorId, Vector3 force);
