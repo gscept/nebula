@@ -243,18 +243,20 @@ JsonReader::Get(std::array<T, N>& ret, const char* attr)
             this->SetToNode(attr);
         }
 
-        bool validChild = this->SetToFirstChild();
-        n_assert(validChild);
+        // SetToFirstChild and SetToNextChild only walk children that are themselves objects
+        // or arrays, and the entries of an array over numbers are neither. The cursor is
+        // moved over the entries by index instead, keeping the same push and pop of the
+        // current node the other Get methods expect
+        this->parents.Push(this->curNode);
+        this->parentIdx.Push(this->childIdx);
         for (size_t i = 0; i < N; i++)
         {
+            this->curNode = &this->parents.Peek()->get_value_at_index(i);
+            this->childIdx = (IndexT)i;
             this->Get<T>(ret[i]);
-            if (i + 1 < N)
-            {
-                validChild = this->SetToNextChild();
-                n_assert(validChild);
-            }
         }
-        this->SetToParent();
+        this->curNode = this->parents.Pop();
+        this->childIdx = this->parentIdx.Pop();
 
         if (attr != nullptr)
         {
