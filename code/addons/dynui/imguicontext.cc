@@ -227,6 +227,18 @@ SizeT TotalIndicesThisFrame = 0;
 
 static Core::CVar* ui_opacity;
 
+static Core::CVar* ui_game_takes_input;
+
+//------------------------------------------------------------------------------
+/**
+*/
+static inline
+bool
+GameTakesInput()
+{
+    return ui_game_takes_input != nullptr && Core::CVarReadInt(ui_game_takes_input) != 0;
+}
+
 ImFont* ImguiFont;
 ImFont* ImguiBoldFont;
 ImFont* ImguiItFont;
@@ -698,6 +710,8 @@ void
 ImguiContext::Create()
 {
     ui_opacity = Core::CVarCreate(Core::CVar_Float, "ui_opacity", "1.0", "Global UI opacity (0..1)");
+    ui_game_takes_input = Core::CVarCreate(Core::CVar_Int, "ui_game_takes_input", "0",
+        "Non-zero while the game owns the input: the ui keeps receiving the events but stops taking mouse buttons, the wheel and key downs");
 
     __bundle.OnViewportResized = ImguiContext::OnViewportResized;
     Graphics::GraphicsServer::Instance()->RegisterGraphicsContext(&__bundle, &__state);
@@ -1200,7 +1214,7 @@ ImguiContext::HandleInput(const Input::InputEvent& event)
                 return true;
         }
 
-        return io.WantCaptureKeyboard;
+        return io.WantCaptureKeyboard && !GameTakesInput();
     case InputEvent::KeyUp:
     {
         io.AddKeyEvent(NebulaToImguiKeyCodes[event.GetKey()], false);
@@ -1225,16 +1239,16 @@ ImguiContext::HandleInput(const Input::InputEvent& event)
     }
     case InputEvent::MouseButtonDown:
         io.AddMouseButtonEvent(event.GetMouseButton(), true);
-        return io.WantCaptureMouse;
+        return io.WantCaptureMouse && !GameTakesInput();
     case InputEvent::MouseButtonUp:
         io.AddMouseButtonEvent(event.GetMouseButton(), false);
         return false;                                   // not a bug, this allows keys to be let go even if we are over the UI
     case InputEvent::MouseWheelForward:
         io.MouseWheel = 1;
-        return io.WantCaptureMouse;
+        return io.WantCaptureMouse && !GameTakesInput();
     case InputEvent::MouseWheelBackward:
         io.MouseWheel = -1;
-        return io.WantCaptureMouse;
+        return io.WantCaptureMouse && !GameTakesInput();
     default: break;
     }
 

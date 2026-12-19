@@ -14,6 +14,9 @@
 #include "neweditor/base/editorlog.h"
 #include "game/component.h"
 #include "game/dataset.h"
+#include "io/assignregistry.h"
+#include "io/ioserver.h"
+#include "io/uri.h"
 #include "game/filter.h"
 #include "game/gameserver.h"
 #include "game/sceneextension.h"
@@ -36,6 +39,115 @@ static const float CameraStartYaw = Math::deg2rad(45.0f);
 // The most chain files a prefab entity can walk through. The walk stops at a file it has already
 // read, so this is the backstop for a hand-written file that keeps naming new ones.
 static const IndexT MaxPrefabChainDepth = 32;
+
+//------------------------------------------------------------------------------
+/**
+    The folder the 'scene' assign refers to, as a local path with no trailing slash, or empty when
+    there is no assign. Editor maps 'scene' at the authored '.scn' folder, a
+    running game at the compiled '.nscn' folder, and prefab sources are written against the
+    assign so the same text refers to the prefab on both sides.
+*/
+static Util::String
+SceneAssignDir()
+{
+    if (!IO::AssignRegistry::HasInstance() || !IO::AssignRegistry::Instance()->IsValid() ||
+        !IO::AssignRegistry::Instance()->HasAssign("scene"))
+        return Util::String();
+
+    const Util::String assign = IO::AssignRegistry::Instance()->GetAssign("scene");
+    Util::String dir = IO::AssignRegistry::Instance()->ResolveAssigns(IO::URI(assign)).GetHostAndLocalPath();
+    dir.TrimRight("/");
+    return dir;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static bool
+FindFileByName(const Util::String& dir, const Util::String& relDir, const Util::String& name, Util::String& relOut,
+    IndexT depth)
+{
+    if (depth > 8)
+        return false;
+
+    Util::String base = dir;
+    base.TrimRight("/");
+
+    const Util::Array<Util::String> files = IO::ListFiles(base, name);
+    if (files.Size() > 0)
+    {
+        relOut = relDir.IsEmpty() ? files[0] : relDir + "/" + files[0];
+        return true;
+    }
+
+    const Util::Array<Util::String> folders = IO::ListDirectories(base, "*");
+    for (IndexT i = 0; i < folders.Size(); i++)
+    {
+        const Util::String subRel = relDir.IsEmpty() ? folders[i] : relDir + "/" + folders[i];
+        if (FindFileByName(base + "/" + folders[i], subRel, name, relOut, depth + 1))
+            return true;
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+    A prefab source put into the one canonical form: the 'scene' assign plus the path under it.
+    A source naming the same file through another assign ('work:scenes/...', 'root:work/...') is rewritten.
+*/
+static Util::String
+CanonicalPrefabSource(const Util::String& path, const Util::String& sceneDir)
+{
+    if (path.IsEmpty() || sceneDir.IsEmpty())
+        return path;
+
+    if (path.BeginsWithString("scene:"))
+    {
+        IO::IOStat stat;
+        if (IO::GetIOInfo(IO::URI(path), stat, false))
+            return path;
+
+        const Util::String name = Util::String(path).ExtractFileName();
+        Util::String rel;
+        if (!name.IsEmpty() && FindFileByName(sceneDir, "", name, rel, 0))
+        {
+            const Util::String found = "scene:" + rel;
+            n_warning("Prefab source '%s' names no file, using '%s' found under the scene folder\n",
+                path.AsCharPtr(), found.AsCharPtr());
+            return found;
+        }
+        return path;
+    }
+
+    if (!IO::AssignRegistry::HasInstance() || !IO::AssignRegistry::Instance()->IsValid())
+        return path;
+
+    const Util::String abs = IO::AssignRegistry::Instance()->ResolveAssigns(IO::URI(path)).GetHostAndLocalPath();
+    if (abs.BeginsWithString(sceneDir + "/"))
+    {
+        const Util::String rel(abs.AsCharPtr() + sceneDir.Length() + 1);
+        return "scene:" + rel;
+    }
+    return path;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+static void
+NormalizeDocumentPrefabLinks(SceneDocument* doc)
+{
+    const Util::String sceneDir = SceneAssignDir();
+    if (sceneDir.IsEmpty())
+        return;
+
+    for (IndexT i = 0; i < doc->entities.Size(); i++)
+    {
+        DocumentEntity& entity = doc->entities[i];
+        if (!entity.prefabSource.IsEmpty())
+            entity.prefabSource = CanonicalPrefabSource(entity.prefabSource, sceneDir);
+    }
+}
 
 //------------------------------------------------------------------------------
 /**
@@ -1257,13 +1369,18 @@ Scene::MergeRecordComponent(const DocumentComponent& component, bool& present, U
 Ptr<SceneDocument>
 Scene::LoadDocumentCached(const Util::String& path) const
 {
+    const Util::String canonical = CanonicalPrefabSource(path, SceneAssignDir());
+
     IndexT index;
-    if (this->documentCache.Contains(path, index))
+    if (this->documentCache.Contains(canonical, index))
         return this->documentCache.ValueAtIndex(index);
 
-    Ptr<SceneDocument> doc = SceneDocument::FromFile(path);
+    Ptr<SceneDocument> doc = SceneDocument::FromFile(canonical);
     if (doc.isvalid())
-        this->documentCache.Add(path, doc);
+    {
+        NormalizeDocumentPrefabLinks(doc.get());
+        this->documentCache.Add(canonical, doc);
+    }
     return doc;
 }
 
@@ -1275,6 +1392,9 @@ Scene::InvalidateDocument(const Util::String& path)
 {
     if (this->documentCache.Contains(path))
         this->documentCache.Erase(path);
+    const Util::String canonical = CanonicalPrefabSource(path, SceneAssignDir());
+    if (this->documentCache.Contains(canonical))
+        this->documentCache.Erase(canonical);
 }
 
 //------------------------------------------------------------------------------
@@ -3118,7 +3238,7 @@ Scene::InstantiatePrefab(const Util::String& path, const Util::Guid& collection,
     PrefabInstance instance;
     instance.valid = true;
     instance.guid.Generate();
-    instance.source = path;
+    instance.source = CanonicalPrefabSource(path, SceneAssignDir());
     this->prefabInstances.Append(instance);
     const IndexT instanceIndex = this->prefabInstances.Size() - 1;
 
@@ -3723,6 +3843,8 @@ Scene::Load(const Util::String& path)
     if (!doc.isvalid())
         return false;
     const Timing::Time readTime = phaseTimer.GetTime();
+
+    NormalizeDocumentPrefabLinks(doc.get());
 
     // A file that names a prefab it cannot read is broken, and opening it would fill the scene with
     // entities that have no chain. Nothing is taken before every chain answers, so a failed open

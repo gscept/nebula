@@ -190,6 +190,8 @@ private:
     /// mode moved, which is the frame the window gets focused
     bool OnPlayTransition();
 
+    void UpdateGameInputOwnership();
+
     /// commands
     void CommandView(const Util::Array<Util::String>& args);
     void CommandFov(const Util::Array<Util::String>& args);

@@ -4,8 +4,58 @@ import genutil as util
 ##
 #
 def IsStdArrayType(attrType):
+    if not isinstance(attrType, str):
+        return False
     T = attrType.replace(" ", "")
     return T.startswith("std::array<") and T.endswith(">")
+
+#------------------------------------------------------------------------------
+##
+#
+def ParseStdArrayType(attrType):
+    if not IsStdArrayType(attrType):
+        return None
+
+    inner = attrType[attrType.find("<") + 1:attrType.rfind(">")]
+    lastComma = inner.rfind(",")
+    if lastComma < 0:
+        util.fmtError("array type '{}' does not say how many values it has".format(attrType))
+        return None
+
+    valueType = inner[:lastComma].strip()
+    numText = inner[lastComma + 1:].strip()
+    if not numText.isdigit():
+        util.fmtError("array type '{}' does not say how many values it has".format(attrType))
+        return None
+
+    return valueType, int(numText)
+
+#------------------------------------------------------------------------------
+##
+#
+ArrayScalarValueTypes = ("byte", "short", "ushort", "int", "uint", "int32", "uint32", "uint16", "int16",
+                         "int64", "uint64", "float", "scalar", "double")
+
+#------------------------------------------------------------------------------
+##
+#   True when the field is an array of plain numbers, which the inspector draws as one
+#   row of numbers that can be held to a range.
+#
+def IsRangedStdArrayType(attrType):
+    parsed = ParseStdArrayType(attrType)
+    if parsed is None:
+        return False
+    return parsed[0].lower() in ArrayScalarValueTypes
+
+#------------------------------------------------------------------------------
+##
+#
+def CsStdArrayTypeName(attrType):
+    parsed = ParseStdArrayType(attrType)
+    if parsed is None:
+        return attrType
+    valueType = GetCsTypeString(parsed[0])
+    return "FixedArray{}_{}".format(valueType[0].upper() + valueType[1:], parsed[1])
 
 #------------------------------------------------------------------------------
 ##
@@ -279,6 +329,10 @@ def GetCsTypeString(attrType):
         # the mirror struct the generator writes for this curve, because a fixed number of points
         # cannot be said to C# the way it is said to C++
         return CsBezierTypeName(attrType)
+    elif IsStdArrayType(attrType):
+        # the mirror struct the generator writes for this array, because a fixed number of
+        # values cannot be said to C# the way it is said to C++
+        return CsStdArrayTypeName(attrType)
     elif (T == "bitfield16"):
         return "ushort"
     elif (T == "bitfield32"):
@@ -535,6 +589,16 @@ def GetNativeLayout(attrType, document=None):
     # number of points, and it lies in memory as its points do
     if IsBezierType(attrType):
         parsed = ParseBezierType(attrType)
+        if parsed is None:
+            return None
+        element = GetNativeLayout(parsed[0], document)
+        if element is None:
+            return None
+        elementSize, elementAlign = element
+        return (elementSize * parsed[1], elementAlign)
+
+    if IsStdArrayType(attrType):
+        parsed = ParseStdArrayType(attrType)
         if parsed is None:
             return None
         element = GetNativeLayout(parsed[0], document)

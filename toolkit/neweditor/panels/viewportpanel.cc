@@ -55,6 +55,8 @@ static Core::CVar* ed_focus_game_on_play = nullptr;
 // alt with a mouse button navigates the way Maya does
 static Core::CVar* ed_camera_alt_navigation = nullptr;
 
+static Core::CVar* ui_game_takes_input = nullptr;
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -508,14 +510,15 @@ ViewportPanel::Draw()
         // The viewport's mouse state follows one gesture that started over the canvas, the way the
         // old viewport's mouse capture did. A press that began in another panel is never seen by
         // the tools, so clicking the outliner cannot clear the selection and cannot start a drag
+        const bool gameOwnsCanvas = this->viewMode == ViewGame;
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            this->mouseDownOnCanvas = hovered;
+            this->mouseDownOnCanvas = hovered && !gameOwnsCanvas;
 
-        toolView.pressed = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-        // Game view is a viewer: the click picks, but nothing is held, so a drag cannot arm and the
-        // tools cannot move the scene while the game is running
-        toolView.held = this->viewMode != ViewGame && this->mouseDownOnCanvas && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        toolView.released = this->mouseDownOnCanvas && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+        toolView.pressed = !gameOwnsCanvas && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        // Game view is a viewer: the click belongs to the game, nothing is held, so a drag cannot
+        // arm and the tools cannot move the scene while the game is running
+        toolView.held = !gameOwnsCanvas && this->mouseDownOnCanvas && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        toolView.released = !gameOwnsCanvas && this->mouseDownOnCanvas && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
 
         // a button that is up is not holding any gesture, seen on the canvas or not
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
@@ -663,6 +666,24 @@ ViewportPanel::OnFocus(bool focused)
     // key that was held while the focus moved would otherwise stay in the input
     if (!focused && this->cameraButton < 0)
         this->pendingInput = Editor::EditorCameraInput();
+
+    this->UpdateGameInputOwnership();
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+ViewportPanel::UpdateGameInputOwnership()
+{
+    if (ui_game_takes_input == nullptr)
+        ui_game_takes_input = Core::CVarGet("ui_game_takes_input");
+    if (ui_game_takes_input == nullptr)
+        return;
+
+    const bool takes = this->focused && this->viewMode == ViewGame &&
+        this->core->GetScene().isvalid() && this->core->GetScene()->IsPlaying();
+    Core::CVarWriteInt(ui_game_takes_input, takes ? 1 : 0);
 }
 
 //------------------------------------------------------------------------------
@@ -730,6 +751,7 @@ ViewportPanel::SetViewMode(int mode)
         return;
 
     this->viewMode = mode;
+    this->UpdateGameInputOwnership();
 }
 
 //------------------------------------------------------------------------------
@@ -1027,6 +1049,8 @@ ViewportPanel::OnPlayTransition()
         return false;
 
     this->wasPlaying = playing;
+
+    this->UpdateGameInputOwnership();
 
     if (!playing && this->cameraButton < 0)
     {

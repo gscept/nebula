@@ -30,6 +30,7 @@
 #include "math/point.h"
 #include "math/vector.h"
 #include "math/bezier.h"
+#include <array>
 #include <type_traits>
 
 namespace Game
@@ -159,6 +160,14 @@ template<> struct InspectorRangedType<Math::point> { static constexpr ImGuiDataT
 template<> struct InspectorRangedType<Math::vector> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 3; };
 template<> struct InspectorRangedType<Math::vec4> { static constexpr ImGuiDataType type = ImGuiDataType_Float; static constexpr int count = 4; };
 
+template<typename VALUE, std::size_t NUM_VALUES>
+    requires (std::is_arithmetic_v<VALUE> && !std::is_same_v<VALUE, bool>)
+struct InspectorRangedType<std::array<VALUE, NUM_VALUES>>
+{
+    static constexpr ImGuiDataType type = InspectorRangedType<VALUE>::type;
+    static constexpr int count = static_cast<int>(NUM_VALUES);
+};
+
 //------------------------------------------------------------------------------
 /**
     A field that holds a bezier curve: how many directions one control point has, how many control
@@ -223,6 +232,8 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
             ImGui::PushID(component.id + 0x125233 + reinterpret_cast<intptr_t>(data));
             ImGui::PushID((int)i);
 
+            bool fieldCommit = false;
+
             if constexpr (std::is_enum<field_type>())
             {
                 void* fieldData = (byte*)data + TYPE::Traits::field_byte_offsets[i];
@@ -248,7 +259,7 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
 
                     if (ImGui::Combo("##enum_input", &currentIdx, names, count))
                     {
-                        *commit = true;
+                        fieldCommit = true;
                         *(field_type*)fieldData = (field_type)values[currentIdx];
                     }
                 }
@@ -258,14 +269,14 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
                     int value = (int)*(field_type*)fieldData;
                     if (ImGui::DragInt("##enum_input", &value))
                     {
-                        *commit = true;
+                        fieldCommit = true;
                         *(field_type*)fieldData = (field_type)value;
                     }
                 }
             }
             else if (ComponentInspection::DrawFunc fieldOverride = ComponentInspection::GetFieldOverride(component, TYPE::Traits::field_names[i]))
             {
-                fieldOverride(owner, component, (byte*)data + TYPE::Traits::field_byte_offsets[i], commit);
+                fieldOverride(owner, component, (byte*)data + TYPE::Traits::field_byte_offsets[i], &fieldCommit);
             }
             else if constexpr (std::is_same<field_type, Util::StringAtom>())
             {
@@ -277,9 +288,9 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
 
                 void* fieldData = (byte*)data + TYPE::Traits::field_byte_offsets[i];
                 if (ComponentInspection::IsResourceField(TYPE::Traits::field_typenames[i], resourceType))
-                    ComponentInspection::DrawResourceField(owner, component, TYPE::Traits::field_names[i], resourceType, fieldData, commit);
+                    ComponentInspection::DrawResourceField(owner, component, TYPE::Traits::field_names[i], resourceType, fieldData, &fieldCommit);
                 else
-                    ComponentDrawFuncT<field_type>(owner, component, fieldData, commit);
+                    ComponentDrawFuncT<field_type>(owner, component, fieldData, &fieldCommit);
             }
             else if constexpr (InspectorBezierType<field_type>::numPoints > 0)
             {
@@ -289,7 +300,7 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
                 ComponentInspection::DrawBezierField(fieldData,
                     InspectorBezierType<field_type>::numComponents,
                     InspectorBezierType<field_type>::strideFloats,
-                    InspectorBezierType<field_type>::numPoints, commit);
+                    InspectorBezierType<field_type>::numPoints, &fieldCommit);
             }
             else if constexpr (InspectorBezierType<field_type>::numPoints > 0)
             {
@@ -298,7 +309,7 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
                 ComponentInspection::DrawBezierField(fieldData,
                     InspectorBezierType<field_type>::numComponents,
                     InspectorBezierType<field_type>::strideFloats,
-                    InspectorBezierType<field_type>::numPoints, commit);
+                    InspectorBezierType<field_type>::numPoints, &fieldCommit);
             }
             else if constexpr (InspectorRangedType<field_type>::count > 0 && requires { TYPE::Traits::field_range_min; })
             {
@@ -310,20 +321,23 @@ InspectorDrawField(Game::Entity owner, ComponentId component, void* data, bool* 
                 const double step = TYPE::Traits::field_range_step[i];
                 if (ComponentInspection::HasRange(min, max, step))
                 {
-                    ComponentInspection::DrawRangedField(InspectorRangedType<field_type>::type, InspectorRangedType<field_type>::count, fieldData, min, max, step, commit);
+                    ComponentInspection::DrawRangedField(InspectorRangedType<field_type>::type, InspectorRangedType<field_type>::count, fieldData, min, max, step, &fieldCommit);
                 }
                 else
                 {
-                    ComponentDrawFuncT<field_type>(owner, component, fieldData, commit);
+                    ComponentDrawFuncT<field_type>(owner, component, fieldData, &fieldCommit);
                 }
             }
             else
             {
-                ComponentDrawFuncT<field_type>(owner, component, (byte*)data + TYPE::Traits::field_byte_offsets[i], commit);
+                ComponentDrawFuncT<field_type>(owner, component, (byte*)data + TYPE::Traits::field_byte_offsets[i], &fieldCommit);
             }
 
             ImGui::PopID();
             ImGui::PopID();
+
+            if (fieldCommit)
+                *commit = true;
 
             if constexpr (i < TYPE::Traits::num_fields - 1)
             {

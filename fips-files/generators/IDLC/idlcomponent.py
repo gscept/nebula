@@ -11,6 +11,29 @@ RangedTypes = ("byte", "short", "ushort", "int", "uint", "int32", "uint32", "uin
 NoMin = -sys.float_info.max
 NoMax = sys.float_info.max
 
+# The C# keywords. A component field named as one of them needs an @ in front of it to be a
+# member name in the generated C# struct, like params, which C# reads as the method argument
+# modifier otherwise
+CsKeywords = frozenset(("abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+                        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+                        "enum", "event", "explicit", "extern", "false", "finally", "float", "for", "foreach",
+                        "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock", "long",
+                        "namespace", "new", "null", "object", "operator", "out", "override", "params", "private",
+                        "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof",
+                        "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try",
+                        "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void",
+                        "volatile", "while"))
+
+#------------------------------------------------------------------------------
+##
+#   The field name as a C# member name, escaped with an @ when the name is a keyword.
+#   The field keeps its name in the struct, only the token in front of it changes.
+#
+def CsIdentifier(name):
+    if name in CsKeywords:
+        return "@" + name
+    return name
+
 # Global component list
 components = list()
 structs = list()
@@ -42,8 +65,8 @@ class VariableDefinition:
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 util.fmtError('"{}" of {} is not a number!'.format(key, name))
-            if not isinstance(T, str) or T.lower() not in RangedTypes:
-                util.fmtError('"{}" is set on {}, which is a {} and not a number or a vector'.format(key, name, T))
+            if not isinstance(T, str) or (T.lower() not in RangedTypes and not IDLTypes.IsRangedStdArrayType(T)):
+                util.fmtError('"{}" is set on {}, which is a {} and not a number, a vector or an array of numbers'.format(key, name, T))
         if rangeMin is not None and rangeMax is not None and rangeMin > rangeMax:
             util.fmtError('"min" of {} is greater than its "max"'.format(name))
         if rangeStep is not None and rangeStep <= 0:
@@ -70,7 +93,7 @@ class VariableDefinition:
         return IDLTypes.GetCsTypeString(self.type).replace("::", ".")
 
     def AsCsString(self):
-        return '{} {};'.format(self.CsType(), self.name)
+        return '{} {};'.format(self.CsType(), CsIdentifier(self.name))
     pass
 
 #------------------------------------------------------------------------------
@@ -218,7 +241,7 @@ def WriteCsStructLayout(f, comp, document, declaration):
     for v, off, size in entries:
         WriteCsFieldComment(f, v)
         marshal = "[MarshalAs(UnmanagedType.U1)] " if v.CsType() == "bool" else ""
-        f.WriteLine("[FieldOffset({})] {}public {} {};".format(off, marshal, v.CsType(), v.name))
+        f.WriteLine("[FieldOffset({})] {}public {} {};".format(off, marshal, v.CsType(), CsIdentifier(v.name)))
     if managedMax < nativeSize:
         pad = LargestPowerOfTwo(nativeSize - managedMax)
         f.WriteLine("[FieldOffset({})] public {} __pad;".format(nativeSize - pad, PadCsType(pad)))
@@ -244,7 +267,13 @@ def GetVariableFromEntry(name, var):
         description = ""
         
         if "default" in var:
-            default = IDLTypes.GetCppTypeString(var["type"]) + "(" + IDLTypes.DefaultToString(var["default"]) + ")"
+            if IDLTypes.IsStdArrayType(var["type"]):
+                # A std::array is a wrapper around a plain array, and a parenthesized init would
+                # put the first value into that wrapper instead of into the array it holds, so the
+                # values are given as a list
+                default = IDLTypes.GetCppTypeString(var["type"]) + "{" + IDLTypes.DefaultToString(var["default"]) + "}"
+            else:
+                default = IDLTypes.GetCppTypeString(var["type"]) + "(" + IDLTypes.DefaultToString(var["default"]) + ")"
         else:
             default = IDLTypes.DefaultValue(var["type"])
 
@@ -365,6 +394,43 @@ def WriteBezierCsTypes(f, document):
         f.IncreaseIndent()
         for i in range(numPoints):
             f.WriteLine("[FieldOffset({})] public {} point{};".format(i * elementSize, pointCsType, i))
+        f.DecreaseIndent()
+        f.WriteLine("}")
+        f.WriteLine("")
+
+#------------------------------------------------------------------------------
+##
+#
+def CollectStdArrayTypes():
+    found = list()
+    for comp in components + structs:
+        for var in comp.variables:
+            parsed = IDLTypes.ParseStdArrayType(var.type)
+            if parsed is not None and parsed not in found:
+                found.append(parsed)
+    return found
+
+#------------------------------------------------------------------------------
+##
+#
+def WriteFixedArrayCsTypes(f, document):
+    for valueType, numValues in CollectStdArrayTypes():
+        structName = IDLTypes.CsStdArrayTypeName("std::array<{}, {}>".format(valueType, numValues))
+        valueCsType = IDLTypes.GetCsTypeString(valueType).replace("::", ".")
+        layout = IDLTypes.GetNativeLayout(valueType, document)
+        if layout is None:
+            util.fmtError("the array of {} cannot be given to C#, its size is unknown".format(valueType))
+            continue
+        elementSize = layout[0]
+
+        f.WriteLine("/// {} values of {}, laid out one after another as the native array lies in memory".format(
+            numValues, EscapeCsDocText(IDLTypes.GetCppTypeString(valueType))))
+        f.WriteLine("[StructLayout(LayoutKind.Explicit)]")
+        f.WriteLine("public struct {}".format(structName))
+        f.WriteLine("{")
+        f.IncreaseIndent()
+        for i in range(numValues):
+            f.WriteLine("[FieldOffset({})] public {} value{};".format(i * elementSize, valueCsType, i))
         f.DecreaseIndent()
         f.WriteLine("}")
         f.WriteLine("")

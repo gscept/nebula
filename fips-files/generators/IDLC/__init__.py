@@ -165,6 +165,8 @@ class IDLCodeGenerator:
             # component that names it is written
             IDLComponent.WriteBezierCsTypes(f, self.document)
 
+            IDLComponent.WriteFixedArrayCsTypes(f, self.document)
+
             if hasStructs:
                 IDLComponent.WriteStructCsTypes(f, self.document)
 
