@@ -251,7 +251,7 @@ JsonReader::Get(std::array<T, N>& ret, const char* attr)
         this->parentIdx.Push(this->childIdx);
         for (size_t i = 0; i < N; i++)
         {
-            this->curNode = &this->parents.Peek()->get_value_at_index(i);
+            this->curNode = &this->parents.Peek()->get_value_at_index((uint)i);
             this->childIdx = (IndexT)i;
             this->Get<T>(ret[i]);
         }
