@@ -60,7 +60,10 @@ ResolveDynamic(Physics::ActorId id)
         return nullptr;
 
     PxRigidActor* actor = Physics::ActorContext::GetPxActor(id);
-    return actor != nullptr ? actor->is<PxRigidDynamic>() : nullptr;
+    PxRigidDynamic* body = actor != nullptr ? actor->is<PxRigidDynamic>() : nullptr;
+    if (body != nullptr && body->getRigidBodyFlags().isSet(PxRigidBodyFlag::eKINEMATIC))
+        return nullptr;
+    return body;
 }
 
 //------------------------------------------------------------------------------
