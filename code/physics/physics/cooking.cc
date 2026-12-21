@@ -63,8 +63,9 @@ CookMesh(const MeshGeometryInput& input, PxGeometryHolder& out)
             PxCookingParams params(scale);
             // disable mesh cleaning - perform mesh validation on development configurations
             //params.meshPreprocessParams |= PxMeshPreprocessingFlag::eDISABLE_CLEAN_MESH;
-            // disable edge precompute, edges are set for each triangle, slows contact generation
-            params.meshPreprocessParams |= PxMeshPreprocessingFlag::eDISABLE_ACTIVE_EDGES_PRECOMPUTE;
+            // keep the active edge precompute: without it every edge between two coplanar triangles collides like a
+            // real edge, which gives bodies lying on a flat mesh slanted contact normals that push them along
+            // params.meshPreprocessParams |= PxMeshPreprocessingFlag::eDISABLE_ACTIVE_EDGES_PRECOMPUTE;
 
             PxTriangleMeshDesc meshDesc;
             meshDesc.points.count = (PxU32)input.vertexCount;
