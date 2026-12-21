@@ -12,6 +12,7 @@
 #include "models/nodes/shaderstatenode.h"
 #include "resources/resourceserver.h"
 #include "materials/material.h"
+#include "io/path.h"
 #include "io/ioserver.h"
 #include "io/uri.h"
 #include "util/dictionary.h"
@@ -55,9 +56,10 @@ Model_SetVisible(uint64_t entity, bool visible)
 
 //------------------------------------------------------------------------------
 /**
-    The variant of a material is the material's own resource with the suffix before its extension:
-    mat:Units/Unit_Archer.mat with "_team0" is mat:Units/Unit_Archer_team0.mat. Variants are loaded once, on first
-    use, and kept: a game swaps between few of them, for many entities.
+    The variant of a material is the material's own resource with the suffix on its file name: the URN
+    test:Mat_Ball:mat with "_c3" is test:Mat_Ball_c3:mat, and a resource path gets it before its
+    extension, mat:Units/Unit_Archer.mat with "_team0" is mat:Units/Unit_Archer_team0.mat. Variants are loaded
+    once, on first use, and kept: a game swaps between few of them, for many entities.
 */
 static Materials::MaterialId
 MaterialVariant(const Resources::ResourceName& original, const char* suffix)
@@ -65,7 +67,15 @@ MaterialVariant(const Resources::ResourceName& original, const char* suffix)
     static Util::Dictionary<Util::StringAtom, Materials::MaterialId> variants;
 
     Util::String name = original.Value();
-    if (suffix != nullptr && suffix[0] != 0)
+    IO::URI file = IO::URI(name);
+    const IO::Path urn = IO::Path::Parse(name);
+    if (urn.IsFile())
+    {
+        const IO::Path variant = IO::Path::File(urn.GetFolder(), urn.GetFile() + (suffix != nullptr ? suffix : ""), urn.GetType());
+        name = variant.AsString();
+        file = variant.ExportURI();
+    }
+    else if (suffix != nullptr && suffix[0] != 0)
     {
         const Util::String ext = name.GetFileExtension();
         if (ext.IsEmpty())
@@ -79,6 +89,7 @@ MaterialVariant(const Resources::ResourceName& original, const char* suffix)
             name.Append(".");
             name.Append(ext);
         }
+        file = IO::URI(name);
     }
     const Util::StringAtom key = name;
     const IndexT found = variants.FindIndex(key);
@@ -88,7 +99,7 @@ MaterialVariant(const Resources::ResourceName& original, const char* suffix)
     }
 
     Materials::MaterialId id = Materials::InvalidMaterialId;
-    if (IO::FileExists(IO::URI(name)))
+    if (IO::FileExists(file))
     {
         id = Resources::CreateResource(key, "scriptapi", nullptr, nullptr, { .immediate = true });
     }

@@ -156,6 +156,27 @@ DropFunc(const CoreGraphics::WindowId& id, int path_count, const char* paths[])
 
 //------------------------------------------------------------------------------
 /**
+    A cursor position from GLFW in the window's display mode, which the swapchain and everything
+    laid out in it (the UI, picking) use. GLFW gives the cursor in window coordinates. Under X11
+    those are the display mode's. On Wayland they are logical units, while the display mode is the
+    window's size times the monitor's content scale (2 on a desktop scaled 1.5, which is neither
+    the logical size nor the framebuffer's), and after a resize it is the window's size again
+*/
+static vec2
+CursorToPixels(GLFWwindow* wnd, const CoreGraphics::DisplayMode& mode, double x, double y)
+{
+    int windowWidth, windowHeight;
+    glfwGetWindowSize(wnd, &windowWidth, &windowHeight);
+    if (windowWidth > 0 && windowHeight > 0 && mode.GetWidth() > 0 && mode.GetHeight() > 0)
+    {
+        x *= (double)mode.GetWidth() / (double)windowWidth;
+        y *= (double)mode.GetHeight() / (double)windowHeight;
+    }
+    return vec2((float)x, (float)y);
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 MouseButtonFunc(const CoreGraphics::WindowId& id, int button, int action, int mods)
@@ -181,11 +202,11 @@ MouseButtonFunc(const CoreGraphics::WindowId& id, int button, int action, int mo
     const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
     double x, y;
     glfwGetCursorPos(wnd, &x, &y);
-    Math::int2 windowPos = CoreGraphics::WindowGetPosition(id);
+    const vec2 absMousePos = CursorToPixels(wnd, mode, x, y);
 
     vec2 pos;
-    pos.set((float)x / float(mode.GetWidth()), (float)y / float(mode.GetHeight()));
-    GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(act, but, vec2((float)x, (float)y), pos, ModsFromGlfw(mods, Input::Key::InvalidKey)));
+    pos.set(absMousePos.x / float(mode.GetWidth()), absMousePos.y / float(mode.GetHeight()));
+    GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(act, but, absMousePos, pos, ModsFromGlfw(mods, Input::Key::InvalidKey)));
 }
 
 //------------------------------------------------------------------------------
@@ -194,10 +215,11 @@ MouseButtonFunc(const CoreGraphics::WindowId& id, int button, int action, int mo
 void
 MouseFunc(const CoreGraphics::WindowId& id, double xpos, double ypos)
 {
+    GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
     const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
-    vec2 absMousePos((float)xpos, (float)ypos);
+    const vec2 absMousePos = CursorToPixels(wnd, mode, xpos, ypos);
     vec2 pos;
-    pos.set(((float)xpos) / float(mode.GetWidth()), (float)(ypos) / float(mode.GetHeight()));
+    pos.set(absMousePos.x / float(mode.GetWidth()), absMousePos.y / float(mode.GetHeight()));
     GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(DisplayEvent::MouseMove, id, absMousePos, pos));
 }
 
@@ -215,9 +237,9 @@ ScrollFunc(const CoreGraphics::WindowId& id, double xs, double ys)
         glfwGetCursorPos(wnd, &x, &y);
 
         const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
-        vec2 absMousePos((float)x, (float)y);
+        const vec2 absMousePos = CursorToPixels(wnd, mode, x, y);
         vec2 pos;
-        pos.set(((float)x) / float(mode.GetWidth()), (float)(y) / float(mode.GetHeight()));
+        pos.set(absMousePos.x / float(mode.GetWidth()), absMousePos.y / float(mode.GetHeight()));
         GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(ys > 0.0f ? DisplayEvent::MouseWheelForward : DisplayEvent::MouseWheelBackward, id, absMousePos, pos));
     }
 }
@@ -798,7 +820,9 @@ WindowIsHovered(const WindowId id)
 /**
     A cursor event is relative to where its window was when the event happened. Added to where the
     window is now, it is off by however far the window moved since, which for a window ImGui moves
-    under the cursor is every frame. The cursor and the window are both read here, at the same time
+    under the cursor is every frame. The cursor and the window are both read here, at the same time.
+    The cursor is in the window's display mode, like the window's size (see CursorToPixels).
+    Wayland reports no window position (it is 0), and under X11 the two scales are the same
 */
 Math::vec2
 WindowGetScreenCursorPosition(const WindowId id)
@@ -806,9 +830,10 @@ WindowGetScreenCursorPosition(const WindowId id)
     GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
     double x, y;
     glfwGetCursorPos(wnd, &x, &y);
+    const vec2 pixels = GLFW::CursorToPixels(wnd, glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id), x, y);
     int wx, wy;
     glfwGetWindowPos(wnd, &wx, &wy);
-    return Math::vec2((float)(x + wx), (float)(y + wy));
+    return Math::vec2(pixels.x + (float)wx, pixels.y + (float)wy);
 }
 
 //------------------------------------------------------------------------------

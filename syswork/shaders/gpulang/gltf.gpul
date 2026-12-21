@@ -498,7 +498,7 @@ program GLTFCSMAlphaMask
 {
     VertexShader = vsStaticCSM;
     PixelShader = psGLTFDepthOnlyAlphaMask;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("GLTF|Global|AlphaMask|Instanced")
@@ -506,7 +506,7 @@ program GLTFCSMInstancedAlphaMask
 {
     VertexShader = vsStaticInstCSM;
     PixelShader = psGLTFDepthOnlyAlphaMask;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("GLTF|Global|Skinned|AlphaMask")
@@ -514,7 +514,7 @@ program GLTFCSMSkinnedAlphaMask
 {
     VertexShader = vsSkinnedCSM;
     PixelShader = psGLTFDepthOnlyAlphaMask;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("GLTF|Global|AlphaMask|DoubleSided")
@@ -522,7 +522,7 @@ program GLTFCSMAlphaMaskDoubleSided
 {
     VertexShader = vsStaticCSM;
     PixelShader = psGLTFDepthOnlyAlphaMask;
-    RenderState = ShadowStateDoubleSided;
+    RenderState = CascadeShadowStateDoubleSided;
 };
 
 @Mask("GLTF|Global|AlphaMask|Instanced|DoubleSided")
@@ -530,7 +530,7 @@ program GLTFCSMInstancedAlphaMaskDoubleSided
 {
     VertexShader = vsStaticInstCSM;
     PixelShader = psGLTFDepthOnlyAlphaMask;
-    RenderState = ShadowStateDoubleSided;
+    RenderState = CascadeShadowStateDoubleSided;
 };
 
 @Mask("GLTF|Global|Skinned|AlphaMask|DoubleSided")
@@ -538,5 +538,5 @@ program GLTFCSMSkinnedAlphaMaskDoubleSided
 {
     VertexShader = vsSkinnedCSM;
     PixelShader = psGLTFDepthOnlyAlphaMask;
-    RenderState = ShadowStateDoubleSided;
+    RenderState = CascadeShadowStateDoubleSided;
 };

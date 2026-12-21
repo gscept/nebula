@@ -108,7 +108,7 @@ program CSM
 {
     VertexShader = vsStaticCSM;
     PixelShader = psShadow;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("Global|Alpha")
@@ -116,7 +116,7 @@ program CSMAlpha
 {
     VertexShader = vsStaticCSM;
     PixelShader = psShadowAlpha;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("Global|Static|Instanced")
@@ -124,7 +124,7 @@ program CSMInstanced
 {
     VertexShader = vsStaticInstCSM;
     PixelShader = psShadow;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("Global|Alpha|Instanced")
@@ -132,7 +132,7 @@ program CSMInstancedAlpha
 {
     VertexShader = vsStaticInstCSM;
     PixelShader = psShadowAlpha;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("Global|Skinned")
@@ -140,7 +140,7 @@ program CSMSkinned
 {
     VertexShader = vsSkinnedCSM;
     PixelShader = psShadow;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };
 
 @Mask("Global|Skinned|Alpha")
@@ -148,5 +148,5 @@ program CSMSkinnedAlpha
 {
     VertexShader = vsSkinnedCSM;
     PixelShader = psShadowAlpha;
-    RenderState = ShadowState;
+    RenderState = CascadeShadowState;
 };

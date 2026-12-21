@@ -142,14 +142,17 @@ struct TickParams
     BloomColor : f32x3;
     BloomIntensity : f32;
     
-    FogDistances : f32x4;
-    FogColor : f32x4;
+    FogDistances : f32x4;   // x and y where the linear fog starts and is full, z the mode (0 none, 1 linear, 2 exponential, 3 exponential squared), w the density of the exponential ones
+    FogColor : f32x4;       // the distance fog's color, rgb
+
+    OutlineColor : f32x4;   // rgb, and in a how much of an edge pixel the outline covers. 0 draws no outline
+    OutlineParams : f32x4;  // x is how far, in pixels, depth steps are looked for; y and z the step in inverse depth (1/m) where an edge starts and where it is full
 
     TerrainShadowBuffer : u32;
     NumEnvMips : i32;
 
     EnvironmentMap : u32;
-    ToneMapping : u32;  // 0 compresses the luminance and keeps the hue, 1 is a filmic curve per channel
+    ToneMapping : u32;  // 0 compresses the luminance and keeps the hue, 1 is a filmic curve per channel, 2 clips at 1
 
     TerrainShadowMapSize : u32x2;
     InvTerrainSize : f32x2;
@@ -282,6 +285,7 @@ struct ClusterParams
 
     NumCells : u32x3;
     ZDistribution : f32;
+    ZNear : f32;            // the near plane of the slices, which is the clusters' own and not the camera's
 };
 
 @Visibility("VS|CS|PS|RGS|RCS")

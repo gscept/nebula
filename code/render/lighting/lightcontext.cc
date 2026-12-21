@@ -27,6 +27,8 @@
 
 #include "frame/default.h"
 #include "frame/shadows.h"
+#include "models/modelcontext.h"
+#include "threading/thread.h"
 
 #define CLUSTERED_LIGHTING_DEBUG 0
 
@@ -1094,13 +1096,29 @@ CalculateCSMSplits(
             lightCameraOrthographicMax = Math::maximize(lightCameraOrthographicMax, lightViewPoint);
         }
 
+        // The depth range is what the cascade shades: its sphere, which lies from 0 to twice the radius in front of
+        // the light, or less where the scene is shallower. The shadow bias is a share of this range, so a range much
+        // deeper than that turns it into a gap between an occluder and its shadow: a fixed +-866 m range lost the
+        // contact shadows of a scene seen from 20 m. Casters between the light and the near plane are clamped onto
+        // it by the cascade shadow render states, so they still cast. A little margin keeps faces off the planes
+        float nearDepth = FLT_MAX;
+        float farDepth = -FLT_MAX;
+        for (const Math::vec4& point : sceneAABBLightPoints)
+        {
+            nearDepth = Math::min(nearDepth, -point.z);
+            farDepth = Math::max(farDepth, -point.z);
+        }
+        nearDepth = Math::max(nearDepth, 0.0f);
+        farDepth = Math::max(Math::min(farDepth, 2.0f * radius), nearDepth + 1.0f);
+        const float margin = Math::max((farDepth - nearDepth) * 0.01f, 0.1f);
+
         Math::mat4 cascadeProjectionMatrix = Math::orthooffcenter(
             -radius,
             radius,
             -radius,
             radius,
-            -Math::length(sceneExtents),
-            Math::length(sceneExtents)
+            nearDepth - margin,
+            farDepth + margin
         );
 
         projections[cascadeIndex] = cascadeProjectionMatrix;
@@ -1108,6 +1126,42 @@ CalculateCSMSplits(
 
         intervalStart = intervalEnd;
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+    What the models in the scene cover, which the sun's shadow depth is fitted to. Models drawn whatever the view,
+    like the sky box, are left out
+*/
+static Math::bbox
+ShadowSceneBounds()
+{
+    // the node bounding boxes are written by the jobs ModelContext::UpdateTransforms dispatches before the views
+    // are prepared
+    while (Models::ModelContext::TransformsUpdateCounter.counter > 0)
+    {
+        Threading::Thread::YieldThread();
+    }
+
+    const Util::Array<Math::bbox>& boxes = Models::ModelContext::GetModelRenderableBoundingBoxes();
+    const Util::Array<Models::NodeInstanceFlags>& flags = Models::ModelContext::GetModelRenderableFlags();
+    Math::bbox bounds;
+    bounds.begin_extend();
+    bool found = false;
+    for (IndexT i = 0; i < boxes.Size(); i++)
+    {
+        if (AllBits(flags[i], Models::NodeInstanceFlags::NodeInstance_Active)
+            && !AllBits(flags[i], Models::NodeInstanceFlags::NodeInstance_AlwaysVisible))
+        {
+            bounds.extend(boxes[i]);
+            found = true;
+        }
+    }
+    if (!found)
+    {
+        return Math::bbox(Math::point(0), Math::vector(500));
+    }
+    return bounds;
 }
 
 //------------------------------------------------------------------------------
@@ -1144,7 +1198,7 @@ LightContext::OnPrepareView(const Graphics::ViewId view, const Graphics::FrameCo
                     projections,
                     viewProjections,
                     tiles[i].width(),
-                    Math::bbox(Math::point(0), Math::vector(500))
+                    ShadowSceneBounds()
                 );
 
                 const Util::FixedArray<Graphics::GraphicsEntityId>& observers = directionalLightAllocator.Get<DirectionalLight_CascadeObservers>(typeIds[i]);
@@ -1360,7 +1414,7 @@ LightContext::UpdateLights(const Graphics::FrameContext& ctx)
                 const Util::FixedArray<Math::mat4> cascadeTransforms = directionalLightAllocator.Get<DirectionalLight_CascadeTransforms>(typeIds[i]);
                 directionalLight.shadowMap = CoreGraphics::TextureGetBindlessHandle(lightServerState.shadowAtlas);
                 directionalLight.shadowIntensity = 1.0f;
-                directionalLight.shadowBias = 0.0001f;
+                directionalLight.shadowBias = 0.0002f;
                 auto shadowDims = CoreGraphics::TextureGetDimensions(lightServerState.shadowAtlas);
                 directionalLight.shadowMapPixelSize[0] = 1.0f / shadowDims.width;
                 directionalLight.shadowMapPixelSize[1] = 1.0f / shadowDims.height;

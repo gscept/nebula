@@ -173,6 +173,7 @@ ClusterContext::UpdateResources(const Graphics::FrameContext& ctx)
     using namespace CoreGraphics;
 
     state.uniforms.ZDistribution = state.zDistribution;
+    state.uniforms.ZNear = state.zNear;
     state.uniforms.InvZScale = state.zInvScale;
     state.uniforms.InvZBias = state.zInvBias;
     state.uniforms.InvFramebufferDimensions[0] = state.invXResolution;

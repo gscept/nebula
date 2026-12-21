@@ -56,12 +56,41 @@ vsMain(
 
 //------------------------------------------------------------------------------
 /**
-    Compute fogging given a sampled fog intensity value from the depth
-    pass and a fog color.
+    How much of a pixel's own color is left after the distance fog, by its view depth: FogDistances.z is the mode,
+    1 linear from FogDistances.x to .y, 2 exponential and 3 exponential squared with the density FogDistances.w
+    (Unity's fog modes and formulas)
 */
 Fog(fogDepth : f32) f32
 {
-    return clamp((PerTickParams.FogDistances.y - fogDepth) / (PerTickParams.FogDistances.y - PerTickParams.FogDistances.x), PerTickParams.FogColor.a, 1.0);
+    const mode = PerTickParams.FogDistances.z;
+    if (mode < 1.5f)
+    {
+        return saturate((PerTickParams.FogDistances.y - fogDepth) / max(PerTickParams.FogDistances.y - PerTickParams.FogDistances.x, 0.0001f));
+    }
+    const d = PerTickParams.FogDistances.w * fogDepth;
+    return saturate(exp(mode < 2.5f ? -d : -d * d));
+}
+
+//------------------------------------------------------------------------------
+/**
+    How much of an outline a pixel gets: the depth step to its four diagonal neighbours, in inverse depth, so a
+    step counts as much far away as near when it looks as large on screen. Two neighbours across a full step make a
+    full edge
+*/
+Outline(uv : f32x2) f32
+{
+    const nearFar = ViewConstants.FocalLengthNearFar.zw;
+    const texel = PassUniforms.RenderTargets[0].Dimensions.zw * PerTickParams.OutlineParams.x * 0.7071f;
+    const inverse = 1.0f / LinearizeDepth(sample2DLod(FinalizeUniforms.DepthTexture, DefaultSampler, uv, 0).r, nearFar);
+    var steps = 0.0f;
+    for (var i : u32 = 0; i < 4; i++)
+    {
+        const direction = f32x2(i == 0 || i == 3 ? -1.0f : 1.0f, i < 2 ? -1.0f : 1.0f);
+        const depth = sample2DLod(FinalizeUniforms.DepthTexture, DefaultSampler, uv + direction * texel, 0).r;
+        const step = abs(1.0f / LinearizeDepth(depth, nearFar) - inverse);
+        steps += smoothstep(PerTickParams.OutlineParams.y, PerTickParams.OutlineParams.z, step);
+    }
+    return saturate(steps * 0.625f);
 }
 
 //------------------------------------------------------------------------------
@@ -72,6 +101,23 @@ psMain(in UV : f32x2) void
 {
     const colorUv = UV * PassUniforms.RenderTargets[0].Scale;
     var c = f32x4(sample2DLod(FinalizeUniforms.ColorTexture, DefaultSampler, colorUv, 0).rgb, 1.0f);
+
+    // the distance fog, a blend to the fog's color, like a forward shader does it: before the outline, which is
+    // drawn over the shaded scene, and the exposure. The sky, where nothing was drawn, gets none
+    if (PerTickParams.FogDistances.z > 0.5f)
+    {
+        const depth = sample2DLod(FinalizeUniforms.DepthTexture, DefaultSampler, colorUv, 0).r;
+        if (depth < 1.0f)
+        {
+            c.rgb = lerp(PerTickParams.FogColor.rgb, c.rgb, Fog(LinearizeDepth(depth, ViewConstants.FocalLengthNearFar.zw)));
+        }
+    }
+
+    // the outline is drawn into the scene's light, before the bloom and the exposure
+    if (PerTickParams.OutlineColor.a > 0.0f)
+    {
+        c.rgb = lerp(c.rgb, PerTickParams.OutlineColor.rgb, Outline(colorUv) * PerTickParams.OutlineColor.a);
+    }
 
     // LightBuffer already holds the depth-of-field mix. Bloom was built from it.
     const bloom = sample2DLod(FinalizeUniforms.BloomTexture, UpscaleSampler, colorUv, 0);
@@ -84,6 +130,12 @@ psMain(in UV : f32x2) void
     // what the light is multiplied with, from the eye adaptation or a fixed exposure
     const lumAvg = ViewConstants.Time_Random_Luminance_X.z;
     const exposure = 1.0f / ((9.6 * lumAvg + 0.0001f) * max(0.01f, PerTickParams.MaxLuminance));
+    if (PerTickParams.ToneMapping == 2)
+    {
+        // no tone mapping: the exposed colour is clipped, as the display would
+        pixelExportColor(f32x4(saturate(c.rgb * exposure), 1), 0);
+        return;
+    }
     if (PerTickParams.ToneMapping == 1)
     {
         pixelExportColor(f32x4(ToneMapFilmic(c.rgb * exposure), 1), 0);

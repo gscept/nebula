@@ -31,8 +31,9 @@ struct
     float maxEyeLuminance;
     float exposure;
     bool filmicToneMapping;
-    Math::vec4 fogColor;
-    float fogDistances[2];
+    bool toneMapping;
+    EnvironmentContext::Outline outline;
+    EnvironmentContext::DistanceFog fog;
     int numGlobalEnvironmentMips;
     float saturation;
     float fadeValue;
@@ -74,9 +75,8 @@ EnvironmentContext::Create(const Graphics::GraphicsEntityId sun)
     envState.maxEyeLuminance = 2.5f;
     envState.exposure = 0.0f;
     envState.filmicToneMapping = false;
-    envState.fogColor = Math::vec4(0.5f, 0.5f, 1.0f, 0.0f);
-    envState.fogDistances[0] = 200.0f;  // near
-    envState.fogDistances[1] = 1000.0f; // far
+    envState.toneMapping = true;
+    envState.fog = EnvironmentContext::DistanceFog();
     envState.numGlobalEnvironmentMips = 10;
     envState.saturation = 1.0f;
     envState.fadeValue = 1.0f;
@@ -192,9 +192,16 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
     Z.store(tickParams.Z);
 
     // write parameters related to atmosphere
-    envState.fogColor.store(tickParams.FogColor);
-    tickParams.FogDistances[0] = envState.fogDistances[0];
-    tickParams.FogDistances[1] = envState.fogDistances[1];
+    envState.fog.color.store(tickParams.FogColor);
+    envState.outline.color.store(tickParams.OutlineColor);
+    tickParams.OutlineParams[0] = envState.outline.width;
+    tickParams.OutlineParams[1] = envState.outline.depthStart;
+    tickParams.OutlineParams[2] = Math::max(envState.outline.depthFull, envState.outline.depthStart + 1e-6f);
+    tickParams.OutlineParams[3] = 0.0f;
+    tickParams.FogDistances[0] = envState.fog.start;
+    tickParams.FogDistances[1] = envState.fog.end;
+    tickParams.FogDistances[2] = (float)envState.fog.mode;
+    tickParams.FogDistances[3] = envState.fog.density;
 
     // bloom parameters
     envState.bloomColor.store3(tickParams.BloomColor);
@@ -202,7 +209,7 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
 
     // eye adaptation parameters
     tickParams.MaxLuminance = envState.maxEyeLuminance;
-    tickParams.ToneMapping = envState.filmicToneMapping ? 1 : 0;
+    tickParams.ToneMapping = !envState.toneMapping ? 2 : (envState.filmicToneMapping ? 1 : 0);
 
     // global resource parameters
     CoreGraphics::TextureIdLock _1(envState.defaultEnvironmentMap);
@@ -229,24 +236,30 @@ EnvironmentContext::RenderUI(const Graphics::FrameContext& ctx)
     if (showUI)
     {
         float col[4];
-        envState.fogColor.storeu(col);
+        envState.fog.color.storeu(col);
+        int fogMode = (int)envState.fog.mode;
         Shared::PerTickParams::STRUCT tickParams = Graphics::GetTickParams();
         if (ImGui::Begin("Environment Params"))
         {
             ImGui::SetWindowSize(ImVec2(240, 400), ImGuiCond_Once);
             ImGui::SliderFloat("Bloom Intensity", &envState.bloomIntensity, 0, 1.0f);
             ImGui::SliderFloat("Sky Turbidity", &envState.skyTurbidity, 2.0f, 15.0f);
-            ImGui::InputFloat("Fog Start", &envState.fogDistances[0], 0, 10000.0f);
-            ImGui::InputFloat("Fog End", &envState.fogDistances[1], 0, 10000.0f);
-            ImGui::ColorEdit4("Fog Color", col);
+            ImGui::Combo("Fog", &fogMode, "None\0Linear\0Exponential\0Exponential Squared\0");
+            ImGui::InputFloat("Fog Start", &envState.fog.start, 0, 10000.0f);
+            ImGui::InputFloat("Fog End", &envState.fog.end, 0, 10000.0f);
+            ImGui::InputFloat("Fog Density", &envState.fog.density, 0.001f, 0.01f, "%.4f");
+            ImGui::ColorEdit3("Fog Color", col);
             ImGui::SliderFloat("Max Luminance", &envState.maxEyeLuminance, 0, 100.0f);
             ImGui::SliderFloat("Exposure", &envState.exposure, 0, 10.0f);
             ImGui::SetItemTooltip("A fixed exposure, 0 adapts to the scene");
+            ImGui::Checkbox("Tone Mapping", &envState.toneMapping);
+            ImGui::SetItemTooltip("Off clips the exposed colour at 1");
             ImGui::Checkbox("Filmic Tone Mapping", &envState.filmicToneMapping);
             ImGui::SliderFloat("Color Saturation", &envState.saturation, 0, 1.0f);
             ImGui::SliderFloat("Fade Value", &envState.fadeValue, 0, 1.0f);
         }
-        envState.fogColor.loadu(col);
+        envState.fog.color.loadu(col);
+        envState.fog.mode = (EnvironmentContext::FogMode)fogMode;
         Graphics::UpdateTickParams(tickParams);
 
         ImGui::End();
@@ -268,7 +281,7 @@ EnvironmentContext::SetSkyboxMaterial(const Materials::MaterialId mat)
 void 
 EnvironmentContext::SetFogColor(const Math::vec4& fogColor)
 {
-    envState.fogColor = fogColor;
+    envState.fog.color = fogColor;
 }
 
 //------------------------------------------------------------------------------
@@ -277,8 +290,8 @@ EnvironmentContext::SetFogColor(const Math::vec4& fogColor)
 void 
 EnvironmentContext::SetFogDistances(const float nearFog, const float farFog)
 {
-    envState.fogDistances[0] = nearFog;
-    envState.fogDistances[1] = farFog;
+    envState.fog.start = nearFog;
+    envState.fog.end = farFog;
 }
 
 //------------------------------------------------------------------------------
@@ -388,6 +401,60 @@ bool
 EnvironmentContext::GetFilmicToneMapping()
 {
     return envState.filmicToneMapping;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetToneMapping(const bool toneMapping)
+{
+    envState.toneMapping = toneMapping;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+EnvironmentContext::GetToneMapping()
+{
+    return envState.toneMapping;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetOutline(const Outline& outline)
+{
+    envState.outline = outline;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+const EnvironmentContext::Outline&
+EnvironmentContext::GetOutline()
+{
+    return envState.outline;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetDistanceFog(const DistanceFog& fog)
+{
+    envState.fog = fog;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+const EnvironmentContext::DistanceFog&
+EnvironmentContext::GetDistanceFog()
+{
+    return envState.fog;
 }
 
 //------------------------------------------------------------------------------

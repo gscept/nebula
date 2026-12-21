@@ -347,7 +347,8 @@ MaterialLoader::Setup()
         LoadTexture(reader, CoreGraphics::FlatNormal2D, "normalTexture", tag.Value(), material.normalTexture, materialLoaderState.GLTFMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::DefaultMaterial2D, "metallicRoughnessTexture", tag.Value(), material.metallicRoughnessTexture, materialLoaderState.GLTFMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::White2D, "emissiveTexture", tag.Value(), material.emissiveTexture, materialLoaderState.GLTFMaterials.dirty, &material, sizeof(material), mat);
-        LoadTexture(reader, CoreGraphics::Black2D, "occlusionTexture", tag.Value(), material.occlusionTexture, materialLoaderState.GLTFMaterials.dirty, &material, sizeof(material), mat);
+        // glTF: no occlusion texture means nothing is occluded. Black would take away all of the sky light
+        LoadTexture(reader, CoreGraphics::White2D, "occlusionTexture", tag.Value(), material.occlusionTexture, materialLoaderState.GLTFMaterials.dirty, &material, sizeof(material), mat);
         LoadVec4(reader, "baseColorFactor", material.baseColorFactor, Math::vec4(1));
         LoadVec4(reader, "emissiveFactor", material.emissiveFactor, Math::vec4(1));
         LoadFloat(reader, "metallicFactor", material.metallicFactor, 1);
@@ -364,7 +365,8 @@ MaterialLoader::Setup()
         LoadTexture(reader, CoreGraphics::FlatNormal2D, "normalTexture", tag.Value(), material.normalTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::DefaultMaterial2D, "metallicRoughnessTexture", tag.Value(), material.metallicRoughnessTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::White2D, "emissiveTexture", tag.Value(), material.emissiveTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
-        LoadTexture(reader, CoreGraphics::Black2D, "occlusionTexture", tag.Value(), material.occlusionTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
+        // glTF: no occlusion texture means nothing is occluded. Black would take away all of the sky light
+        LoadTexture(reader, CoreGraphics::White2D, "occlusionTexture", tag.Value(), material.occlusionTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::White2D, "paintedColorTexture", tag.Value(), material.paintedColorTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::FlatNormal2D, "paintedNormalTexture", tag.Value(), material.paintedNormalTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);
         LoadTexture(reader, CoreGraphics::DefaultMaterial2D, "paintedMetallicRoughnessTexture", tag.Value(), material.paintedMetallicRoughnessTexture, materialLoaderState.GLTFVertexBlendMaterials.dirty, &material, sizeof(material), mat);

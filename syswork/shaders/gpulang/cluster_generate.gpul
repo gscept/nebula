@@ -20,9 +20,10 @@ csClusterAABB() void
 
     if index1D >= ClusterUniforms.NumCells.x * ClusterUniforms.NumCells.y * ClusterUniforms.NumCells.z { return; }
 
-    // Calculate near and far plane in the XY plane, offset at our Z offset
-    const nearPlane  = f32x4(0, 0, 1.0f, -ViewConstants.FocalLengthNearFar.z * pow(ClusterUniforms.ZDistribution, index3D.z / f32(ClusterUniforms.NumCells.z)));
-    const farPlane   = f32x4(0, 0, 1.0f, -ViewConstants.FocalLengthNearFar.z * pow(ClusterUniforms.ZDistribution, (index3D.z + 1) / f32(ClusterUniforms.NumCells.z)));
+    // Calculate near and far plane in the XY plane, offset at our Z offset. The slices start at the clusters' near
+    // plane, which CalculateClusterIndex looks them up with, not at the camera's
+    const nearPlane  = f32x4(0, 0, 1.0f, -ClusterUniforms.ZNear * pow(ClusterUniforms.ZDistribution, index3D.z / f32(ClusterUniforms.NumCells.z)));
+    const farPlane   = f32x4(0, 0, 1.0f, -ClusterUniforms.ZNear * pow(ClusterUniforms.ZDistribution, (index3D.z + 1) / f32(ClusterUniforms.NumCells.z)));
 
     // Transform the corners to view space
     const minCorner = PixelToView(index3D.xy * f32x2(ClusterUniforms.BlockSize) * ClusterUniforms.InvFramebufferDimensions, 1, ViewConstants.InvProjection);
