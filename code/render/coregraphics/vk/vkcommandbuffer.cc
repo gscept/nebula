@@ -170,7 +170,9 @@ CreateCmdBuffer(const CmdBufferCreateInfo& info)
     commandBuffers.Set<CmdBuffer_VkCommandPool>(id, pool);
     commandBuffers.Set<CmdBuffer_VkDevice>(id, dev);
     commandBuffers.Set<CmdBuffer_Usage>(id, info.usage);
+#if NEBULA_ENABLE_PROFILING
     commandBuffers.Set<CmdBuffer_RecordsMarkers>(id, info.queryTypes != 0);
+#endif
 
     QueryBundle& queryBundles = commandBuffers.Get<CmdBuffer_Query>(id);
 
@@ -250,12 +252,12 @@ DestroyCmdBuffer(const CmdBufferId id)
 {
     __Lock(commandBuffers, id.id);
 
-#if NEBULA_ENABLE_PROFILING
     QueryBundle& queryBundles = commandBuffers.Get<CmdBuffer_Query>(id.id);
     queryBundles.chunks[0].Clear();
     queryBundles.chunks[1].Clear();
     queryBundles.chunks[2].Clear();
 
+#if NEBULA_ENABLE_PROFILING
     CmdBufferMarkerBundle& markers = commandBuffers.Get<CmdBuffer_ProfilingMarkers>(id.id);
     markers.markerStack.Clear();
     markers.finishedMarkers.Clear();
@@ -281,12 +283,12 @@ DeferredDestroyCmdBuffer(const CmdBufferId id)
 {
     __Lock(commandBuffers, id.id);
 
-#if NEBULA_ENABLE_PROFILING
     QueryBundle& queryBundles = commandBuffers.Get<CmdBuffer_Query>(id.id);
     queryBundles.chunks[0].Clear();
     queryBundles.chunks[1].Clear();
     queryBundles.chunks[2].Clear();
 
+#if NEBULA_ENABLE_PROFILING
     CmdBufferMarkerBundle& markers = commandBuffers.Get<CmdBuffer_ProfilingMarkers>(id.id);
     markers.markerStack.Clear();
     markers.finishedMarkers.Clear();

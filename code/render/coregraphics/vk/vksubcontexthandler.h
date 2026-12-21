@@ -97,9 +97,7 @@ public:
         CoreGraphics::QueueType type
         , VkCommandBuffer cmds
         , Util::Array<CoreGraphics::SubmissionWaitEvent, 8> waitEvents
-#if NEBULA_GRAPHICS_DEBUG
         , const char* name = nullptr
-#endif
     );
 
     /// append submissions to context to execute later, supports waiting for a queue
@@ -107,9 +105,7 @@ public:
         CoreGraphics::QueueType type
         , Util::Array<VkCommandBuffer, 16> cmds
         , Util::Array<CoreGraphics::SubmissionWaitEvent, 8> waitEvents
-#if NEBULA_GRAPHICS_DEBUG
         , const char* name = nullptr
-#endif
     );
     /// Gets the next submission id for a specific queue
     uint64_t GetNextTimelineIndex(CoreGraphics::QueueType type);

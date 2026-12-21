@@ -100,9 +100,9 @@ struct GraphicsDeviceState : CoreGraphics::GraphicsDeviceState
         Util::Array<Util::Tuple<VkDevice, VkBuffer>> buffers;
         Util::Array<Util::Tuple<VkDevice, VkCommandPool, VkCommandBuffer
             #if NEBULA_GRAPHICS_DEBUG
-            , Util::Array<NvidiaAftermathCheckpoint
+            , Util::Array<NvidiaAftermathCheckpoint>
             #endif
-            >>> commandBuffers;
+            >> commandBuffers;
         Util::Array<Util::Tuple<VkDevice, VkCommandPool>> commandPools;
         Util::Array<Util::Tuple<VkDevice, CoreGraphics::ResourceTableLayoutId, VkDescriptorPool, VkDescriptorSet, IndexT>> resourceTables;
         Util::Array<Util::Tuple<VkDevice, VkDescriptorPool>> descriptorPools;
@@ -1177,7 +1177,9 @@ CreateGraphicsDevice(const GraphicsDeviceCreateInfo& info)
                 prios.Begin()
             });
     }
+#if NEBULA_ENABLE_PROFILING
     state.frameProfilingMarkers.Resize(CoreGraphics::QueueType::NumQueueTypes);
+#endif
 
     // get physical device features
     //VkPhysicalDeviceFeatures features;
@@ -1820,9 +1822,7 @@ SubmitCommandBuffers(
     const Util::Array<CoreGraphics::CmdBufferId, 8>& cmds
     , CoreGraphics::QueueType type
     , Util::Array<CoreGraphics::SubmissionWaitEvent, 8> waitEvents
-#if NEBULA_GRAPHICS_DEBUG
     , const char* name
-#endif
 )
 {
     // Append submission
@@ -1837,9 +1837,7 @@ SubmitCommandBuffers(
         type
         , vkBufs
         , waitEvents
-#if NEBULA_GRAPHICS_DEBUG
         , name
-#endif
     );
     ret.queue = type;
 
@@ -2183,8 +2181,10 @@ DelayedDeleteCommandBuffer(const CoreGraphics::CmdBufferId id)
     VkCommandBuffer buf = CmdBufferGetVk(id);
 #if NEBULA_GRAPHICS_DEBUG
     Util::Array<NvidiaAftermathCheckpoint> checkpoints = CmdBufferMoveVkNvCheckpoints(id);
-#endif
     state.pendingDeletes[state.currentBufferedFrameIndex].commandBuffers.Append(Util::MakeTuple(dev, pool, buf, std::move(checkpoints)));
+#else
+    state.pendingDeletes[state.currentBufferedFrameIndex].commandBuffers.Append(Util::MakeTuple(dev, pool, buf));
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -2582,6 +2582,7 @@ NewFrame()
     }
     waitEventsThisFrame.Clear();
 
+#if NEBULA_ENABLE_PROFILING
     // Go through the query timestamp results and set the time in the markers
     for (IndexT queue = 0; queue < QueueType::NumQueueTypes; queue++)
     {
@@ -2612,6 +2613,7 @@ NewFrame()
             CoreGraphics::BufferUnmap(buf);
         }
     }
+#endif
 
     // Cleanup resources
     Vulkan::ClearPending();

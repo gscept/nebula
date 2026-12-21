@@ -93,9 +93,7 @@ public:
         , const CoreGraphics::MeshId mesh
         , const IndexT primitiveGroup
         , const Graphics::StageMask stageMask = Graphics::PRIMARY_STAGE_MASK | Graphics::SHADOW_STAGE_MASK
-#if NEBULA_GRAPHICS_DEBUG
         , const Util::String debugName = ""
-#endif
     );
     /// Setup with a list of meshes, materials, bounding boxes and transforms
     static void Setup(
@@ -105,9 +103,7 @@ public:
         , const Util::Array<Materials::MaterialId>& materials
         , const Util::Array<IndexT>& primitiveGroups
         , const Graphics::StageMask stageMask = Graphics::PRIMARY_STAGE_MASK | Graphics::SHADOW_STAGE_MASK
-#if NEBULA_GRAPHICS_DEBUG
         , const Util::String debugName = ""
-#endif
     );
 
     /// change model for existing entity

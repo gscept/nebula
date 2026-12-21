@@ -290,7 +290,6 @@ GraphicsServer::Close()
     this->shaderServer = nullptr;
 
     this->displayDevice->Close();
-    this->displayDevice = nullptr;
 
     this->timer->StopTime();
     this->timer = nullptr;
@@ -303,7 +302,13 @@ GraphicsServer::Close()
     Resources::ResourceServer::Instance()->DeregisterStreamLoader("n3", this->modelLoader);
 
     if (this->graphicsDevice)
+    {
         CoreGraphics::DestroyGraphicsDevice();
+    }
+
+    // the last reference ends the connection to the window system, which the Vulkan instance and the last pending
+    // swapchains still use while they are destroyed
+    this->displayDevice = nullptr;
 }
 
 //------------------------------------------------------------------------------

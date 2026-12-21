@@ -192,6 +192,7 @@ ClusterContext::UpdateResources(const Graphics::FrameContext& ctx)
     state.uploadedNumClusters[ctx.bufferIndex] = state.clusterDimensions[0] * state.clusterDimensions[1] * state.clusterDimensions[2];
 }
 
+#ifndef PUBLIC_BUILD
 //------------------------------------------------------------------------------
 /**
 */
@@ -199,6 +200,7 @@ void
 ClusterContext::OnRenderDebug(uint32_t flags)
 {
 }
+#endif
 
 //------------------------------------------------------------------------------
 /**

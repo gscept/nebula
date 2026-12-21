@@ -892,6 +892,7 @@ PosixFSWrapper::GetHomeDirectory()
         // not in normal home:bin/posix directory structure, 
         // use the exe's directory as home path
         String homePath = pathToExe.ExtractDirName();
+        homePath.TrimRight("/");
         return String("file:///") + homePath;
     }
 }

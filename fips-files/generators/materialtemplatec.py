@@ -3,7 +3,7 @@ import sjson
 import ntpath
 import subprocess
 from pathlib import Path
-Version = 1
+Version = 2
 
 import sys
 if __name__ == '__main__':
@@ -204,13 +204,13 @@ class MaterialTemplateDefinition:
                     ret += '''\tstatic constexpr MaterialTemplateTexture __{} = 
                         MaterialTemplateTexture{{
                             .bindlessOffset = {},
-                            .resource = "{}"
+                            .resource = "{}",
+                            .hashedName = "{}"_hash
                 #ifdef WITH_NEBULA_EDITOR
                             , .desc = {},
-                            .hashedName = "{}"_hash,
                             .textureIndex = {}
                 #endif
-                        }};\n'''.format(v.name, 'MaterialInterfaces::{}Material_{}_Offset'.format(self.interface.name, v.name) if v.type == 'textureHandle' else '0xFFFFFFFF', v.default, 'nullptr' if len(v.desc) == 0 else '"{}"'.format(v.desc), v.name, texCounter)
+                        }};\n'''.format(v.name, 'MaterialInterfaces::{}Material_{}_Offset'.format(self.interface.name, v.name) if v.type == 'textureHandle' else '0xFFFFFFFF', v.default, v.name, 'nullptr' if len(v.desc) == 0 else '"{}"'.format(v.desc), texCounter)
                     texCounter += 1
                 else:
                     typeStr, accessorStr, varStr = TypeToString(v.type, v.edit, v.default)
@@ -263,9 +263,7 @@ class MaterialTemplateDefinition:
                     numConstants += 1
                     table = 'textures'
 
-                func += '#ifdef WITH_NEBULA_EDITOR\n'
                 func += '\tthis->entry.{}ByHash.Add("{}"_hash, &this->__{});\n'.format(table, var.name, var.name)
-                func += '#endif\n'
                 func += '\tthis->entry.{}.Add("{}", &this->__{});\n'.format(table, var.name, var.name)
                 if var.type == "texture2d":
                     defList.append('&this->__{}'.format(var.name))

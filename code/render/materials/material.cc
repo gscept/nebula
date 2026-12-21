@@ -330,13 +330,14 @@ MaterialSetConstants(const MaterialId mat, const void* data, const uint size)
     CoreGraphics::BufferUpdate(buf, data, size);
     CoreGraphics::BufferFlush(buf);
 
-    IndexT materialBufferBinding = Materials::MaterialGetBufferBinding(mat);
+#ifdef WITH_NEBULA_EDITOR
     const MaterialBindlessBufferBinding& bindlessBinding = Materials::MaterialGetBindlessForEditor(mat);
     if (bindlessBinding.buffer != nullptr)
     {
         memcpy(bindlessBinding.buffer, data, size);
         *bindlessBinding.dirtyFlag = true;
     }
+#endif
 }
 
 //------------------------------------------------------------------------------

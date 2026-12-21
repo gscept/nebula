@@ -542,7 +542,6 @@ using namespace Vulkan;
 //------------------------------------------------------------------------------
 /**
 */
-#ifdef WITH_NEBULA_EDITOR
 const Util::Array<CoreGraphics::WindowId>&
 WindowGetCreated()
 {
@@ -550,7 +549,6 @@ WindowGetCreated()
 }
 
 Util::Array<CoreGraphics::WindowId> TrackedWindows;
-#endif
 
 //------------------------------------------------------------------------------
 /**
@@ -563,9 +561,7 @@ CreateMainWindow(const WindowCreateInfo& info)
     CoreGraphics::WindowTakeFocus(MainWindow);
     FocusWindow = MainWindow;
 
-#ifdef WITH_NEBULA_EDITOR
     TrackedWindows.Append(MainWindow);
-#endif
 
     return MainWindow;
 }
@@ -578,9 +574,7 @@ CreateWindow(const WindowCreateInfo& info)
 {
     WindowId ret = GLFW::InternalSetupFunction(info);
 
-#ifdef WITH_NEBULA_EDITOR
     TrackedWindows.Append(ret);
-#endif
 
     return ret;
 }
@@ -601,9 +595,7 @@ DestroyWindow(const WindowId id)
     // close event
     GLFW::GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(DisplayEvent::WindowClose, id));
 
-#ifdef WITH_NEBULA_EDITOR
     TrackedWindows.EraseIndex(TrackedWindows.FindIndex(id));
-#endif
 
     glfwWindowAllocator.Dealloc(id.id);
 }

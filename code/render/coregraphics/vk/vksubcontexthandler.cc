@@ -132,9 +132,7 @@ VkSubContextHandler::AppendSubmissionTimeline(
     CoreGraphics::QueueType type
     , VkCommandBuffer cmds
     , Util::Array<CoreGraphics::SubmissionWaitEvent, 8> waitEvents
-#if NEBULA_GRAPHICS_DEBUG
     , const char* name
-#endif
 )
 {
     Threading::CriticalScope _0(&this->submissionLock);
@@ -176,9 +174,7 @@ VkSubContextHandler::AppendSubmissionTimeline(
     CoreGraphics::QueueType type
     , Util::Array<VkCommandBuffer, 16> cmds
     , Util::Array<CoreGraphics::SubmissionWaitEvent, 8> waitEvents
-#if NEBULA_GRAPHICS_DEBUG
     , const char* name
-#endif
 )
 {
     n_assert(!cmds.IsEmpty());

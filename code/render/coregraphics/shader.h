@@ -83,9 +83,8 @@ const ShaderId CreateShader(const GPULangShaderCreateInfo& info);
 /// Destroy shader
 void DestroyShader(const ShaderId id);
 
-#if WITH_NEBULA_EDITOR
+/// Reload shader in place, keeps the old one if the new one can't be used
 bool ReloadShader(const ShaderId id, const GPULangShaderCreateInfo& info);
-#endif
 
 /// get shader by name
 const ShaderId ShaderGet(const Resources::ResourceName& name);

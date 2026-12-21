@@ -40,18 +40,23 @@
 #define N_BUDGET_COUNTER_INCR(name, value) Profiling::ProfilingBudgetIncreaseCounter(name, value);
 #define N_BUDGET_COUNTER_DECR(name, value) Profiling::ProfilingBudgetDecreaseCounter(name, value);
 #define N_BUDGET_COUNTER_RESET(name) Profiling::ProfilingBudgetResetCounter(name);
-#define N_DECLARE_COUNTER(name, label)  static const char* name = #label;
 #else
 #define N_SCOPE(name, cat)
 #define N_SCOPE_DYN(str, cat)
 #define N_SCOPE_ACCUM(name, cat)
 #define N_SCOPE_DYN_ACCUM(name, cat)
 #define N_MARKER_BEGIN(name, cat)
+#define N_MARKER_DYN_BEGIN(str, cat)
 #define N_MARKER_END()
 #define N_COUNTER_INCR(name, value)
 #define N_COUNTER_DECR(name, value)
-#define N_DECLARE_COUNTER(name, label)
+#define N_BUDGET_COUNTER_SETUP(name, budget)
+#define N_BUDGET_COUNTER_INCR(name, value)
+#define N_BUDGET_COUNTER_DECR(name, value)
+#define N_BUDGET_COUNTER_RESET(name)
 #endif
+// also without profiling, code keeps the names of counters around
+#define N_DECLARE_COUNTER(name, label)  [[maybe_unused]] static const char* name = #label;
 
 namespace Profiling
 {

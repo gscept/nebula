@@ -1782,6 +1782,7 @@ LightContext::Dealloc(Graphics::ContextEntityId id)
     genericLightAllocator.Dealloc(id.id);
 }
 
+#ifndef PUBLIC_BUILD
 //------------------------------------------------------------------------------
 /**
 */
@@ -1881,4 +1882,5 @@ LightContext::OnRenderDebug(uint32_t flags)
         }
     }
 }
+#endif
 } // namespace Lighting

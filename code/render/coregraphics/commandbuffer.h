@@ -104,18 +104,14 @@ ID_24_8_TYPE(CmdBufferPoolId);
 
 struct CmdBufferPoolCreateInfo
 {
-#if NEBULA_GRAPHICS_DEBUG
-    const char* name;
-#endif
+    const char* name;       // only used with NEBULA_GRAPHICS_DEBUG
     CoreGraphics::QueueType queue;
     bool resetable : 1;     // Allow buffers created from this pool to be resetable
     bool shortlived : 1;    // Hint if the buffers allocated from this pool will be short lived
     
     CmdBufferPoolCreateInfo()
         : 
-        #if NEBULA_GRAPHICS_DEBUG
         name(nullptr),
-        #endif
         queue(CoreGraphics::InvalidQueueType),
         resetable(false),
         shortlived(false)
@@ -134,18 +130,14 @@ struct CmdBufferCreateInfo
     QueueType usage;
     CmdBufferQueryBits queryTypes;
 
-#if NEBULA_GRAPHICS_DEBUG
-    const char* name;
-#endif
+    const char* name;       // only used with NEBULA_GRAPHICS_DEBUG
 
     CmdBufferCreateInfo()
         : subBuffer(false)
         , pool(InvalidCmdBufferPoolId)
         , usage(QueueType::GraphicsQueueType)
         , queryTypes(CmdBufferQueryBits::Timestamps)
-#if NEBULA_GRAPHICS_DEBUG
         , name(nullptr)
-#endif
     {};
 };
 

@@ -162,7 +162,7 @@ struct GraphicsDeviceState
     _declare_counter(GraphicsDeviceNumPrimitives);
     _declare_counter(GraphicsDeviceNumDrawCalls);
 
-#ifdef NEBULA_ENABLE_PROFILING
+#if NEBULA_ENABLE_PROFILING
     Util::FixedArray<Util::Array<FrameProfilingMarker>> frameProfilingMarkers;
 #endif //NEBULA_ENABLE_PROFILING
 };
@@ -216,9 +216,7 @@ SubmissionWaitEvent SubmitCommandBuffers(
     const Util::Array<CoreGraphics::CmdBufferId, 8>& cmds
     , CoreGraphics::QueueType type
     , Util::Array<CoreGraphics::SubmissionWaitEvent, 8> waitEvents = nullptr
-#if NEBULA_GRAPHICS_DEBUG
     , const char* name = nullptr
-#endif
 );
 /// Submits a command buffer immediately
 void SubmitCommandBufferImmediate(
@@ -373,6 +371,11 @@ void QueueBeginMarker(const CoreGraphics::QueueType queue, const Math::vec4& col
 void QueueEndMarker(const CoreGraphics::QueueType queue);
 /// insert marker
 void QueueInsertMarker(const CoreGraphics::QueueType queue, const Math::vec4& color, const char* name);
+#else
+template<typename OBJECT_ID_TYPE> inline void ObjectSetName(const OBJECT_ID_TYPE id, const char* name) {}
+inline void QueueBeginMarker(const CoreGraphics::QueueType queue, const Math::vec4& color, const char* name) {}
+inline void QueueEndMarker(const CoreGraphics::QueueType queue) {}
+inline void QueueInsertMarker(const CoreGraphics::QueueType queue, const Math::vec4& color, const char* name) {}
 #endif
 
 //------------------------------------------------------------------------------

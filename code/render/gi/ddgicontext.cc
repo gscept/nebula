@@ -634,7 +634,9 @@ DDGIContext::UpdateActiveVolumes(const Graphics::ViewId view, const Graphics::Fr
     float budget = Math::clamp(projectSettings.gi_settings->update_budget, 0.01f, 1.0f);
 
     state.volumesToUpdate.Clear();
+#ifndef PUBLIC_BUILD
     state.volumesToDraw.Clear();
+#endif
 
     state.elapsedTime += ctx.frameTime;
     bool updateThisFrame = true;
