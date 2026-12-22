@@ -187,7 +187,7 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
     D.store(tickParams.D);
     E.store(tickParams.E);
 
-    float thetaS = Math::acos(Math::dot3(sunDir, Math::vec4(0, 1, 0, 0)));
+    float thetaS = Math::acos(Math::clamp(Math::dot3(sunDir, Math::vec4(0, 1, 0, 0)), -1.0f, 1.0f));
     Z = CalculateZenithLuminanceYxy(envState.skyTurbidity, thetaS);
     Z.store(tickParams.Z);
 

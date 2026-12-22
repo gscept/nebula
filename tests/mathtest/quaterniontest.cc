@@ -223,6 +223,12 @@ QuaternionTest::Run()
 	q0 = ln(q0);
 	VERIFY(quaternionequal(q0, quat(0.200991f, 0.401982f, 0.602974f, 0.0f)));
 
+	// w can round to just above 1
+	q0 = quat(0.0f, 0.0f, 0.0f, 1.0000001f);
+	to_axisangle(q0, outAxis, outAngle);
+	VERIFY(scalarequal(outAngle, 0.0f));
+	VERIFY(quaternionequal(ln(q0), quat(0.0f, 0.0f, 0.0f, 0.0f)));
+
 	// todo barycentric
 }
 

@@ -583,33 +583,14 @@ hermite(const vec4& v1, const vec4& t1, const vec4& v2, const vec4& t2, scalar s
 __forceinline scalar
 angle(const vec4& v0, const vec4& v1)
 {
+    const scalar lengths = length3(v0) * length3(v1);
 
-    __m128 l0 = _mm_mul_ps(v0.vec, v0.vec);
-    l0 = _mm_add_ps(_mm_shuffle_ps(l0, l0, _MM_SHUFFLE(0, 0, 0, 0)),
-        _mm_add_ps(_mm_shuffle_ps(l0, l0, _MM_SHUFFLE(1, 1, 1, 1)), _mm_shuffle_ps(l0, l0, _MM_SHUFFLE(2, 2, 2, 2))));
-
-    __m128 l1 = _mm_mul_ps(v1.vec, v1.vec);
-    l1 = _mm_add_ps(_mm_shuffle_ps(l1, l1, _MM_SHUFFLE(0, 0, 0, 0)),
-        _mm_add_ps(_mm_shuffle_ps(l1, l1, _MM_SHUFFLE(1, 1, 1, 1)), _mm_shuffle_ps(l1, l1, _MM_SHUFFLE(2, 2, 2, 2))));
-
-    __m128 l = _mm_shuffle_ps(l0, l1, _MM_SHUFFLE(0, 0, 0, 0));
-    l = _mm_rsqrt_ps(l);
-    l = _mm_mul_ss(_mm_shuffle_ps(l, l, _MM_SHUFFLE(0, 0, 0, 0)), _mm_shuffle_ps(l, l, _MM_SHUFFLE(1, 1, 1, 1)));
-
-
-    __m128 dot = _mm_mul_ps(v0.vec, v1.vec);
-    dot = _mm_add_ps(_mm_shuffle_ps(dot, dot, _MM_SHUFFLE(0, 0, 0, 0)),
-        _mm_add_ps(_mm_shuffle_ps(dot, dot, _MM_SHUFFLE(1, 1, 1, 1)),
-            _mm_add_ps(_mm_shuffle_ps(dot, dot, _MM_SHUFFLE(2, 2, 2, 2)), _mm_shuffle_ps(dot, dot, _MM_SHUFFLE(3, 3, 3, 3)))));
-
-    dot = _mm_mul_ss(dot, l);
-
-    dot = _mm_max_ss(dot, _minus1);
-    dot = _mm_min_ss(dot, _plus1);
-
-    scalar cangle;
-    _mm_store_ss(&cangle, dot);
-    return Math::acos(cangle);
+    // a vector without a length has no direction to measure from
+    if (lengths == 0.0f)
+    {
+        return 0.0f;
+    }
+    return Math::acos(Math::clamp(dot3(v0, v1) / lengths, -1.0f, 1.0f));
 }
 
 //------------------------------------------------------------------------------
@@ -656,7 +637,11 @@ clamp(const vec4& clamp, const vec4& min, const vec4& max)
 __forceinline vec4
 normalize(const vec4& v)
 {
-    if (v == vec4(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq(v) == 0.0f)
+    {
+        return v;
+    }
     return _mm_div_ps(v.vec, _mm_sqrt_ps(_mm_dp_ps(v.vec, v.vec, 0xFF)));
 }
 
@@ -666,7 +651,11 @@ normalize(const vec4& v)
 __forceinline vec4
 normalizeapprox(const vec4& v)
 {
-    if (v == vec4(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq(v) == 0.0f)
+    {
+        return v;
+    }
     return _mm_mul_ps(v.vec, _mm_rsqrt_ps(_mm_dp_ps(v.vec, v.vec, 0xFF)));
 }
 
@@ -676,7 +665,11 @@ normalizeapprox(const vec4& v)
 __forceinline vec4
 normalize3(const vec4& v)
 {
-    if (v == vec4(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq3(v) == 0.0f)
+    {
+        return v;
+    }
     __m128 t = _mm_div_ps(v.vec, _mm_sqrt_ps(_mm_dp_ps(v.vec, v.vec, 0x77)));
     return _mm_insert_ps(t, v.vec, 0xF0);
 }
@@ -687,7 +680,11 @@ normalize3(const vec4& v)
 __forceinline vec4
 normalize3approx(const vec4& v)
 {
-    if (v == vec4(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq3(v) == 0.0f)
+    {
+        return v;
+    }
     __m128 t = _mm_mul_ps(v.vec, _mm_rsqrt_ps(_mm_dp_ps(v.vec, v.vec, 0x77)));
     return _mm_insert_ps(t, v.vec, 0xF0);
 }
@@ -850,7 +847,7 @@ nearequal(const vec4& v0, const vec4& v1, const vec4& epsilon)
 __forceinline vec4
 less(const vec4& v0, const vec4& v1)
 {
-    return _mm_min_ps(_mm_cmplt_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmplt_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
@@ -859,7 +856,7 @@ less(const vec4& v0, const vec4& v1)
 __forceinline vec4
 greater(const vec4& v0, const vec4& v1)
 {
-    return _mm_min_ps(_mm_cmpgt_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmpgt_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
@@ -868,7 +865,7 @@ greater(const vec4& v0, const vec4& v1)
 __forceinline vec4
 equal(const vec4& v0, const vec4& v1)
 {
-    return _mm_min_ps(_mm_cmpeq_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmpeq_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------

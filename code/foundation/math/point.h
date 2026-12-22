@@ -482,7 +482,7 @@ nearequal(const point& v0, const point& v1, float epsilon)
 __forceinline point
 less(const point& v0, const point& v1)
 {
-    return _mm_min_ps(_mm_cmplt_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmplt_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
@@ -491,7 +491,7 @@ less(const point& v0, const point& v1)
 __forceinline point
 greater(const point& v0, const point& v1)
 {
-    return _mm_min_ps(_mm_cmpgt_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmpgt_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
@@ -500,7 +500,7 @@ greater(const point& v0, const point& v1)
 __forceinline point
 equal(const point& v0, const point& v1)
 {
-    return _mm_min_ps(_mm_cmpeq_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmpeq_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------

@@ -480,7 +480,7 @@ bbox::clipstatus(const vec4* x_columns, const vec4* y_columns, const vec4* z_col
     const vec4 xRightFlags = vec4(ClipRight);
     const vec4 yBottomFlags = vec4(ClipBottom);
     const vec4 yTopFlags = vec4(ClipTop);
-    const vec4 zFarFlags = vec4(ClipFar);
+    const vec4 zFarFlags = isOrtho ? vec4(0.0f) : vec4(ClipFar);
     const vec4 zNearFlags = vec4(ClipNear);
 
     // check two loops of points arranged as xxxx yyyy zzzz

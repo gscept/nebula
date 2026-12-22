@@ -539,6 +539,8 @@ GameServer::SetupEmptyWorld(World* world)
 void
 GameServer::CleanupWorld(World* world)
 {
+    // make sure staged components are cleaned up
+    world->ExecuteAddComponentCommands();
     Game::GameServer::Instance()->NotifyBeforeCleanup(world);
     world->Reset();
 }

@@ -290,6 +290,19 @@ print(v2);
     VERIFY(v0 == vec3(2.0f, 3.0f, 4.0f));
     v0 = floor(v1);
     VERIFY(v0 == vec3(1.0f, 2.0f, 3.0f));
+
+    // nearequal needs all components to match
+    VERIFY(nearequal(vec3(1.0f, 1.0f, 1.0f), vec3(1.0f, 1.0f, 1.0005f), 0.001f));
+    VERIFY(!nearequal(vec3(1.0f, 2.0f, 2.0f), vec3(1.0f, 1.0f, 1.0f), 0.001f));
+
+    // angle with different lengths, and without a length
+    VERIFY(scalarequal(angle(vec3(2.0f, 0.0f, 0.0f), vec3(1.0f, 1.0f, 0.0f)), N_PI * 0.25f));
+    VERIFY(scalarequal(angle(vec3(2.0f, 0.0f, 0.0f), vec3(-3.0f, 0.0f, 0.0f)), N_PI));
+    VERIFY(angle(vec3(0.0f, 0.0f, 0.0f), vec3(1.0f, 0.0f, 0.0f)) == 0.0f);
+
+    // the squared length of this one is 0
+    v0.set(1.0e-25f, 0.0f, 0.0f);
+    VERIFY(normalize(v0) == v0);
 }
 
 }

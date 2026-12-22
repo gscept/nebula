@@ -380,12 +380,13 @@ ln(const quat& q)
 {
     quat ret;
 
-    scalar a = Math::acos(q.w);
-    scalar isina = 1.0f / Math::sin(a);
+    // rounding can leave the w of a normalized quaternion just outside of what acos() answers for
+    scalar a = Math::acos(Math::clamp(q.w, -1.0f, 1.0f));
+    scalar sina = Math::sin(a);
 
-    scalar aisina = a * isina;
-    if (isina > 0)
+    if (sina > 0.0f)
     {
+        scalar aisina = a / sina;
         vec3 mul(aisina, aisina, aisina);
         ret = vec4(vec3(q.vec) * mul, 0.0f);
     }
@@ -536,7 +537,8 @@ to_axisangle(const quat& q, vec4& outAxis, scalar& outAngle)
 {
     outAxis = q.vec;
     outAxis.w = 0;
-    outAngle = 2.0f * Math::acos(q.w);
+    // rounding can leave the w of a normalized quaternion just outside of what acos() answers for
+    outAngle = 2.0f * Math::acos(Math::clamp(q.w, -1.0f, 1.0f));
     outAxis.w = 0.0f;
 }
 
