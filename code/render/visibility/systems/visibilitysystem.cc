@@ -25,12 +25,13 @@ VisibilitySystem::~VisibilitySystem()
 /**
 */
 void
-VisibilitySystem::PrepareObservers(const Math::mat4* transforms, const bool* orthoFlags, const Graphics::StageMask* stages, Util::Array<Math::ClipStatus::Type>* results, const SizeT count)
+VisibilitySystem::PrepareObservers(const Math::mat4* transforms, const Util::Array<Math::mat4>* additionalTransforms, const bool* orthoFlags, const Graphics::StageMask* stages, Util::Array<Math::ClipStatus::Type>* results, const SizeT count)
 {
     this->obs.completionCounters.Resize(count);
     for (auto& counter : this->obs.completionCounters)
         counter = 0;
     this->obs.transforms = transforms;
+    this->obs.additionalTransforms = additionalTransforms;
     this->obs.isOrtho = orthoFlags;
     this->obs.stages = stages;
     this->obs.results = results;

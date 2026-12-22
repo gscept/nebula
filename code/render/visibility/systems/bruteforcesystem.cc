@@ -72,6 +72,8 @@ BruteforceSystem::Run(const Threading::Interlocked::AtomicCounter* previousSyste
                 , observerStage = this->obs.stages[i]
                 , entityStages = this->ent.stages
                 , clipStatuses = this->obs.results[i].Begin()
+                , additionalTransforms = this->obs.additionalTransforms[i].ConstBegin()
+                , numAdditionalTransforms = this->obs.additionalTransforms[i].Size()
                 , colX, colY, colZ, colW
             ]
         (SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset)
@@ -103,6 +105,12 @@ BruteforceSystem::Run(const Threading::Interlocked::AtomicCounter* previousSyste
                 // Run bounding box check and store output in clip statuses, if clip status is still outside
                 if (clipStatuses[index] == Math::ClipStatus::Outside)
                     clipStatuses[index] = boundingBoxes[objectId].clipstatus(colX, colY, colZ, colW, isOrtho);
+
+                // What the transform doesn't see may still be in one of the others
+                for (IndexT j = 0; j < numAdditionalTransforms && clipStatuses[index] == Math::ClipStatus::Outside; j++)
+                {
+                    clipStatuses[index] = boundingBoxes[objectId].clipstatus(additionalTransforms[j], isOrtho);
+                }
             }
         }
         , this->ent.count

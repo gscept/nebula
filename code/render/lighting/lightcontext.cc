@@ -776,6 +776,16 @@ LightContext::GetObserverTransform(const Graphics::GraphicsEntityId id)
 //------------------------------------------------------------------------------
 /**
 */
+const Util::Array<Math::mat4>&
+LightContext::GetObserverViewTransforms(const Graphics::GraphicsEntityId id)
+{
+    const Ids::Id32 cid = shadowCasterIndexMap[id.id];
+    return shadowCasterAllocator.Get<ShadowCaster_ViewTransforms>(cid);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 const void
 LightContext::SetPosition(const Graphics::GraphicsEntityId id, const Math::point& position)
 {
@@ -1209,6 +1219,18 @@ LightContext::OnPrepareView(const Graphics::ViewId view, const Graphics::FrameCo
                     Ids::Id32 ctxId = shadowCasterIndexMap[observers[j]];
 
                     shadowCasterAllocator.Set<ShadowCaster_Transform>(ctxId, viewProjections[j]);
+
+                    // The cascades follow the camera of the view, but every view draws them from the same culled list,
+                    // so the culling needs the transforms of all the views
+                    Util::Array<Math::mat4>& viewTransforms = shadowCasterAllocator.Get<ShadowCaster_ViewTransforms>(ctxId);
+                    IndexT& viewTransformsFrame = shadowCasterAllocator.Get<ShadowCaster_ViewTransformsFrame>(ctxId);
+                    if (viewTransformsFrame != ctx.frameIndex)
+                    {
+                        viewTransforms.Reset();
+                        viewTransformsFrame = ctx.frameIndex;
+                    }
+                    viewTransforms.Append(viewProjections[j]);
+
                     viewProjections[j].store(&shadowConstants.ShadowViewProjection[ctxId][0][0]);
 
                     float tileScaleX = tiles[j].width() / (float)dims.width;

@@ -44,6 +44,8 @@ fips_dir(editor)
 		graphicseditor.cc
 		graphicsprofilerpanel.h
 		graphicsprofilerpanel.cc
+		framebenchmark.h
+		framebenchmark.cc
 		environmentpanel.h
 		environmentpanel.cc
 		rendersettings.h

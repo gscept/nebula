@@ -100,6 +100,14 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
     observerTransforms.Reset();
     observerTransforms.Resize(observerAllocator.Size());
 
+    // Copied, the views write theirs for the next frame while the visibility jobs still read these
+    static Util::Array<Util::Array<Math::mat4>> additionalTransforms;
+    additionalTransforms.Resize(observerAllocator.Size());
+    for (Util::Array<Math::mat4>& transforms : additionalTransforms)
+    {
+        transforms.Reset();
+    }
+
     IndexT i;
     for (i = 0; i < observerIds.Size(); i++)
     {
@@ -115,8 +123,17 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
             observerTransforms[i] = Graphics::CameraContext::GetViewProjection(id);
             break;
         case Light:
+        {
             observerTransforms[i] = Lighting::LightContext::GetObserverTransform(id);
+
+            // the last one is the observer transform
+            const Util::Array<Math::mat4>& viewTransforms = Lighting::LightContext::GetObserverViewTransforms(id);
+            for (IndexT j = 0; j < viewTransforms.Size() - 1; j++)
+            {
+                additionalTransforms[i].Append(viewTransforms[j]);
+            }
             break;
+        }
         case LightProbe:
             observerTransforms[i] = Graphics::LightProbeContext::GetTransform(id);
             break;
@@ -139,7 +156,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
         for (i = 0; i < ObserverContext::systems.Size(); i++)
         {
             VisibilitySystem* sys = ObserverContext::systems[i];
-            sys->PrepareObservers(observerTransforms.Begin(), observerIsOrthogonal.Begin(), observerStageMasks.Begin(), observerResults.Begin(), observerTransforms.Size());
+            sys->PrepareObservers(observerTransforms.Begin(), additionalTransforms.Begin(), observerIsOrthogonal.Begin(), observerStageMasks.Begin(), observerResults.Begin(), observerTransforms.Size());
         }
     }
 
@@ -626,6 +643,22 @@ ObserverContext::GetVisibilityDrawList(const Graphics::GraphicsEntityId id)
         return nullptr;
     else
         return &observerAllocator.Get<Observer_DrawList>(cid.id);
+}
+
+//------------------------------------------------------------------------------
+/**
+    Only valid between WaitForVisibility and the next RunVisibilityTests, the jobs write the lists in between.
+*/
+SizeT
+ObserverContext::GetStatistics(Util::Array<SizeT>& visibleNodes)
+{
+    visibleNodes.Clear();
+    const Util::Array<VisibilityDrawList>& drawLists = observerAllocator.GetArray<Observer_DrawList>();
+    for (const VisibilityDrawList& drawList : drawLists)
+    {
+        visibleNodes.Append(drawList.drawPackets.Size());
+    }
+    return ObservableState.visibilityResults.Size();
 }
 
 //------------------------------------------------------------------------------

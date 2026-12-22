@@ -15,6 +15,8 @@ Util::Dictionary<Util::StringAtom, Util::Array<ProfilingScope>> scopesByCategory
 Threading::CriticalSection categoryLock;
 Threading::Interlocked::AtomicCounter ProfilingContextCounter = 0;
 thread_local IndexT ProfilingContextIndex = InvalidIndex;
+std::atomic<bool> profilingEnabled = true;
+static bool profilingEnabledNextFrame = true;
 
 //------------------------------------------------------------------------------
 /**
@@ -22,6 +24,12 @@ thread_local IndexT ProfilingContextIndex = InvalidIndex;
 void 
 ProfilingPushScope(const ProfilingScope& scope)
 {   
+    // markers come here without a scope lock, so they are turned off here
+    if (!profilingEnabled.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+
     n_assert(ProfilingContextIndex != InvalidIndex);
     contextMutexes[ProfilingContextIndex]->Enter();
 
@@ -42,6 +50,12 @@ ProfilingPopScope()
 
     // get thread context
     ProfilingContext& ctx = profilingContexts[ProfilingContextIndex];
+
+    // the marker that ends here was skipped when it began
+    if (ctx.scopes.IsEmpty())
+    {
+        return;
+    }
     ProfilingScope scope = ctx.scopes.Pop();
     
     // add to category lookup
@@ -96,6 +110,17 @@ ProfilingNewFrame()
         profilingContexts[i].topLevelScopes.Clear();
         profilingContexts[i].timer.Reset();
     }
+    profilingEnabled.store(profilingEnabledNextFrame, std::memory_order_relaxed);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The switch happens between two frames, where the main thread has no scope open.
+*/
+void
+ProfilingSetEnabled(bool enabled)
+{
+    profilingEnabledNextFrame = enabled;
 }
 
 //------------------------------------------------------------------------------
@@ -140,7 +165,7 @@ ProfilingGetScopes(Threading::ThreadId thread)
 //------------------------------------------------------------------------------
 /**
 */
-const Util::Array<ProfilingContext>
+const Util::Array<ProfilingContext>&
 ProfilingGetContexts()
 {
     return profilingContextsLastFrame;
@@ -226,7 +251,8 @@ ProfilingBudgetIncreaseCounter(const char* id, uint64_t value)
 {
     IndexT idx = budgetCounters.FindIndex(id);
     n_assert(idx != InvalidIndex);
-    budgetCounters.ValueAtIndex(idx).second += value;
+    // jobs count at the same time, a plain add would lose some of it
+    Threading::Interlocked::Add((int64_t volatile*)&budgetCounters.ValueAtIndex(idx).second, (int64_t)value);
 }
 
 //------------------------------------------------------------------------------
@@ -237,7 +263,7 @@ ProfilingBudgetDecreaseCounter(const char* id, uint64_t value)
 {
     IndexT idx = budgetCounters.FindIndex(id);
     n_assert(idx != InvalidIndex);
-    budgetCounters.ValueAtIndex(idx).second -= value;
+    Threading::Interlocked::Add((int64_t volatile*)&budgetCounters.ValueAtIndex(idx).second, -(int64_t)value);
 }
 
 //------------------------------------------------------------------------------

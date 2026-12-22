@@ -101,6 +101,8 @@ public:
 
     /// get visibility draw list
     static const VisibilityDrawList* GetVisibilityDrawList(const Graphics::GraphicsEntityId id);
+    /// get how many nodes are tested for every observer, and how many each observer saw in the last finished pass
+    static SizeT GetStatistics(Util::Array<SizeT>& visibleNodes);
 
     static Jobs::JobSyncId jobInternalSync;
     static Jobs::JobSyncId jobInternalSync2;

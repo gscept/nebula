@@ -126,6 +126,8 @@ public:
     static const Math::mat4 GetTransform(const Graphics::GraphicsEntityId id);
     /// get the view transform including projections
     static const Math::mat4 GetObserverTransform(const Graphics::GraphicsEntityId id);
+    /// get the transforms the views gave a shadow cascade, the last one is the observer transform. Empty for other lights
+    static const Util::Array<Math::mat4>& GetObserverViewTransforms(const Graphics::GraphicsEntityId id);
 
     /// Set light position
     static const void SetPosition(const Graphics::GraphicsEntityId id, const Math::point& position);
@@ -300,11 +302,15 @@ private:
 
     enum
     {
-        ShadowCaster_Transform
+        ShadowCaster_Transform,
+        ShadowCaster_ViewTransforms,
+        ShadowCaster_ViewTransformsFrame
     };
 
     typedef Ids::IdAllocator<
-        Math::mat4
+        Math::mat4,                                     // transform
+        Util::Array<Math::mat4>,                        // cascade transforms, one for each view prepared in a frame
+        IndexT                                          // the frame the cascade transforms are from
     > ShadowCasterAllocator;
     
     static ShadowCasterAllocator shadowCasterAllocator;
