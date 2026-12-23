@@ -36,7 +36,14 @@ bool
 AudioDevice::Open()
 {
     soloud = new SoLoud::Soloud;
-    soloud->init(SoLoud::Soloud::CLIP_ROUNDOFF);
+    auto result = soloud->init(SoLoud::Soloud::CLIP_ROUNDOFF);
+    if (result != SoLoud::SO_NO_ERROR)
+    {
+        n_warning("Could not initialize SoLoud audio backend: %s\n", soloud->getErrorString(result));
+        delete soloud;
+        soloud = nullptr;
+        return false;
+    }
     soloud->setMaxActiveVoiceCount(32);
     this->ResetListener();
 

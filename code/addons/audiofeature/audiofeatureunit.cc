@@ -59,7 +59,7 @@ AudioFeatureUnit::OnActivate()
     this->audioServer = Audio::AudioServer::Create();
     if (!this->audioServer->Open())
     {
-        n_error("Could not open audio server!\n");
+        n_warning("Could not open audio server!\n");
         return;
     }
 

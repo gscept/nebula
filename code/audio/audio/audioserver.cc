@@ -37,7 +37,11 @@ AudioServer::Open()
 {
     n_assert(!this->IsOpen());
     this->device = AudioDevice::Create();
-    this->device->Open();
+    if (!this->device->Open())
+    {
+        this->device = nullptr;
+        return false;
+    }
     this->isOpen = true;
     return true;
 }
@@ -61,7 +65,10 @@ AudioServer::Close()
 void
 AudioServer::OnFrame()
 {
-    this->device->OnFrame();
+    if (this->isOpen)
+    {
+        this->device->OnFrame();
+    }
 }
 
 } // namespace Audio
