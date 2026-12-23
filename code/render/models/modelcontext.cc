@@ -381,9 +381,7 @@ ModelContext::Setup(
     , const CoreGraphics::MeshId mesh
     , const IndexT primitiveGroup
     , const Graphics::StageMask stageMask
-#if NEBULA_GRAPHICS_DEBUG
     , const Util::String debugName
-#endif
 )
 {
     const ContextEntityId cid = GetContextId(id);

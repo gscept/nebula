@@ -62,6 +62,62 @@
                 "type": "bool",
                 "default": false,
                 "description": "A filmic curve per channel, which burns bright colours to white, rather than compressing the luminance and keeping the hue"
+            },
+            "toneMapping": {
+                "type": "bool",
+                "default": true,
+                "description": "Compress bright light into the display's range. Off clips the exposed colour at 1, as a renderer without a tone mapper shows it"
+            },
+            "outlineColor": {
+                "type": "color",
+                "default": [ 0.0, 0.0, 0.0, 0.0 ],
+                "description": "An outline where the depth steps. Alpha is how much of an edge pixel it covers, 0 draws none"
+            },
+            "outlineWidth": {
+                "type": "float",
+                "default": 1.5,
+                "description": "How far, in pixels, the outline looks for depth steps",
+                "min": 0.0
+            },
+            "outlineDepthStart": {
+                "type": "float",
+                "default": 0.0003,
+                "description": "The step in inverse depth (1/m) to a neighbouring pixel where an edge starts"
+            },
+            "outlineDepthFull": {
+                "type": "float",
+                "default": 0.0024,
+                "description": "The step in inverse depth (1/m) where the edge is full"
+            },
+            "distanceFog": {
+                "type": "int",
+                "default": 0,
+                "description": "A distance fog blended to one color by view depth, like a forward shader's fog: 0 none, 1 linear, 2 exponential, 3 exponential squared. Unlike the height fog it has no light of its own",
+                "min": 0,
+                "max": 3
+            },
+            "distanceFogColor": {
+                "type": "color",
+                "default": [ 0.5, 0.5, 0.5, 1.0 ],
+                "description": "The distance fog's color, linear"
+            },
+            "distanceFogStart": {
+                "type": "float",
+                "default": 200.0,
+                "description": "Where the linear distance fog starts, in meters of view depth",
+                "min": 0.0
+            },
+            "distanceFogEnd": {
+                "type": "float",
+                "default": 1000.0,
+                "description": "Where the linear distance fog is full",
+                "min": 0.0
+            },
+            "distanceFogDensity": {
+                "type": "float",
+                "default": 0.01,
+                "description": "The density of the exponential distance fogs, per meter",
+                "min": 0.0
             }
         }
     }

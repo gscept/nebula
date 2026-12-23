@@ -313,6 +313,7 @@ CreateSwapchain(const SwapchainCreateInfo& info)
         res = vkCreateImageView(dev, &backbufferViewInfo, nullptr, &views[i]);
         n_assert(res == VK_SUCCESS);
 
+#if NEBULA_GRAPHICS_DEBUG
         VkDebugUtilsObjectNameInfoEXT info =
         {
             VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT,
@@ -331,6 +332,7 @@ CreateSwapchain(const SwapchainCreateInfo& info)
         info.pObjectName = str.AsCharPtr();
         res = VkDebugObjectName(dev, &info);
         n_assert(res == VK_SUCCESS);
+#endif
     }
 
     CoreGraphics::CmdBufferPoolCreateInfo poolInfo;

@@ -173,6 +173,7 @@ ClusterContext::UpdateResources(const Graphics::FrameContext& ctx)
     using namespace CoreGraphics;
 
     state.uniforms.ZDistribution = state.zDistribution;
+    state.uniforms.ZNear = state.zNear;
     state.uniforms.InvZScale = state.zInvScale;
     state.uniforms.InvZBias = state.zInvBias;
     state.uniforms.InvFramebufferDimensions[0] = state.invXResolution;
@@ -191,6 +192,7 @@ ClusterContext::UpdateResources(const Graphics::FrameContext& ctx)
     state.uploadedNumClusters[ctx.bufferIndex] = state.clusterDimensions[0] * state.clusterDimensions[1] * state.clusterDimensions[2];
 }
 
+#ifndef PUBLIC_BUILD
 //------------------------------------------------------------------------------
 /**
 */
@@ -198,6 +200,7 @@ void
 ClusterContext::OnRenderDebug(uint32_t flags)
 {
 }
+#endif
 
 //------------------------------------------------------------------------------
 /**

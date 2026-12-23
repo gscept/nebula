@@ -218,6 +218,11 @@ PixelFormat::ToChannels(Code code)
     {
     case R8G8B8X8:      return 4;
     case R8G8B8A8:      return 4;
+    case B8G8R8A8:      return 4;
+    case B8G8R8:        return 3;
+    case B5G6R5:        return 3;
+    case B5G6R5A1:      return 4;
+    case B4G4R4A4:      return 4;
     case SRGBA8:        return 4;
     case R11G11B10F:    return 3;
     case R9G9B9E5F:     return 3;
@@ -305,7 +310,12 @@ PixelFormat::ToTexelSize(Code code)
     {
         case PixelFormat::R8G8B8X8:         return 4;
         case PixelFormat::R8G8B8A8:         return 4;
+        case PixelFormat::B8G8R8A8:         return 4;
         case PixelFormat::R8G8B8:           return 3;
+        case PixelFormat::B8G8R8:           return 3;
+        case PixelFormat::B5G6R5:           return 2;
+        case PixelFormat::B5G6R5A1:         return 2;
+        case PixelFormat::B4G4R4A4:         return 2;
         case PixelFormat::R5G6B5:           return 2;
         case PixelFormat::SRGBA8:           return 4;
         case PixelFormat::R5G5B5A1:         return 2;

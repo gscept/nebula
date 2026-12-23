@@ -56,9 +56,9 @@ struct MaterialTemplateTexture
 {
     uint bindlessOffset;
     const char* resource;
+    uint hashedName;
 #ifdef WITH_NEBULA_EDITOR
     const char* desc;
-    uint hashedName;
     uint textureIndex;
 #endif
 };
@@ -83,10 +83,8 @@ struct Entry
     uint numTextures;
     Util::Dictionary<const char*, const MaterialTemplateValue*> values;
     Util::Dictionary<const char*, const MaterialTemplateTexture*> textures;
-#ifdef WITH_NEBULA_EDITOR
     Util::Dictionary<uint, const MaterialTemplateValue*> valuesByHash;
     Util::Dictionary<uint, const MaterialTemplateTexture*> texturesByHash;
-#endif
     Util::Dictionary<MaterialTemplates::BatchGroup, Pass*> passes;
     Util::Array<Util::Array<Materials::ShaderConfigBatchTexture*>> texturesPerBatch;
     Util::Array<Util::Dictionary<uint, uint>> textureBatchLookup;
@@ -142,9 +140,9 @@ namespace MaterialTemplatesGPULang
     {
         uint bindlessOffset;
         const char* resource;
+        uint hashedName;
 #ifdef WITH_NEBULA_EDITOR
         const char* desc;
-        uint hashedName;
         uint textureIndex;
 #endif
     };
@@ -170,10 +168,8 @@ namespace MaterialTemplatesGPULang
         uint numTextures;
         Util::Dictionary<const char*, const MaterialTemplateValue*> values;
         Util::Dictionary<const char*, const MaterialTemplateTexture*> textures;
-#ifdef WITH_NEBULA_EDITOR
         Util::Dictionary<uint, const MaterialTemplateValue*> valuesByHash;
         Util::Dictionary<uint, const MaterialTemplateTexture*> texturesByHash;
-#endif
         Util::Dictionary<MaterialTemplatesGPULang::BatchGroup, Pass*> passes;
         Util::Array<Util::Array<Materials::ShaderConfigBatchTexture*>> texturesPerBatch;
         Util::Array<Util::Dictionary<uint, uint>> textureBatchLookup;

@@ -395,6 +395,9 @@ ConvertToQueue(const CoreGraphics::PipelineStage sourceStage, const CoreGraphics
 
 #if !PUBLIC_BUILD
 #define NEBULA_GRAPHICS_DEBUG 1
+#endif
+
+// Colors for markers, they exist in public builds too so code with markers doesn't have to be guarded
 #define NEBULA_MARKER_BLUE Math::vec4(0.8f, 0.8f, 1.0f, 1.0f)
 #define NEBULA_MARKER_RED Math::vec4(1.0f, 0.8f, 0.8f, 1.0f)
 #define NEBULA_MARKER_GREEN Math::vec4(0.8f, 1.0f, 0.8f, 1.0f)
@@ -411,8 +414,6 @@ ConvertToQueue(const CoreGraphics::PipelineStage sourceStage, const CoreGraphics
 #define NEBULA_MARKER_COMPUTE NEBULA_MARKER_BLUE
 #define NEBULA_MARKER_GRAPHICS NEBULA_MARKER_GREEN
 #define NEBULA_MARKER_TRANSFER NEBULA_MARKER_RED
-
-#endif
 
 //------------------------------------------------------------------------------
 #if __VULKAN__

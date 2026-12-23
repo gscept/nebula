@@ -56,6 +56,51 @@ public:
     static void SetFilmicToneMapping(const bool filmic);
     /// whether the tone mapping is filmic
     static bool GetFilmicToneMapping();
+    /// set whether bright light is tone mapped into the display's range. Without, the exposed colour is clipped at 1,
+    /// as a renderer without a tone mapper (Unity's URP with it off) shows it
+    static void SetToneMapping(const bool toneMapping);
+    /// whether the light is tone mapped
+    static bool GetToneMapping();
+
+    /// an outline where the depth steps, drawn into the light before the exposure
+    struct Outline
+    {
+        /// rgb, and in alpha how much of an edge pixel it covers. Alpha 0 draws no outline
+        Math::vec4 color = Math::vec4(0.0f);
+        /// how far, in pixels, depth steps are looked for
+        float width = 1.5f;
+        /// the step in inverse depth (1/m) to a neighbour where an edge starts
+        float depthStart = 0.0003f;
+        /// the step in inverse depth (1/m) where the edge is full
+        float depthFull = 0.0024f;
+    };
+    /// set the outline
+    static void SetOutline(const Outline& outline);
+    /// the outline
+    static const Outline& GetOutline();
+
+    /// a distance fog, blended into the light by view depth before the exposure, like a forward shader's fog.
+    /// Simpler than the volumetric height fog: one color, no light of its own
+    enum class FogMode
+    {
+        None = 0,
+        Linear = 1,         ///< from start, none, to end, full
+        Exponential = 2,    ///< exp(-density * depth)
+        Exponential2 = 3,   ///< exp(-(density * depth)^2)
+    };
+    struct DistanceFog
+    {
+        FogMode mode = FogMode::None;
+        /// rgb, linear
+        Math::vec4 color = Math::vec4(0.5f, 0.5f, 1.0f, 0.0f);
+        float start = 200.0f;
+        float end = 1000.0f;
+        float density = 0.01f;
+    };
+    /// set the distance fog
+    static void SetDistanceFog(const DistanceFog& fog);
+    /// the distance fog
+    static const DistanceFog& GetDistanceFog();
     /// set the number of global environment mips
     static void SetNumEnvironmentMips(const int mips);
 };

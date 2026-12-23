@@ -27,13 +27,13 @@ Ready()
 /**
 */
 uint
-Audio_LoadClip(const char* path)
+Audio_LoadClip(const char* path, bool stream)
 {
     if (!Ready() || path == nullptr)
     {
         return 0xFFFFFFFF;
     }
-    return Audio::AudioDevice::Instance()->LoadClip(Resources::ResourceName(path)).id;
+    return Audio::AudioDevice::Instance()->LoadClip(Resources::ResourceName(path), stream).id;
 }
 
 //------------------------------------------------------------------------------
@@ -107,6 +107,18 @@ Audio_SetVolume(uint instance, float volume)
     if (Ready())
     {
         Audio::AudioDevice::Instance()->SetVolume(Audio::ClipInstanceId(instance), volume);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+Audio_SetPitch(uint instance, float pitch)
+{
+    if (Ready() && pitch > 0.0f)
+    {
+        Audio::AudioDevice::Instance()->SetPitch(Audio::ClipInstanceId(instance), pitch);
     }
 }
 

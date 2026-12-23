@@ -405,6 +405,7 @@ DecalContext::UpdateDecals(const Graphics::FrameContext& ctx)
     }
 }
 
+#ifndef PUBLIC_BUILD
 //------------------------------------------------------------------------------
 /**
     Todo: Right now, we just render a box,
@@ -444,6 +445,7 @@ DecalContext::OnRenderDebug(uint32_t flags)
         }
     }
 }
+#endif
 
 //------------------------------------------------------------------------------
 /**

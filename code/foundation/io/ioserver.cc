@@ -28,6 +28,13 @@ using namespace Util;
 struct
 {
     bool archiveFileSystemEnabled = true;
+    // files on disk come before the ones in archives. A public build only wants that when it ships a loose export folder,
+    // the archive embedded in the executable is a fallback for system assets then, see MountStandardArchives
+#if PUBLIC_BUILD
+    bool preferLocalFiles = false;
+#else
+    bool preferLocalFiles = true;
+#endif
     Ptr<ArchiveFileSystem> archiveFileSystem;
     Threading::CriticalSection archiveCriticalSection;
     bool StandardArchivesMounted = false;
@@ -140,8 +147,7 @@ CreateStream(const URI& uri)
     n_assert(SchemeRegistry::Instance()->IsUriSchemeRegistered(uri.Scheme()));
     const Core::Rtti& streamClass = SchemeRegistry::Instance()->GetStreamClassByUriScheme(uri.Scheme());
 
-#if !PUBLIC_BUILD
-    if (streamClass == FileStream::RTTI)
+    if (state.preferLocalFiles && streamClass == FileStream::RTTI)
     {
         const String path = uri.GetHostAndLocalPath();
         n_assert(path.IsValid());
@@ -152,7 +158,6 @@ CreateStream(const URI& uri)
             return stream;
         }
     }
-#endif
     // check if the URI points into a mounted archive
     if (IsArchiveFileSystemEnabled())
     {
@@ -246,6 +251,10 @@ MountStandardArchives()
     if (!DirectoryExists(platformArchivePath))
     {
         MountArchive(platformArchivePath);
+    }
+    else
+    {
+        state.preferLocalFiles = true;
     }
 
     state.archiveCriticalSection.Leave();
@@ -651,6 +660,7 @@ ListFiles(const URI& uri, const String& pattern, bool asFullPath)
     }
 
     // transparent archive file system support
+    bool addLocalFiles = true;
     if (IsArchiveFileSystemEnabled())
     {
         Ptr<Archive> archive = ArchiveFileSystem::Instance()->FindArchiveWithDir(uri);
@@ -658,20 +668,21 @@ ListFiles(const URI& uri, const String& pattern, bool asFullPath)
         {
             String pathInArchive = archive->ConvertToPathInArchive(uri.LocalPath());
             result = archive->ListFiles(pathInArchive, pattern);
+            addLocalFiles = state.preferLocalFiles;
         }
     }
-// add local files when not public
-#if !PUBLIC_BUILD
-    Array<String> localresult;
-    localresult = FSWrapper::ListFiles(uri.GetHostAndLocalPath(), pattern);
-    for (const String& str : localresult)
+    if (addLocalFiles)
     {
-        if (result.FindIndex(str) == InvalidIndex)
+        Array<String> localresult;
+        localresult = FSWrapper::ListFiles(uri.GetHostAndLocalPath(), pattern);
+        for (const String& str : localresult)
         {
-            result.Append(str);
+            if (result.FindIndex(str) == InvalidIndex)
+            {
+                result.Append(str);
+            }
         }
     }
-#endif
     if (asFullPath)
     {
         result = AddPathPrefixToArray(uri.LocalPath(), result);

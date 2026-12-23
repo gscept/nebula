@@ -30,9 +30,7 @@ enum SemaphoreType
 
 struct SemaphoreCreateInfo
 {
-#if NEBULA_GRAPHICS_DEBUG
-    const char* name = nullptr;
-#endif
+    const char* name = nullptr;     // only used with NEBULA_GRAPHICS_DEBUG
     SemaphoreType type;
 };
 

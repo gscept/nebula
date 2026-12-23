@@ -412,7 +412,13 @@ SetPhysicsMaterial(Util::StringAtom name, float staticFriction, float dynamicFri
 IndexT
 LookupMaterial(Util::StringAtom name)
 {
-    return state.materialNameTable.FindIndex(name);
+    // the table is sorted by name, so the slot of a name is not the index of its material
+    IndexT slot = InvalidIndex;
+    if (!state.materialNameTable.Contains(name, slot))
+    {
+        return InvalidIndex;
+    }
+    return state.materialNameTable.ValueAtIndex(slot);
 }
 
 //------------------------------------------------------------------------------

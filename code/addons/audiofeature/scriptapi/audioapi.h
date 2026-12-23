@@ -22,8 +22,8 @@ namespace AudioFeature
 namespace ScriptApi
 {
 
-/// load a clip once (later calls return the same id), returns 0xFFFFFFFF if it doesn't load
-NEBULA_EXPORT uint Audio_LoadClip(const char* path);
+/// load a clip once (later calls return the same id), or stream it from disk while it plays, returns 0xFFFFFFFF if it doesn't load
+NEBULA_EXPORT uint Audio_LoadClip(const char* path, bool stream);
 /// play a clip without position, pan -1 (left) to 1 (right), returns the instance
 NEBULA_EXPORT uint Audio_Play(uint clip, float volume, float pan, bool loop);
 /// play a clip at a point, fading linearly from its full volume at minDistance to silence at maxDistance
@@ -36,6 +36,8 @@ NEBULA_EXPORT bool Audio_IsPlaying(uint instance);
 NEBULA_EXPORT void Audio_SetPosition(uint instance, float x, float y, float z);
 /// change an instance's volume
 NEBULA_EXPORT void Audio_SetVolume(uint instance, float volume);
+/// change the speed an instance plays at and with it its pitch, 1 is as recorded
+NEBULA_EXPORT void Audio_SetPitch(uint instance, float pitch);
 /// place the listener (usually the camera): its position, the direction it faces and its up
 NEBULA_EXPORT void Audio_SetListener(float x, float y, float z, float forwardX, float forwardY, float forwardZ, float upX, float upY, float upZ);
 /// the volume everything is mixed at

@@ -109,7 +109,14 @@ Gliml::ToPixelFormat(gliml::context const& ctx)
     }
     else
     {
-        switch (ctx.image_internal_format())
+        // for uncompressed data gliml reports RGBA or RGB as the internal format and the byte order (Direct3D's BGRA
+        // or BGR) as the format: without it a BGRA file has red and blue swapped
+        GLint format = ctx.image_internal_format();
+        if (format == GLIML_GL_RGBA || format == GLIML_GL_RGB)
+        {
+            format = ctx.image_format();
+        }
+        switch (format)
         {
             case GLIML_GL_RGBA:
             {

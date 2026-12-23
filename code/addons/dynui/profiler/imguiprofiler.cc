@@ -41,7 +41,9 @@ ImguiProfiler::Capture()
     if (!this->pauseProfiling)
     {
         this->profilingContexts = Profiling::ProfilingGetContexts();
+#if NEBULA_ENABLE_PROFILING
         this->frameProfilingMarkers = CoreGraphics::GetProfilingMarkers(CoreGraphics::GraphicsQueueType);
+#endif
     }
 }
 

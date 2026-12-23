@@ -195,6 +195,7 @@ TextureGetAdjustedInfo(const TextureCreateInfo& info)
 }
 
 
+#ifdef WITH_NEBULA_EDITOR
 //------------------------------------------------------------------------------
 /**
 */
@@ -203,6 +204,7 @@ TextureGetCreated()
 {
     return TrackedTextures;
 }
+#endif
 
 
 } // namespace CoreGraphics

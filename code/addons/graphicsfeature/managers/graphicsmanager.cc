@@ -221,6 +221,9 @@ struct
     Math::vec3 skyLight;
     float exposure;
     bool filmicToneMapping;
+    bool toneMapping;
+    Graphics::EnvironmentContext::Outline outline;
+    Graphics::EnvironmentContext::DistanceFog distanceFog;
     Math::vec3 fogColor;
     float fogTurbidity;
     Fog::VolumetricFogContext::HeightFog heightFog;
@@ -298,6 +301,9 @@ DeregisterEnvironment(const Environment* environment)
     Graphics::EnvironmentContext::SetSkyLight(environmentState.skyLight);
     Graphics::EnvironmentContext::SetExposure(environmentState.exposure);
     Graphics::EnvironmentContext::SetFilmicToneMapping(environmentState.filmicToneMapping);
+    Graphics::EnvironmentContext::SetToneMapping(environmentState.toneMapping);
+    Graphics::EnvironmentContext::SetOutline(environmentState.outline);
+    Graphics::EnvironmentContext::SetDistanceFog(environmentState.distanceFog);
     Fog::VolumetricFogContext::SetGlobalFogAbsorption(environmentState.fogColor);
     Fog::VolumetricFogContext::SetGlobalFogTurbidity(environmentState.fogTurbidity);
     Fog::VolumetricFogContext::SetGlobalHeightFog(environmentState.heightFog);
@@ -1301,6 +1307,9 @@ GraphicsManager::InitEnvironment(Game::World* world, Game::Entity entity, Enviro
         environmentState.skyLight = Graphics::EnvironmentContext::GetSkyLight();
         environmentState.exposure = Graphics::EnvironmentContext::GetExposure();
         environmentState.filmicToneMapping = Graphics::EnvironmentContext::GetFilmicToneMapping();
+        environmentState.toneMapping = Graphics::EnvironmentContext::GetToneMapping();
+        environmentState.outline = Graphics::EnvironmentContext::GetOutline();
+        environmentState.distanceFog = Graphics::EnvironmentContext::GetDistanceFog();
         environmentState.fogColor = Fog::VolumetricFogContext::GetGlobalFogAbsorption();
         environmentState.fogTurbidity = Fog::VolumetricFogContext::GetGlobalFogTurbidity();
         environmentState.heightFog = Fog::VolumetricFogContext::GetGlobalHeightFog();
@@ -1315,6 +1324,20 @@ GraphicsManager::InitEnvironment(Game::World* world, Game::Entity entity, Enviro
     Graphics::EnvironmentContext::SetSkyLight(skyColor * environment->skyIntensity);
     Graphics::EnvironmentContext::SetExposure(Math::max(environment->exposure, 0.0f));
     Graphics::EnvironmentContext::SetFilmicToneMapping(environment->filmicToneMapping);
+    Graphics::EnvironmentContext::SetToneMapping(environment->toneMapping);
+    Graphics::EnvironmentContext::SetOutline({
+        .color = environment->outlineColor.vec,
+        .width = environment->outlineWidth,
+        .depthStart = environment->outlineDepthStart,
+        .depthFull = environment->outlineDepthFull
+    });
+    Graphics::EnvironmentContext::SetDistanceFog({
+        .mode = (Graphics::EnvironmentContext::FogMode)Math::clamp(environment->distanceFog, 0, 3),
+        .color = environment->distanceFogColor.vec,
+        .start = environment->distanceFogStart,
+        .end = environment->distanceFogEnd,
+        .density = environment->distanceFogDensity
+    });
     Fog::VolumetricFogContext::SetGlobalFogAbsorption(environment->fogColor.vec);
     Fog::VolumetricFogContext::SetGlobalFogTurbidity(0.0f);
     Fog::VolumetricFogContext::SetGlobalHeightFog({

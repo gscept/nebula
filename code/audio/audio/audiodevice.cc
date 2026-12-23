@@ -6,6 +6,7 @@
 #include "audiodevice.h"
 #include "soloud.h"
 #include "soloud_wav.h"
+#include "soloud_wavstream.h"
 
 #include "io/uri.h"
 
@@ -89,43 +90,60 @@ AudioDevice::OnFrame()
 /**
 */
 ClipId
-AudioDevice::LoadClip(Resources::ResourceName const& name)
+AudioDevice::FindOrLoadClip(Resources::ResourceName const& name, bool stream)
 {
     if (!name.IsValid())
     {
         return ClipId::Invalid();
     }
 
-    ClipId clip;
-
-    // load resource if we haven't already.
     IndexT index = this->clipMap.FindIndex(name);
     if (index != InvalidIndex)
     {
-        clip = this->clipMap.ValueAtIndex(index);
+        return this->clipMap.ValueAtIndex(index);
+    }
+
+    IO::URI uri(name.Value());
+    const Util::String path = uri.LocalPath();
+    SoLoud::AudioSource* source = nullptr;
+    SoLoud::result result;
+    if (stream)
+    {
+        SoLoud::WavStream* wav = new SoLoud::WavStream();
+        result = wav->load(path.AsCharPtr());
+        source = wav;
     }
     else
     {
-        clip = this->wavs.Alloc();
-        IO::URI uri(name.Value());
         SoLoud::Wav* wav = new SoLoud::Wav();
-        this->wavs.Get<WavAllocator::WAV>(clip.id) = wav;
-        auto result = wav->load(uri.LocalPath().AsCharPtr());
-        if (result != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
-        {
-            delete wav;
-            this->wavs.Get<WavAllocator::WAV>(clip.id) = nullptr;
-            this->wavs.Dealloc(clip.id);
-            return ClipId::Invalid();
-        }
-
-        this->clipMap.Add(name, clip);
-        this->wavs.Get<WavAllocator::REFCOUNT>(clip.id) = 0;
+        result = wav->load(path.AsCharPtr());
+        source = wav;
     }
+    if (result != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
+    {
+        delete source;
+        return ClipId::Invalid();
+    }
+    source->set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
 
-    this->wavs.Get<WavAllocator::REFCOUNT>(clip.id)++;
-    this->wavs.Get<WavAllocator::WAV>(clip.id)->set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
+    ClipId clip = this->wavs.Alloc();
+    this->wavs.Get<WavAllocator::WAV>(clip.id) = source;
+    this->wavs.Get<WavAllocator::REFCOUNT>(clip.id) = 0;
+    this->clipMap.Add(name, clip);
+    return clip;
+}
 
+//------------------------------------------------------------------------------
+/**
+*/
+ClipId
+AudioDevice::LoadClip(Resources::ResourceName const& name, bool stream)
+{
+    const ClipId clip = this->FindOrLoadClip(name, stream);
+    if (clip != ClipId::Invalid())
+    {
+        this->wavs.Get<WavAllocator::REFCOUNT>(clip.id)++;
+    }
     return clip;
 }
 
@@ -136,7 +154,7 @@ AudioDevice::LoadClip(Resources::ResourceName const& name)
 void
 AudioDevice::FreeClip(ClipId const clip)
 {
-    SoLoud::Wav*& wav = this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::AudioSource*& wav = this->wavs.Get<WavAllocator::WAV>(clip.id);
     if (wav != nullptr)
     {
         soloud->stopAudioSource(*wav);
@@ -177,41 +195,14 @@ AudioDevice::UnloadClip(ClipId const clip)
 AudioEmitterId
 AudioDevice::CreateAudioEmitter(Resources::ResourceName const& name)
 {
-    if (!name.IsValid())
+    const ClipId clip = this->FindOrLoadClip(name, false);
+    if (clip == ClipId::Invalid())
     {
         return AudioEmitterId::Invalid();
     }
 
-    ClipId clip;
-
-    // first, load resource if we haven't already.
-    IndexT index = this->clipMap.FindIndex(name);
-    if (index != InvalidIndex)
-    {
-        clip = this->clipMap.ValueAtIndex(index);
-    }
-    else
-    {
-        clip = this->wavs.Alloc();
-        IO::URI uri(name.Value());
-        SoLoud::Wav* wav = new SoLoud::Wav();
-        this->wavs.Get<WavAllocator::WAV>(clip.id) = wav;
-        auto result = wav->load(uri.LocalPath().AsCharPtr());
-        if (result != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
-        {
-            delete wav;
-            this->wavs.Get<WavAllocator::WAV>(clip.id) = nullptr;
-            this->wavs.Dealloc(clip.id);
-            return AudioEmitterId::Invalid();
-        }
-
-        this->clipMap.Add(name, clip);
-        this->wavs.Get<WavAllocator::REFCOUNT>(clip.id) = 0;
-    }
-
     AudioEmitterId aeid = this->emitterAllocator.Alloc();
     this->wavs.Get<WavAllocator::REFCOUNT>(clip.id)++;
-    this->wavs.Get<WavAllocator::WAV>(clip.id)->set3dAttenuation(SoLoud::AudioSource::ATTENUATION_MODELS::LINEAR_DISTANCE, 1.0f);
     this->emitterAllocator.Get<EmitterSlot::CLIPID>(aeid.id) = clip;
     this->emitterAllocator.Get<EmitterSlot::VOLUME>(aeid.id) = 1.0f;
     this->emitterAllocator.Get<EmitterSlot::MINDISTANCE>(aeid.id) = 1.0f;
@@ -247,7 +238,7 @@ ClipInstanceId
 AudioDevice::Play(ClipId clip, float volume, float pan, bool loop, float clock)
 {
     ClipInstanceId instance;
-    SoLoud::Wav& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::AudioSource& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
 
     if (clock == 0.0f)
     {
@@ -278,7 +269,7 @@ AudioDevice::PlaySpatial(
 )
 {
     ClipInstanceId instance;
-    SoLoud::Wav& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::AudioSource& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
 
     if (clock > 0)
     {
@@ -304,7 +295,7 @@ AudioDevice::Play(AudioEmitterId id, bool loop)
     auto& vol = this->emitterAllocator.Get<EmitterSlot::VOLUME>(id.id);
     auto& spatialize = this->emitterAllocator.Get<EmitterSlot::SPATIALIZE>(id.id);
     auto& clock = this->emitterAllocator.Get<EmitterSlot::CLOCK>(id.id);
-    SoLoud::Wav& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
+    SoLoud::AudioSource& wav = *this->wavs.Get<WavAllocator::WAV>(clip.id);
 
     ClipInstanceId instance;
     if (spatialize)
@@ -438,6 +429,15 @@ void
 AudioDevice::SetVolume(ClipInstanceId id, float volume)
 {
     soloud->setVolume(id.id, volume);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+AudioDevice::SetPitch(ClipInstanceId id, float pitch)
+{
+    soloud->setRelativePlaySpeed(id.id, pitch);
 }
 
 //------------------------------------------------------------------------------

@@ -561,6 +561,7 @@ VegetationContext::SetupMesh(const Graphics::GraphicsEntityId id, const Vegetati
     return infoIndex;
 }
 
+#if WITH_NEBULA_EDITOR
 //------------------------------------------------------------------------------
 /**
 */
@@ -735,6 +736,7 @@ VegetationContext::SetNormalAlignment(const Graphics::GraphicsEntityId id, uint 
     VegetationInstanceInfo& instanceInfo = vegetationAllocator.Get<Vegetation_InstanceInfo>(cid.id);
     instanceInfo.meshInfos[index].normalAlignment = alignment;
 }
+#endif
 
 //------------------------------------------------------------------------------
 /**

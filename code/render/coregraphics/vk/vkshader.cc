@@ -846,7 +846,6 @@ DestroyShader(const ShaderId id)
     shaderAlloc.Dealloc(id.id);
 }
 
-#if WITH_NEBULA_EDITOR
 //------------------------------------------------------------------------------
 /**
 */
@@ -926,7 +925,6 @@ ReloadShader(const ShaderId id, const GPULangShaderCreateInfo& info)
 
     return true;
 }
-#endif
 
 //------------------------------------------------------------------------------
 /**

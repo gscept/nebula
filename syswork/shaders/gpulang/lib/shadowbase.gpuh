@@ -32,6 +32,28 @@ render_state ShadowStateDoubleSided
     DepthBiasFactor = 1.8f;
 };
 
+// The sun's cascades cover only the depth around what they shade. Casters between the sun and that range are
+// clamped onto its near plane rather than clipped, so they still cast
+render_state CascadeShadowState
+{
+	Cull = CullFace.Back;
+	DepthClampEnabled = true;
+    DepthTestEnabled = true;
+    DepthWriteEnabled = true;
+    DepthBiasEnabled = true;
+    DepthBiasFactor = 1.8f;
+};
+
+render_state CascadeShadowStateDoubleSided
+{
+	Cull = CullFace.None;
+	DepthClampEnabled = true;
+    DepthTestEnabled = true;
+    DepthWriteEnabled = true;
+    DepthBiasEnabled = true;
+    DepthBiasFactor = 1.8f;
+};
+
 //------------------------------------------------------------------------------
 /**
 */

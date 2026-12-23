@@ -50,11 +50,12 @@ private:
         const Util::Array<CoreGraphics::FrameProfilingMarker>& markers, Editor::TimelineCanvas& canvas,
         ImVec2 pos);
 
-    bool pauseProfiling;
-    bool captureWorstFrame;
+    // only used when profiling is on
+    [[maybe_unused]] bool pauseProfiling;
+    [[maybe_unused]] bool captureWorstFrame;
 
-    float currentFrameTime;
-    float worstFrameTime;
+    [[maybe_unused]] float currentFrameTime;
+    [[maybe_unused]] float worstFrameTime;
 
     Editor::TimelineCanvas canvas;
 

@@ -16,8 +16,11 @@ namespace AudioFeature
     {
         public const uint InvalidClip = 0xFFFFFFFF;
 
-        /// <summary>Loads a clip once, later calls return the same id. InvalidClip if it doesn't load.</summary>
-        public static uint LoadClip(string path) => Native.LoadClip(path);
+        /// <summary>
+        /// Loads a clip once, later calls return the same id. InvalidClip if it doesn't load. A streamed clip stays on
+        /// disk and is decoded while it plays, for music; the others are decoded into memory here.
+        /// </summary>
+        public static uint LoadClip(string path, bool stream = false) => Native.LoadClip(path, stream);
 
         /// <summary>Plays a clip without position (music, UI); pan from -1 (left) to 1 (right).</summary>
         public static uint Play(uint clip, float volume = 1.0f, float pan = 0.0f, bool loop = false) => Native.Play(clip, volume, pan, loop);
@@ -34,6 +37,9 @@ namespace AudioFeature
 
         public static void SetVolume(uint instance, float volume) => Native.SetVolume(instance, volume);
 
+        /// <summary>The speed an instance plays at and with it its pitch: 1 is as recorded, 2 an octave up. Has to be above 0.</summary>
+        public static void SetPitch(uint instance, float pitch) => Native.SetPitch(instance, pitch);
+
         /// <summary>Places the listener, usually at the camera: where it is, the way it faces, its up.</summary>
         public static void SetListener(Vector3 position, Vector3 forward, Vector3 up)
             => Native.SetListener(position.X, position.Y, position.Z, forward.X, forward.Y, forward.Z, up.X, up.Y, up.Z);
@@ -44,7 +50,7 @@ namespace AudioFeature
         private static class Native
         {
             [DllImport("__Internal", EntryPoint = "Audio_LoadClip")]
-            public static extern uint LoadClip([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+            public static extern uint LoadClip([MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.U1)] bool stream);
 
             [DllImport("__Internal", EntryPoint = "Audio_Play")]
             public static extern uint Play(uint clip, float volume, float pan, [MarshalAs(UnmanagedType.U1)] bool loop);
@@ -64,6 +70,9 @@ namespace AudioFeature
 
             [DllImport("__Internal", EntryPoint = "Audio_SetVolume")]
             public static extern void SetVolume(uint instance, float volume);
+
+            [DllImport("__Internal", EntryPoint = "Audio_SetPitch")]
+            public static extern void SetPitch(uint instance, float pitch);
 
             [DllImport("__Internal", EntryPoint = "Audio_SetListener")]
             public static extern void SetListener(float x, float y, float z, float fx, float fy, float fz, float ux, float uy, float uz);

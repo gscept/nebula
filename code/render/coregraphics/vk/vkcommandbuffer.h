@@ -81,10 +81,10 @@ enum
     , CmdBuffer_PendingViewports
     , CmdBuffer_PendingScissors
     , CmdBuffer_Usage
+    , CmdBuffer_Query
 #if NEBULA_ENABLE_PROFILING
     , CmdBuffer_RecordsMarkers
     , CmdBuffer_ProfilingMarkers
-    , CmdBuffer_Query
 #endif
 #if NEBULA_GRAPHICS_DEBUG
     , CmdBuffer_NVCheckpoints
@@ -180,10 +180,10 @@ typedef Ids::IdAllocatorSafe<
     , ViewportBundle
     , ScissorBundle
     , CoreGraphics::QueueType
+    , QueryBundle
 #if NEBULA_ENABLE_PROFILING
     , bool
     , CoreGraphics::CmdBufferMarkerBundle
-    , QueryBundle
 #endif
 #if NEBULA_GRAPHICS_DEBUG
     , Util::Array<NvidiaAftermathCheckpoint>

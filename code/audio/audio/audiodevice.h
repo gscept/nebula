@@ -29,7 +29,7 @@
 
 namespace SoLoud
 {
-class Wav;
+class AudioSource;
 }
 
 namespace Audio
@@ -54,8 +54,8 @@ public:
     /// Called per frame to update spatial positions
     void OnFrame();
 
-    /// Load a soundfile into memory
-    ClipId LoadClip(Resources::ResourceName const& name);
+    /// Load a soundfile into memory, or keep it on disk and decode it while it plays (stream, for music). A clip that is loaded already stays as it was loaded first
+    ClipId LoadClip(Resources::ResourceName const& name, bool stream = false);
     /// Unload a soundfile
     void UnloadClip(ClipId const id);
     /// free a clip whose last user went
@@ -85,6 +85,8 @@ public:
 
     /// Set the volume of a playing instance
     void SetVolume(ClipInstanceId id, float volume);
+    /// Set the speed a playing instance is played at, and with it its pitch (1 is as recorded, has to be above 0)
+    void SetPitch(ClipInstanceId id, float pitch);
     /// Set how a playing spatial instance fades with distance between its min and max distance (the AttenuationModel values: 0 none, 1 inverse, 2 linear, 3 exponential)
     void SetAttenuation(ClipInstanceId id, uint model, float rolloff);
     /// Set the volume everything is mixed at
@@ -128,6 +130,9 @@ public:
     void SetPan(AudioEmitterId id, float value);
 
 private:
+    /// Find a clip by name or load it, its reference count is left to the caller. Invalid if it doesn't load
+    ClipId FindOrLoadClip(Resources::ResourceName const& name, bool stream);
+
     enum EmitterSlot
     {
         CLIPID,      // Clip that this emitter will be playing
@@ -148,12 +153,12 @@ private:
         REFCOUNT
     };
     /**
-        Contains all wavs that are currently loaded.
+        Contains all wavs that are currently loaded, a SoLoud::Wav or, for a streamed one, a SoLoud::WavStream.
         refcount will automatically unload wav if it
         is no longer in use by any emitters
     */
     // pointers: a voice holds its source's address, and a growing allocator would move (and free) the clips
-    Ids::IdAllocator<SoLoud::Wav*, uint> wavs;
+    Ids::IdAllocator<SoLoud::AudioSource*, uint> wavs;
 
     /// resource -> clipid table
     Util::Dictionary<Resources::ResourceName, ClipId> clipMap;
