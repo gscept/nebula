@@ -1,5 +1,5 @@
 default_namespace = "Game"
-
+import os
 #------------------------------------------------------------------------------
 ##
 #
@@ -11,11 +11,12 @@ def GetNamespace(document):
 #------------------------------------------------------------------------------
 ## Write header for csharp file
 #
-def WriteCSHeader(f):
+def WriteCSHeader(f, source):
     f.WriteLine("//------------------------------------------------------------------------------")
     f.WriteLine("/**")
     f.IncreaseIndent()
     f.WriteLine("This file was generated with Nebula's IDL compiler tool.")
+    f.WriteLine('Source: {}'.format(source));
     f.WriteLine("DO NOT EDIT")
     f.DecreaseIndent()
     f.WriteLine("*/")
@@ -24,12 +25,13 @@ def WriteCSHeader(f):
 #------------------------------------------------------------------------------
 ## Write header for include file
 #
-def WriteIncludeHeader(f):
+def WriteIncludeHeader(f, source):
     f.WriteLine("#pragma once")
     f.WriteLine("//------------------------------------------------------------------------------")
     f.WriteLine("/**")
     f.IncreaseIndent()
     f.WriteLine("This file was generated with Nebula's IDL compiler tool.")
+    f.WriteLine('Source: {}'.format(source));
     f.WriteLine("DO NOT EDIT")
     f.DecreaseIndent()
     f.WriteLine("*/")

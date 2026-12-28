@@ -64,7 +64,7 @@ class IDLCodeGenerator:
         if (IDLComponent.ContainsBezierTypes()):
             IDLDocument.AddInclude(f, "math/bezier.h")
 
-        IDLDocument.WriteIncludeHeader(f)
+        IDLDocument.WriteIncludeHeader(f, self.documentPath)
         IDLDocument.WriteIncludes(f, self.document)
         IDLDocument.WriteIncludes(f, componentLibraries)
         
@@ -145,7 +145,7 @@ class IDLCodeGenerator:
         
         IDLComponent.ParseComponents(self.document)
 
-        IDLDocument.WriteCSHeader(f)        
+        IDLDocument.WriteCSHeader(f, self.documentPath)        
         f.WriteLine("using System;")
         f.WriteLine("using System.Runtime.CompilerServices;")
         f.WriteLine("using System.Runtime.InteropServices;")
