@@ -297,7 +297,7 @@ VegetationContext::Setup(const Graphics::GraphicsEntityId id)
     // UpdateViewResources writes this buffer and the uniforms at the start of a frame. An instance set up later in the frame
     // is dispatched before that, so both start out as zeroes, which is no meshes. Whatever was in the memory would be
     // used as a mesh count and as texture indices, and reading outside of the texture table is a GPU fault
-    Util::FixedArray<byte> meshInfoZeroes(meshInfo.elementSize * meshInfo.size, 0x0);
+    Util::FixedArray<byte> meshInfoZeroes(SizeT(meshInfo.elementSize * meshInfo.size), 0x0);
     meshInfo.data = meshInfoZeroes.Begin();
     meshInfo.dataSize = meshInfoZeroes.Size();
     instanceInfo.meshInfoBuffer = CoreGraphics::CreateBuffer(meshInfo);
@@ -308,7 +308,7 @@ VegetationContext::Setup(const Graphics::GraphicsEntityId id)
     cboInfo.mode = CoreGraphics::DeviceAndHost;
     cboInfo.byteSize = sizeof(VegetationGenerateUniforms::STRUCT);
     cboInfo.queueSupport = CoreGraphics::ComputeQueueSupport | CoreGraphics::GraphicsQueueSupport;
-    Util::FixedArray<byte> uniformZeroes(cboInfo.byteSize, 0x0);
+    Util::FixedArray<byte> uniformZeroes(SizeT(cboInfo.byteSize), 0x0);
     cboInfo.data = uniformZeroes.Begin();
     cboInfo.dataSize = uniformZeroes.Size();
     instanceInfo.systemUniforms = CoreGraphics::CreateBuffer(cboInfo);
