@@ -203,6 +203,6 @@ fips_dir(imguizmo)
         imguizmo.cc
     )
 
-fips_deps(foundation application memdb imgui input curves)
+fips_deps(foundation application render memdb imgui input curves)
 
 fips_end_lib()
