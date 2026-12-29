@@ -59,7 +59,8 @@ group(SYSTEM_GROUP) uniform MaterialLayers : *MaterialLayerData;
 
 SampleBiomeAlbedo(biome: u32, uniform samp : *sampler, uv : f32x2, layer: u32) f32x4 { return sample2DLod(MaterialLayers.MaterialAlbedos[biome][layer], samp, uv, 0); }
 SampleBiomeNormal(biome: u32, uniform samp : *sampler, uv : f32x2, layer: u32) f32x4 { return sample2DLod(MaterialLayers.MaterialNormals[biome][layer], samp, uv, 0); }
-SampleBiomeMaterial(biome: u32, uniform samp : *sampler, uv : f32x2, layer: u32) f32x4 { return sample2DLod(MaterialLayers.MaterialPBRs[biome][layer], samp, uv, 0); }
+// the emission in the alpha is left out like in the standard shading, a texture without an alpha would make the ground glow
+SampleBiomeMaterial(biome: u32, uniform samp : *sampler, uv : f32x2, layer: u32) f32x4 { return f32x4(sample2DLod(MaterialLayers.MaterialPBRs[biome][layer], samp, uv, 0).xyz, 0); }
 SampleBiomeMask(biome: u32, uniform samp : *sampler, uv : f32x2) f32x4 { return sample2DLod(MaterialLayers.MaterialMasks[biome / 4][biome % 4], samp, uv, 0); }
 SampleBiomeMaskLod(biome: u32, uniform samp : *sampler, uv : f32x2, lod : f32) f32x4 { return sample2DLod(MaterialLayers.MaterialMasks[biome / 4][biome % 4], samp, uv, lod); }
 FetchBiomeMask(biome: u32, uniform samp: *sampler, uv: i32x2, lod: u32) f32x4 { return fetch2D(MaterialLayers.MaterialMasks[biome / 4][biome % 4], uv, lod); }

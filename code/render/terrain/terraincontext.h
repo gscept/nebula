@@ -14,6 +14,8 @@
 #include "coregraphics/texture.h"
 #include "coregraphics/resourcetable.h"
 #include "coregraphics/window.h"
+#include "coregraphics/pipeline.h"
+#include "graphics/view.h"
 
 #include "occupancyquadtree.h"
 #include "texturetilecache.h"
@@ -279,6 +281,21 @@ public:
 
     /// Set the sun entity for terrain shadows
     static void SetSun(const Graphics::GraphicsEntityId sun);
+
+    /// draw the terrain in a view other than the one of the default script, or in that one if invalid. The texture is what the view's prepass writes
+    static void SetView(const Graphics::ViewId view, const CoreGraphics::TextureId posBuffer);
+    /// create the pipeline a frame script's terrain prepass draws with
+    static CoreGraphics::PipelineId CreatePrepassPipeline(const CoreGraphics::RenderPassId pass);
+    /// synchronize what the prepass uses, before its render pass begins
+    static void SyncPrepass(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex);
+    /// draw depth and the tile lods, and ask for the tiles which are seen
+    static void DrawPrepass(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::PipelineId pipeline, const IndexT bufferIndex);
+    /// create the pipeline a frame script's terrain resolve draws with
+    static CoreGraphics::PipelineId CreateResolvePipeline(const CoreGraphics::RenderPassId pass);
+    /// synchronize what the resolve uses, before its render pass begins
+    static void SyncResolve(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex);
+    /// draw the lit terrain on the depth of the prepass
+    static void DrawResolve(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::PipelineId pipeline, const IndexT bufferIndex);
 
     /// cull terrain patches
     static void CullPatches(const Graphics::ViewId view, const Graphics::FrameContext& ctx);

@@ -75,7 +75,9 @@ struct
     Threading::CriticalSection syncPoint;
     CoreGraphics::ResourceTableId terrainShadowResourceTable;
 
-    CoreGraphics::TextureId terrainPosBuffer;
+    // the view that draws the terrain and the texture its prepass writes, invalid for the view of the default script
+    Graphics::ViewId view = Graphics::InvalidViewId;
+    CoreGraphics::TextureId terrainPosBuffer = CoreGraphics::InvalidTextureId;
     
     float mipLoadDistance = 1500.0f;
     float mipRenderPadding = 150.0f;
@@ -446,75 +448,17 @@ TerrainContext::Create()
     FrameScript_default::RegisterSubgraphPipelines_TerrainPrepass_Render([](const CoreGraphics::RenderPassId pass)
     {
         if (terrainVirtualTileState.terrainPrepassPipeline != InvalidPipelineId)
+        {
             DestroyGraphicsPipeline(terrainVirtualTileState.terrainPrepassPipeline);
-        terrainVirtualTileState.terrainPrepassPipeline = CreateGraphicsPipeline(
-            {
-                .shader = terrainVirtualTileState.terrainPrepassProgram,
-                .pass = CoreGraphics::InvalidPassId,
-                .subpass = 0,
-                .renderPass = pass,
-                .inputAssembly = InputAssemblyKey{ { .topo = CoreGraphics::PrimitiveTopology::PatchList, .primRestart = false } }
-            });
+        }
+        terrainVirtualTileState.terrainPrepassPipeline = TerrainContext::CreatePrepassPipeline(pass);
     });
 
-    FrameScript_default::RegisterSubgraphSync_TerrainPrepass_Render([](const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
-    {
-        Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
-        for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
-        {
-            TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
-            if (!terrainInstance.live)
-                continue;
-            terrainInstance.barrierContext.Start("Terrain Prepass Pass Sync", cmdBuf);
-            terrainInstance.barrierContext.SyncBuffer(terrainInstance.pageStatusBufferBarrierIndex, terrainInstance.pageStatusBuffer, CoreGraphics::PipelineStage::PixelShaderWrite);
-            terrainInstance.barrierContext.SyncBuffer(terrainInstance.pageUpdateListBarrierIndex, terrainInstance.pageUpdateListBuffer, CoreGraphics::PipelineStage::PixelShaderWrite);
-            terrainInstance.barrierContext.Synchronize();
-        }
-    });
+    FrameScript_default::RegisterSubgraphSync_TerrainPrepass_Render(TerrainContext::SyncPrepass);
 
     FrameScript_default::RegisterSubgraph_TerrainPrepass_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
     {
-        if (terrainState.renderToggle == false)
-            return;
-
-        // setup shader state, set shader before we set the vertex layout
-        CmdSetGraphicsPipeline(cmdBuf, terrainVirtualTileState.terrainPrepassPipeline);
-        CmdSetVertexLayout(cmdBuf, terrainState.vlo);
-        CmdSetPrimitiveTopology(cmdBuf, CoreGraphics::PrimitiveTopology::PatchList);
-
-        Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
-        Util::Array<TerrainRuntimeInfo>& runtimes = terrainAllocator.GetArray<Terrain_RuntimeInfo>();
-
-        for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
-        {
-            TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
-            if (!terrainInstance.live)
-                continue;
-
-            // set shared resources
-            CmdSetResourceTable(cmdBuf, terrainInstance.systemTable.tables[bufferIndex], NEBULA_SYSTEM_GROUP, GraphicsPipeline, nullptr);
-
-            // Draw terrains
-
-            SizeT numQuadsX = terrainInstance.createInfo.quadsPerTileX;
-            SizeT numQuadsY = terrainInstance.createInfo.quadsPerTileY;
-            SizeT numVertsX = numQuadsX + 1;
-            SizeT numVertsY = numQuadsY + 1;
-            SizeT numTris = numVertsX * numVertsY;
-
-            CoreGraphics::PrimitiveGroup group;
-            group.SetBaseIndex(0);
-            group.SetBaseVertex(0);
-            group.SetNumIndices(numTris * 4);
-            group.SetNumVertices(0);
-
-            TerrainRuntimeInfo& rt = runtimes[instanceIndex];
-            CmdSetResourceTable(cmdBuf, terrainInstance.runtimeTable, NEBULA_BATCH_GROUP, GraphicsPipeline, nullptr);
-
-            CmdSetVertexBuffer(cmdBuf, 0, rt.vbo, 0);
-            CmdSetIndexBuffer(cmdBuf, IndexType::Index32, rt.ibo, 0);
-            CmdDraw(cmdBuf, terrainInstance.numPatchesThisFrame.counter, group);
-        }
+        TerrainContext::DrawPrepass(cmdBuf, terrainVirtualTileState.terrainPrepassPipeline, bufferIndex);
     });
 
     FrameScript_default::RegisterSubgraph_TerrainPageExtract_Compute([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
@@ -714,79 +658,205 @@ TerrainContext::Create()
     FrameScript_default::RegisterSubgraphPipelines_TerrainResolve_Render([](const CoreGraphics::RenderPassId pass)
     {
         if (terrainVirtualTileState.terrainResolvePipeline != InvalidPipelineId)
-            DestroyGraphicsPipeline(terrainVirtualTileState.terrainResolvePipeline);
-        terrainVirtualTileState.terrainResolvePipeline = CoreGraphics::CreateGraphicsPipeline(
-            {
-                .shader = terrainVirtualTileState.terrainResolveProgram,
-                .pass = CoreGraphics::InvalidPassId,
-                .subpass = 0,
-                .renderPass = pass,
-                .inputAssembly = InputAssemblyKey{ { .topo = CoreGraphics::PrimitiveTopology::PatchList, .primRestart = false } }
-            });
-    });
-    FrameScript_default::RegisterSubgraphSync_TerrainResolve_Render([](const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
-    {
-        Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
-        for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
         {
-            TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
-            if (!terrainInstance.live)
-                continue;
-            terrainInstance.barrierContext.Start("Terrain Resolve Pass Sync", cmdBuf);
-            terrainInstance.barrierContext.SyncTexture(terrainInstance.albedoCacheBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.physicalAlbedoCacheBC, CoreGraphics::PipelineStage::PixelShaderRead);
-            terrainInstance.barrierContext.SyncTexture(terrainInstance.normalCacheBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.physicalNormalCacheBC, CoreGraphics::PipelineStage::PixelShaderRead);
-            terrainInstance.barrierContext.SyncTexture(terrainInstance.materialCacheBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.physicalMaterialCacheBC, CoreGraphics::PipelineStage::PixelShaderRead);
-            terrainInstance.barrierContext.SyncTexture(terrainInstance.indirectionBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.indirectionTexture, CoreGraphics::PipelineStage::PixelShaderRead);
-            terrainInstance.barrierContext.Synchronize();
+            DestroyGraphicsPipeline(terrainVirtualTileState.terrainResolvePipeline);
         }
+        terrainVirtualTileState.terrainResolvePipeline = TerrainContext::CreateResolvePipeline(pass);
     });
+    FrameScript_default::RegisterSubgraphSync_TerrainResolve_Render(TerrainContext::SyncResolve);
     FrameScript_default::RegisterSubgraph_TerrainResolve_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
     {
-        CmdSetGraphicsPipeline(cmdBuf, terrainVirtualTileState.terrainResolvePipeline);
-        CmdSetVertexLayout(cmdBuf, terrainState.vlo);
-        CmdSetPrimitiveTopology(cmdBuf, CoreGraphics::PrimitiveTopology::PatchList);
-
-        Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
-        for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
-        {
-            TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
-            if (!terrainInstance.live)
-                continue;
-
-            // set shared resources
-            CmdSetResourceTable(cmdBuf, terrainInstance.systemTable.tables[bufferIndex], NEBULA_SYSTEM_GROUP, GraphicsPipeline, nullptr);
-
-            if (terrainState.renderToggle == false)
-                return;
-
-            // Draw terrains
-            Util::Array<TerrainRuntimeInfo>& runtimes = terrainAllocator.GetArray<Terrain_RuntimeInfo>();
-
-            SizeT numQuadsX = terrainInstance.createInfo.quadsPerTileX;
-            SizeT numQuadsY = terrainInstance.createInfo.quadsPerTileY;
-            SizeT numVertsX = numQuadsX + 1;
-            SizeT numVertsY = numQuadsY + 1;
-            SizeT numTris = numVertsX * numVertsY;
-
-            CoreGraphics::PrimitiveGroup group;
-            group.SetBaseIndex(0);
-            group.SetBaseVertex(0);
-            group.SetNumIndices(numTris * 4);
-            group.SetNumVertices(0);
-
-            TerrainRuntimeInfo& rt = runtimes[instanceIndex];
-            CmdSetResourceTable(cmdBuf, terrainInstance.runtimeTable, NEBULA_BATCH_GROUP, GraphicsPipeline, nullptr);
-
-            CmdSetVertexBuffer(cmdBuf, 0, rt.vbo, 0);
-            CmdSetIndexBuffer(cmdBuf, IndexType::Index32, rt.ibo, 0);
-            CmdDraw(cmdBuf, terrainInstance.numPatchesThisFrame.counter, group);
-        }
+        TerrainContext::DrawResolve(cmdBuf, terrainVirtualTileState.terrainResolvePipeline, bufferIndex);
     }, nullptr);
 
     // create vlo
     terrainState.layers = 1;
     terrainState.debugRender = false;
     terrainState.renderToggle = true;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+CoreGraphics::PipelineId
+TerrainContext::CreatePrepassPipeline(const CoreGraphics::RenderPassId pass)
+{
+    return CoreGraphics::CreateGraphicsPipeline(
+        {
+            .shader = terrainVirtualTileState.terrainPrepassProgram,
+            .pass = CoreGraphics::InvalidPassId,
+            .subpass = 0,
+            .renderPass = pass,
+            .inputAssembly = CoreGraphics::InputAssemblyKey{ { .topo = CoreGraphics::PrimitiveTopology::PatchList, .primRestart = false } }
+        });
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TerrainContext::SyncPrepass(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+{
+    using namespace CoreGraphics;
+    Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
+    for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
+    {
+        TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
+        if (!terrainInstance.live)
+            continue;
+        terrainInstance.barrierContext.Start("Terrain Prepass Pass Sync", cmdBuf);
+        terrainInstance.barrierContext.SyncBuffer(terrainInstance.pageStatusBufferBarrierIndex, terrainInstance.pageStatusBuffer, CoreGraphics::PipelineStage::PixelShaderWrite);
+        terrainInstance.barrierContext.SyncBuffer(terrainInstance.pageUpdateListBarrierIndex, terrainInstance.pageUpdateListBuffer, CoreGraphics::PipelineStage::PixelShaderWrite);
+        terrainInstance.barrierContext.Synchronize();
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TerrainContext::DrawPrepass(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::PipelineId pipeline, const IndexT bufferIndex)
+{
+    using namespace CoreGraphics;
+    if (terrainState.renderToggle == false)
+        return;
+
+    // setup shader state, set shader before we set the vertex layout
+    CmdSetGraphicsPipeline(cmdBuf, pipeline);
+    CmdSetVertexLayout(cmdBuf, terrainState.vlo);
+    CmdSetPrimitiveTopology(cmdBuf, CoreGraphics::PrimitiveTopology::PatchList);
+
+    Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
+    Util::Array<TerrainRuntimeInfo>& runtimes = terrainAllocator.GetArray<Terrain_RuntimeInfo>();
+
+    for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
+    {
+        TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
+        if (!terrainInstance.live)
+            continue;
+
+        // set shared resources
+        CmdSetResourceTable(cmdBuf, terrainInstance.systemTable.tables[bufferIndex], NEBULA_SYSTEM_GROUP, GraphicsPipeline, nullptr);
+
+        // Draw terrains
+
+        SizeT numQuadsX = terrainInstance.createInfo.quadsPerTileX;
+        SizeT numQuadsY = terrainInstance.createInfo.quadsPerTileY;
+        SizeT numVertsX = numQuadsX + 1;
+        SizeT numVertsY = numQuadsY + 1;
+        SizeT numTris = numVertsX * numVertsY;
+
+        CoreGraphics::PrimitiveGroup group;
+        group.SetBaseIndex(0);
+        group.SetBaseVertex(0);
+        group.SetNumIndices(numTris * 4);
+        group.SetNumVertices(0);
+
+        TerrainRuntimeInfo& rt = runtimes[instanceIndex];
+        CmdSetResourceTable(cmdBuf, terrainInstance.runtimeTable, NEBULA_BATCH_GROUP, GraphicsPipeline, nullptr);
+
+        CmdSetVertexBuffer(cmdBuf, 0, rt.vbo, 0);
+        CmdSetIndexBuffer(cmdBuf, IndexType::Index32, rt.ibo, 0);
+        CmdDraw(cmdBuf, terrainInstance.numPatchesThisFrame.counter, group);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+CoreGraphics::PipelineId
+TerrainContext::CreateResolvePipeline(const CoreGraphics::RenderPassId pass)
+{
+    return CoreGraphics::CreateGraphicsPipeline(
+        {
+            .shader = terrainVirtualTileState.terrainResolveProgram,
+            .pass = CoreGraphics::InvalidPassId,
+            .subpass = 0,
+            .renderPass = pass,
+            .inputAssembly = CoreGraphics::InputAssemblyKey{ { .topo = CoreGraphics::PrimitiveTopology::PatchList, .primRestart = false } }
+        });
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TerrainContext::SyncResolve(const CoreGraphics::CmdBufferId cmdBuf, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+{
+    using namespace CoreGraphics;
+    Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
+    for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
+    {
+        TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
+        if (!terrainInstance.live)
+            continue;
+        terrainInstance.barrierContext.Start("Terrain Resolve Pass Sync", cmdBuf);
+        terrainInstance.barrierContext.SyncTexture(terrainInstance.albedoCacheBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.physicalAlbedoCacheBC, CoreGraphics::PipelineStage::PixelShaderRead);
+        terrainInstance.barrierContext.SyncTexture(terrainInstance.normalCacheBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.physicalNormalCacheBC, CoreGraphics::PipelineStage::PixelShaderRead);
+        terrainInstance.barrierContext.SyncTexture(terrainInstance.materialCacheBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.physicalMaterialCacheBC, CoreGraphics::PipelineStage::PixelShaderRead);
+        terrainInstance.barrierContext.SyncTexture(terrainInstance.indirectionBarrierIndex, CoreGraphics::ImageBits::ColorBits, terrainInstance.indirectionTexture, CoreGraphics::PipelineStage::PixelShaderRead);
+        terrainInstance.barrierContext.Synchronize();
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+TerrainContext::DrawResolve(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::PipelineId pipeline, const IndexT bufferIndex)
+{
+    using namespace CoreGraphics;
+    CmdSetGraphicsPipeline(cmdBuf, pipeline);
+    CmdSetVertexLayout(cmdBuf, terrainState.vlo);
+    CmdSetPrimitiveTopology(cmdBuf, CoreGraphics::PrimitiveTopology::PatchList);
+
+    Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
+    for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
+    {
+        TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
+        if (!terrainInstance.live)
+            continue;
+
+        // set shared resources
+        CmdSetResourceTable(cmdBuf, terrainInstance.systemTable.tables[bufferIndex], NEBULA_SYSTEM_GROUP, GraphicsPipeline, nullptr);
+
+        if (terrainState.renderToggle == false)
+            return;
+
+        // Draw terrains
+        Util::Array<TerrainRuntimeInfo>& runtimes = terrainAllocator.GetArray<Terrain_RuntimeInfo>();
+
+        SizeT numQuadsX = terrainInstance.createInfo.quadsPerTileX;
+        SizeT numQuadsY = terrainInstance.createInfo.quadsPerTileY;
+        SizeT numVertsX = numQuadsX + 1;
+        SizeT numVertsY = numQuadsY + 1;
+        SizeT numTris = numVertsX * numVertsY;
+
+        CoreGraphics::PrimitiveGroup group;
+        group.SetBaseIndex(0);
+        group.SetBaseVertex(0);
+        group.SetNumIndices(numTris * 4);
+        group.SetNumVertices(0);
+
+        TerrainRuntimeInfo& rt = runtimes[instanceIndex];
+        CmdSetResourceTable(cmdBuf, terrainInstance.runtimeTable, NEBULA_BATCH_GROUP, GraphicsPipeline, nullptr);
+
+        CmdSetVertexBuffer(cmdBuf, 0, rt.vbo, 0);
+        CmdSetIndexBuffer(cmdBuf, IndexType::Index32, rt.ibo, 0);
+        CmdDraw(cmdBuf, terrainInstance.numPatchesThisFrame.counter, group);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    There is one set of patches and one set of streamed tiles in a frame, so the terrain can only be drawn by one view.
+    That view's script draws the terrain, the default script still does the rest of the work, whoever draws.
+*/
+void
+TerrainContext::SetView(const Graphics::ViewId view, const CoreGraphics::TextureId posBuffer)
+{
+    terrainState.view = view;
+    terrainState.terrainPosBuffer = posBuffer;
 }
 
 //------------------------------------------------------------------------------
@@ -1705,6 +1775,7 @@ TerrainContext::CullPatches(const Graphics::ViewId view, const Graphics::FrameCo
 
     if (view != Graphics::GraphicsServer::Instance()->GetView("mainview"))
         return;
+    const Graphics::GraphicsEntityId viewCamera = ViewGetCamera(terrainState.view == Graphics::InvalidViewId ? view : terrainState.view);
     Util::Array<TerrainRuntimeInfo>& runtimes = terrainAllocator.GetArray<Terrain_RuntimeInfo>();
     Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
     for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
@@ -1712,7 +1783,7 @@ TerrainContext::CullPatches(const Graphics::ViewId view, const Graphics::FrameCo
         TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
         if (!terrainInstance.live)
             continue;
-        Math::mat4 cameraTransform = Math::inverse(Graphics::CameraContext::GetView(ViewGetCamera(view)));
+        Math::mat4 cameraTransform = Math::inverse(Graphics::CameraContext::GetView(viewCamera));
         terrainInstance.indirectionUploadOffsets[ctx.bufferIndex] = 0;
 
         if (raytracingState.setupBlasFrame == ctx.frameIndex)
@@ -1824,7 +1895,7 @@ skipResolution:
 
         n_assert(terrainInstance.sectionCullDoneCounter == 0);
         terrainInstance.sectionCullDoneCounter = 1;
-        const Math::mat4& viewProj = Graphics::CameraContext::GetViewProjection(ViewGetCamera(view));
+        const Math::mat4& viewProj = Graphics::CameraContext::GetViewProjection(viewCamera);
 
         Math::vec4 m_col_x[4];
         Math::vec4 m_col_y[4];
@@ -2158,6 +2229,8 @@ TerrainContext::UpdateLOD(const Graphics::FrameContext& ctx)
     Util::Array<TerrainInstanceInfo>& terrainInstances = terrainAllocator.GetArray<Terrain_InstanceInfo>();
     Util::Array<TerrainRuntimeInfo>& runtimes = terrainAllocator.GetArray<Terrain_RuntimeInfo>();
 
+    const CoreGraphics::TextureId posBuffer = terrainState.view == Graphics::InvalidViewId ? FrameScript_default::Texture_TerrainPosBuffer() : terrainState.terrainPosBuffer;
+
     for (IndexT instanceIndex = 0; instanceIndex < terrainInstances.Size(); instanceIndex++)
     {
         TerrainInstanceInfo& terrainInstance = terrainInstances[instanceIndex];
@@ -2177,7 +2250,7 @@ TerrainContext::UpdateLOD(const Graphics::FrameContext& ctx)
         }
 
         Terrain::TerrainSystemUniforms::STRUCT systemUniforms;
-        systemUniforms.TerrainPosBuffer = CoreGraphics::TextureGetBindlessHandle(FrameScript_default::Texture_TerrainPosBuffer());
+        systemUniforms.TerrainPosBuffer = CoreGraphics::TextureGetBindlessHandle(posBuffer);
         systemUniforms.MinLODDistance = 0.0f;
         systemUniforms.MaxLODDistance = terrainState.mipLoadDistance;
         systemUniforms.VirtualLodDistance = terrainState.mipLoadDistance;
@@ -2412,7 +2485,7 @@ TerrainContext::UpdateLOD(const Graphics::FrameContext& ctx)
         uniforms.HeightMap = TextureGetBindlessHandle(CoreGraphics::TextureId(rt.heightMap));
 
         CoreGraphics::TextureDimensions dims = CoreGraphics::TextureGetDimensions(rt.heightMap);
-        CoreGraphics::TextureDimensions dataBufferDims = CoreGraphics::TextureGetDimensions(FrameScript_default::Texture_TerrainPosBuffer());
+        CoreGraphics::TextureDimensions dataBufferDims = CoreGraphics::TextureGetDimensions(posBuffer);
         uniforms.VirtualTerrainTextureSize[0] = dims.width;
         uniforms.VirtualTerrainTextureSize[1] = dims.height;
         uniforms.VirtualTerrainTextureSize[2] = 1.0f / dims.width;
