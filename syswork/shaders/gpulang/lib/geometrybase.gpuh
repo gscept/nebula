@@ -353,7 +353,7 @@ vsStatic(
     
     Tangent 	  = normalize((ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz);
     Normal 		  = normalize((ObjectUniforms.Model * f32x4(normal, 0)).xyz);
-    Sign          = tangent.w;
+    Sign          = tangent.w * MirrorSign(ObjectUniforms.Model);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;
@@ -381,7 +381,7 @@ vsStaticInstanced(
 
     Tangent 	  = (modelTransform * f32x4(tangent.xyz, 0)).xyz;
     Normal 		  = (modelTransform * f32x4(normal, 0)).xyz;
-    Sign          = tangent.w;
+    Sign          = tangent.w * MirrorSign(modelTransform);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;
@@ -413,7 +413,7 @@ vsStaticColored(
 
     Tangent     = (ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
     Normal      = (ObjectUniforms.Model * f32x4(normal.xyz, 0)).xyz;
-    Sign        = tangent.w;
+    Sign        = tangent.w * MirrorSign(ObjectUniforms.Model);
 
     WorldViewVec = ViewConstants.EyePos.xyz - modelSpace.xyz;
 }
@@ -484,7 +484,7 @@ vsSkinned(
     
     Tangent 	  = normalize((ObjectUniforms.Model * skinnedTangent).xyz);
     Normal 		  = normalize((ObjectUniforms.Model * skinnedNormal).xyz);
-    Sign          = tangent.w;
+    Sign          = tangent.w * MirrorSign(ObjectUniforms.Model);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;

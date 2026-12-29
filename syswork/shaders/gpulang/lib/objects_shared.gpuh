@@ -16,6 +16,15 @@ struct Object
 // contains variables which are guaranteed to be unique per object.
 group(DYNAMIC_OFFSET_GROUP) uniform ObjectUniforms : *Object;
 
+//------------------------------------------------------------------------------
+/**
+    -1 if the transform mirrors, which turns the bitangent around, otherwise 1.
+*/
+MirrorSign(transform : f32x4x4) f32
+{
+    return dot(cross(transform[0].xyz, transform[1].xyz), transform[2].xyz) < 0.0f ? -1.0f : 1.0f;
+}
+
 // Instancing data is a buffer of 256 transforms
 const MAX_INSTANCING_BATCH_SIZE : i32 = 256;
 struct InstanceGroupData

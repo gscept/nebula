@@ -83,6 +83,7 @@ public:
         uint32_t offset;
         uint32_t numInstances;
         uint32_t baseInstance;
+        bool mirrored;              // the transform of the draw's node mirrors, so its triangles are turned around
     };
 
     struct VisibilityBatchCommand

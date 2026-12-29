@@ -39,7 +39,7 @@ vsGLTFStatic(
 
     Tangent = normalize(ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
     Normal = normalize(ObjectUniforms.Model * f32x4(normal, 0)).xyz;
-	Sign = tangent.w;
+	Sign = tangent.w * MirrorSign(ObjectUniforms.Model);
     WorldSpacePos = modelSpace.xyz;
 }
 
@@ -71,7 +71,7 @@ vsGLTFSkinned(
     UV = UnpackUV(uv);
     Tangent = normalize((ObjectUniforms.Model * skinnedTangent)).xyz;
     Normal = normalize((ObjectUniforms.Model * skinnedNormal)).xyz;
-	Sign = tangent.w;
+	Sign = tangent.w * MirrorSign(ObjectUniforms.Model);
     WorldSpacePos = modelSpace.xyz;
 }
 
@@ -177,7 +177,7 @@ vsGLTFStaticColored(
 
     Tangent = normalize(ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
     Normal = normalize(ObjectUniforms.Model * f32x4(normal, 0)).xyz;
-    Sign = tangent.w;
+    Sign = tangent.w * MirrorSign(ObjectUniforms.Model);
     WorldSpacePos = modelSpace.xyz;
     Color = color;
 }

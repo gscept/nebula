@@ -204,6 +204,8 @@ void CmdPushConstants(const CmdBufferId id, ShaderPipeline pipeline, uint offset
 void CmdSetGraphicsPipeline(const CmdBufferId id);
 /// Set graphics pipeline directly
 void CmdSetGraphicsPipeline(const CmdBufferId buf, const PipelineId pipeline);
+/// Swap the front and back of triangles for draws with a mirroring transform. Setting the graphics pipeline ends it
+void CmdSetMirrored(const CmdBufferId id, bool mirrored);
 /// Set ray tracing pipeline
 void CmdSetRayTracingPipeline(const CmdBufferId buf, const PipelineId pipeline, const CoreGraphics::QueueType queue);
 

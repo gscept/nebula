@@ -51,6 +51,7 @@ enum class NodeInstanceFlags
     , NodeInstance_AlwaysVisible = N_BIT(3)     // Should always resolve to being visible by visibility
     , NodeInstance_Visible = N_BIT(4)           // Set to true if any observer sees it
     , NodeInstance_Moved = N_BIT(5)
+    , NodeInstance_Mirrored = N_BIT(7)          // The node's transform mirrors it, which turns its triangles around
 };
 __ImplementEnumBitOperators(NodeInstanceFlags);
 

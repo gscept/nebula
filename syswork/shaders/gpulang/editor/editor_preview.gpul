@@ -38,7 +38,7 @@ vsMesh(
     
     Tangent 	  = normalize((ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz);
     Normal 		  = normalize((ObjectUniforms.Model * f32x4(normal, 0)).xyz);
-    Sign          = tangent.w;
+    Sign          = tangent.w * MirrorSign(ObjectUniforms.Model);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;

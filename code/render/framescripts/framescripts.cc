@@ -44,6 +44,7 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
                     uint32_t baseInstance = 0;
                     CoreGraphics::PrimitiveGroup primGroup;
                     CoreGraphics::MeshId mesh = CoreGraphics::InvalidMeshId;
+                    bool mirrored = false;
 
                     for (uint packetIndex = start; packetIndex < end; ++packetIndex)
                     {
@@ -61,6 +62,7 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
 
                                 // Bind graphics pipeline
                                 CoreGraphics::CmdSetGraphicsPipeline(cmdBuf);
+                                mirrored = false;
                             }
 
                             // Apply material
@@ -78,6 +80,11 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
                         {
                             Models::ShaderStateNode::DrawPacket* instance = drawList->drawPackets[packetIndex];
                             instance->Apply(cmdBuf, pass->index, bufferIndex);
+                            if (mirrored != visDrawCmd->mirrored)
+                            {
+                                mirrored = visDrawCmd->mirrored;
+                                CoreGraphics::CmdSetMirrored(cmdBuf, mirrored);
+                            }
                             CoreGraphics::CmdDraw(cmdBuf, visDrawCmd->numInstances, visDrawCmd->baseInstance, visDrawCmd->primitiveGroup);
                             visDrawCmd++;
 
@@ -125,6 +132,7 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
                     uint32_t baseBaseInstance = 0;
                     CoreGraphics::PrimitiveGroup primGroup;
                     CoreGraphics::MeshId mesh = CoreGraphics::InvalidMeshId;
+                    bool mirrored = false;
 
                     for (uint packetIndex = start; packetIndex < end; ++packetIndex)
                     {
@@ -145,6 +153,7 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
 
                                 // Bind graphics pipeline
                                 CoreGraphics::CmdSetGraphicsPipeline(cmdBuf);
+                                mirrored = false;
                             }
 
                             // Apply material
@@ -162,6 +171,11 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
                         {
                             Models::ShaderStateNode::DrawPacket* instance = drawList->drawPackets[packetIndex];
                             instance->Apply(cmdBuf, pass->index, bufferIndex);
+                            if (mirrored != visDrawCmd->mirrored)
+                            {
+                                mirrored = visDrawCmd->mirrored;
+                                CoreGraphics::CmdSetMirrored(cmdBuf, mirrored);
+                            }
                             CoreGraphics::CmdDraw(cmdBuf, visDrawCmd->numInstances * numInstances, visDrawCmd->baseInstance + baseInstance, visDrawCmd->primitiveGroup);
 
                             visDrawCmd++;

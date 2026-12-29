@@ -398,6 +398,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 drawCmd.offset = cmd->packetOffset + cmd->numDrawPackets;
                 drawCmd.numInstances = Util::Get<0>(renderables->nodeDrawModifiers[index]);
                 drawCmd.baseInstance = Util::Get<1>(renderables->nodeDrawModifiers[index]);
+                drawCmd.mirrored = AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Mirrored);
 
                 // allocate memory for draw packet
                 void* mem = allocator->Alloc(sizeof(Models::ShaderStateNode::DrawPacket));

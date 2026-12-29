@@ -1231,6 +1231,12 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
                     // If not, make the lod active by default
                     nodeFlag = SetBits(nodeFlag, Models::NodeInstanceFlags::NodeInstance_LodActive);
 
+                // A negative scale on an odd number of axes mirrors the node
+                const bool mirrored = Math::dot(Math::cross(Math::xyz(transform.r[0]), Math::xyz(transform.r[1])), Math::xyz(transform.r[2])) < 0.0f;
+                nodeFlag = mirrored
+                    ? SetBits(nodeFlag, Models::NodeInstanceFlags::NodeInstance_Mirrored)
+                    : UnsetBits(nodeFlag, Models::NodeInstanceFlags::NodeInstance_Mirrored);
+
                 // Set the flags back
                 NodeInstances.renderable.nodeFlags[j] = nodeFlag;
 
