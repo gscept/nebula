@@ -315,6 +315,8 @@ struct ClusterParams
     NumCells : u32x3;
     ZDistribution : f32;
     ZNear : f32;            // the near plane of the slices, which is the clusters' own and not the camera's
+    InvView : f32x4x4;      // the camera of the view the clusters are made for, which isn't always the view that makes them
+    InvProjection : f32x4x4;
 };
 
 @Visibility("VS|CS|PS|RGS|RCS")

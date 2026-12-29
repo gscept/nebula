@@ -22,6 +22,7 @@
 #include "io/assignregistry.h"
 #include "graphics/graphicsserver.h"
 #include "graphics/cameracontext.h"
+#include "clustering/clustercontext.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
 #include "visibility/visibilitycontext.h"
@@ -234,6 +235,7 @@ GraphicsViewportPanel::~GraphicsViewportPanel()
     if (this->view != Graphics::InvalidViewId && Graphics::GraphicsServer::HasInstance())
     {
         Lighting::LightContext::SetShadowCascadeView(Graphics::InvalidViewId);
+        Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
         Graphics::GraphicsServer::Instance()->DiscardView(this->view);
     }
 
@@ -358,6 +360,9 @@ GraphicsViewportPanel::OnTarget(int width, int height)
 
     Graphics::ViewSetViewport(this->view, Math::rectangle<int>(0, 0, width, height));
     Graphics::ViewEnable(this->view);
+
+    // The light lists have to be the ones of the view the canvas shows
+    Clustering::ClusterContext::SetView(GraphicsViewportPanel::ShowsFullPipeline() ? Graphics::InvalidViewId : this->view);
 
     const CoreGraphics::TextureId output = FrameScript_editorview::Texture_EditorOutput();
     if (output == CoreGraphics::InvalidTextureId)
@@ -531,6 +536,7 @@ GraphicsViewportPanel::OnCanvasClosed()
 {
     if (this->view != Graphics::InvalidViewId)
         Graphics::ViewDisable(this->view);
+    Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
 }
 
 //------------------------------------------------------------------------------

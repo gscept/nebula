@@ -8,6 +8,7 @@
 */
 //------------------------------------------------------------------------------
 #include "graphics/graphicscontext.h"
+#include "graphics/view.h"
 #include "coregraphics/buffer.h"
 #include "coregraphics/window.h"
 #include <array>
@@ -31,6 +32,9 @@ public:
     static const SizeT GetNumClusters();
     /// get cluster dimensions
     static const std::array<SizeT, 3> GetClusterDimensions();
+
+    /// make the clusters for a view other than the one that runs the default frame script, or for that one if invalid
+    static void SetView(const Graphics::ViewId view);
 
     /// update constants
     static void UpdateResources(const Graphics::FrameContext& ctx);
