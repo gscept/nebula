@@ -137,7 +137,8 @@ GameApplication::Open()
 #if __NEBULA_HTTP__
         // setup http subsystem
         this->httpInterface = Http::HttpInterface::Create();
-        this->httpInterface->SetTcpPort(this->defaultTcpPort);
+        this->httpInterface->SetTcpPort((ushort)this->GetCmdLineArgs().GetInt("-httpport", this->defaultTcpPort));
+        this->httpInterface->SetHostName(this->GetCmdLineArgs().GetString("-httphost", "127.0.0.1"));
         this->httpInterface->Open();
         this->httpServerProxy = Http::HttpServerProxy::Create();
         this->httpServerProxy->Open();

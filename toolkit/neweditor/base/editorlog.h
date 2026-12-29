@@ -74,6 +74,9 @@ public:
 
     /// the log buffer. Only valid while the lock is held
     const Util::Array<LogEntry>& GetEntries() const;
+    /// how many entries were ever added. The last entry has this number, so what was added since an
+    /// earlier call can be found even after old entries were dropped
+    IndexT GetNumAppended() const;
     /// how many entries the log keeps
     IndexT GetMaxLogSize() const;
 
@@ -86,6 +89,7 @@ public:
 private:
     Util::Array<LogEntry> entries;
     IndexT maxLogSize;
+    IndexT numAppended;
     Timing::Timer timer;
     Threading::CriticalSection critSect;
 };

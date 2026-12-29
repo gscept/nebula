@@ -14,7 +14,8 @@ __ImplementClass(Editor::EditorLog, 'ELOG', Core::RefCounted);
 /**
 */
 EditorLog::EditorLog() :
-    maxLogSize(1024)
+    maxLogSize(1024),
+    numAppended(0)
 {
     this->timer.Start();
 }
@@ -40,6 +41,7 @@ EditorLog::Append(LogMessageType type, const Util::String& msg)
 
     this->critSect.Enter();
     this->entries.Append(entry);
+    this->numAppended++;
     if (this->entries.Size() > this->maxLogSize)
         this->entries.EraseIndex(0);
     this->critSect.Leave();
@@ -81,6 +83,15 @@ const Util::Array<LogEntry>&
 EditorLog::GetEntries() const
 {
     return this->entries;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+IndexT
+EditorLog::GetNumAppended() const
+{
+    return this->numAppended;
 }
 
 //------------------------------------------------------------------------------

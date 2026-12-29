@@ -56,7 +56,10 @@ HttpRequestHandler::HandlePendingRequests()
     for (i = 0; i < this->curWorkRequests.Size(); i++)
     {
         this->HandleRequest(this->curWorkRequests[i]);
-        this->curWorkRequests[i]->SetHandled(true);
+        if (!this->curWorkRequests[i]->IsDeferred())
+        {
+            this->curWorkRequests[i]->SetHandled(true);
+        }
     }
 }
 

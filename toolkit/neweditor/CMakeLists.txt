@@ -145,6 +145,8 @@ fips_dir(widgets)
 
 fips_dir(console)
     fips_files(
+        automationhandler.h
+        automationhandler.cc
         commandscript.h
         commandscript.cc
         editorcommands.h

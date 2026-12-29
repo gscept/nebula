@@ -25,7 +25,8 @@ HttpServer::HttpServer() :
     isSingleThreadMode(false)
 {
     __ConstructSingleton;
-    this->ipAddress.SetHostName("any");
+    // the pages show and change engine state, so other machines only get in when asked for
+    this->ipAddress.SetHostName("127.0.0.1");
     this->ipAddress.SetPort(2100);
 }
 

@@ -18,7 +18,8 @@ using namespace Threading;
 /**
 */
 HttpMessageHandler::HttpMessageHandler()
-:DefaultTcpPort(2100)
+:DefaultTcpPort(2100),
+hostName("127.0.0.1")
 {
     // empty
 }
@@ -43,6 +44,7 @@ HttpMessageHandler::Open()
     // setup core runtime and central http server
     this->httpServer = HttpServer::Create();
     this->httpServer->SetPort(DefaultTcpPort);
+    this->httpServer->SetHostName(this->hostName);
     this->httpServer->Open();
 }
 
