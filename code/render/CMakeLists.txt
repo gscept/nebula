@@ -21,6 +21,9 @@ nebula_begin_module(render)
      
     if(N_USE_VULKAN)
         fips_deps(glfw3) 
+        if(N_DISABLE_LIBDECOR)
+            target_compile_definitions(render PRIVATE NEBULA_DISABLE_LIBDECOR)
+        endif()
     endif()
      
     fips_files(render/precompiled.h render/stdneb.h) 

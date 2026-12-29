@@ -30,6 +30,7 @@ option(N_DEBUG_SYMBOLS "Generate debug symbols for release builds" OFF)
 option(N_SANITIZERS "Build with sanitizers (only supported on linux)" OFF)
 option(N_ENABLE_TBUI "Build the tbui addon and its test app" OFF)
 option(N_ENABLE_RMLUI "Build the rmlui addon (RmlUi HTML/CSS game UI)" OFF)
+option(N_DISABLE_LIBDECOR "Do not let GLFW use libdecor for window decorations on Wayland" ON)
 
 if (N_ENABLE_TBUI AND N_ENABLE_RMLUI)
     # both render in the StaticUI To Backbuffer subgraph, which takes a single callback

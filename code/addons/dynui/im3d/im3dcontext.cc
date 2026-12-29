@@ -25,7 +25,6 @@
 #include "frame/default.h"
 #if WITH_NEBULA_EDITOR
 #include "frame/editorview.h"
-#include "appgame/gameapplication.h"
 #endif
 
 using namespace Math;
@@ -160,13 +159,21 @@ Im3dContext::~Im3dContext()
 
 //------------------------------------------------------------------------------
 /**
-    The shapes for the script instance that draws them. Im3d's draw list is finished inside, so this
-    runs once per frame
+    The shapes for the view that draws them. Im3d's draw list is finished inside, so this runs once
+    per frame. While the view is off, the game's script drops the shapes so they don't pile up
 */
 static void
 DrawShapes(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
 {
-    Im3d::Im3dContext::Render(cmdBuf, frame);
+    if (Graphics::GraphicsServer::Instance()->GetCurrentView() == imState.view)
+    {
+        Im3d::Im3dContext::Render(cmdBuf, frame);
+    }
+    else if (imState.view == Graphics::InvalidViewId || !Graphics::ViewIsEnabled(imState.view))
+    {
+        Im3d::EndFrame();
+        Im3d::NewFrame();
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -232,21 +239,10 @@ Im3dContext::Create()
     // map buffer
     imState.vertexPtr = (byte*)CoreGraphics::BufferMap(imState.vbo);
 
-    // The shapes are drawn by one script instance per frame. The editor's canvas is its own
-    // instance, so the shapes go there while the editor is open
+    // The shapes are drawn by the game's view, until the editor's canvas takes them with SetView
     imState.view = Graphics::GraphicsServer::Instance()->GetView("mainview");
-#if WITH_NEBULA_EDITOR
-    if (App::GameApplication::IsEditorEnabled())
-    {
-        FrameScript_editorview::RegisterSubgraph_Im3D_Render(DrawShapes);
-        FrameScript_editorview::RegisterSubgraphPipelines_Im3D_Render(CreatePipelines);
-    }
-    else
-#endif
-    {
-        FrameScript_default::RegisterSubgraph_Im3D_Render(DrawShapes);
-        FrameScript_default::RegisterSubgraphPipelines_Im3D_Render(CreatePipelines);
-    }
+    FrameScript_default::RegisterSubgraph_Im3D_Render(DrawShapes);
+    FrameScript_default::RegisterSubgraphPipelines_Im3D_Render(CreatePipelines);
     Im3d::NewFrame();
 
     RegisterDebugDraw();
@@ -268,11 +264,17 @@ Im3dContext::Discard()
 
 //------------------------------------------------------------------------------
 /**
+    The pipelines belong to the pass of one script, so the game's script stops making them
 */
 void
 Im3dContext::SetView(const Graphics::ViewId view)
 {
     imState.view = view;
+#if WITH_NEBULA_EDITOR
+    FrameScript_default::RegisterSubgraphPipelines_Im3D_Render([](const CoreGraphics::RenderPassId pass) {});
+    FrameScript_editorview::RegisterSubgraph_Im3D_Render(DrawShapes);
+    FrameScript_editorview::RegisterSubgraphPipelines_Im3D_Render(CreatePipelines);
+#endif
 }
 
 

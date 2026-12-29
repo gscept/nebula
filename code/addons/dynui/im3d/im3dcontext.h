@@ -48,8 +48,9 @@ public:
 
     /// called before frame
     static void OnPrepareView(const Graphics::ViewId view, const Graphics::FrameContext& ctx);
-    /// the view the gizmos are drawn into. The app data is prepared for this view only, because the
-    /// draw list is finished once per frame
+    /// draw the shapes into the editor's view instead of the game's, before the editor's frame script
+    /// sets up its pipelines. The app data is prepared for this view only, because the draw list is
+    /// finished once per frame. An invalid view draws no shapes
     static void SetView(const Graphics::ViewId view);
     /// called when rendering a frame batch
     static void Render(const CoreGraphics::CmdBufferId cmdBuf, const IndexT frameIndex);

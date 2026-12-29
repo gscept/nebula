@@ -32,7 +32,8 @@ enum
     GLFW_SetupInfo,
     GLFW_ResizeInfo,
     GLFW_Swapchain,
-    GLFW_UserData
+    GLFW_UserData,
+    GLFW_WindowedPosition       // where the window was before it went fullscreen
 };
 
 typedef Ids::IdAllocator<
@@ -43,6 +44,7 @@ typedef Ids::IdAllocator<
     , ResizeInfo
     , SwapchainId
     , void*
+    , Math::int2
 > GLFWWindowAllocatorType;
 extern GLFWWindowAllocatorType glfwWindowAllocator;
 } // namespace CoreGraphics
@@ -89,6 +91,11 @@ void staticFocusFunc(GLFWwindow * window, int focus);
 void staticSizeFunc(GLFWwindow* window, int width, int height);
 /// declare static char function as friend
 void staticCharFunc(GLFWwindow* window, unsigned int key);
+
+/// how many pixels window positions, and sizes of ImGui windows, have per unit of GLFW's
+Math::vec2 PixelsPerUnit();
+/// whether the window system lets windows be placed and tells where they are
+bool HasWindowPositions();
 
 /// enables callbacks
 void EnableCallbacks(const CoreGraphics::WindowId& id);

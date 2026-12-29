@@ -386,6 +386,93 @@ DisableCallbacks(const CoreGraphics::WindowId & id)
 
 //------------------------------------------------------------------------------
 /**
+    How many pixels a unit of an ImGui window's size is. ImGui lays its windows out in the main
+    window's pixels, while Wayland sizes a window in logical units and scales its image to fit them.
+    With the main window's ratio the UI has the same size in both. Everywhere else a unit is a pixel
+*/
+vec2
+PixelsPerUnit()
+{
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND || CoreGraphics::MainWindow == CoreGraphics::InvalidWindowId)
+    {
+        return vec2(1.0f, 1.0f);
+    }
+
+    int width, height;
+    glfwGetWindowSize(glfwWindowAllocator.Get<GLFW_Window>(CoreGraphics::MainWindow.id), &width, &height);
+    n_assert(width > 0 && height > 0);
+
+    // A resize the display mode doesn't have yet is already in the window's size
+    const ResizeInfo& resize = glfwWindowAllocator.Get<GLFW_ResizeInfo>(CoreGraphics::MainWindow.id);
+    const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(CoreGraphics::MainWindow.id);
+    const float pixelWidth = resize.done ? (float)mode.GetWidth() : (float)resize.newWidth;
+    const float pixelHeight = resize.done ? (float)mode.GetHeight() : (float)resize.newHeight;
+    return vec2(pixelWidth / (float)width, pixelHeight / (float)height);
+}
+
+//------------------------------------------------------------------------------
+/**
+    The size to ask GLFW for, for an ImGui window of a size in pixels
+*/
+static int2
+PixelsToUnits(int width, int height)
+{
+    const vec2 scale = PixelsPerUnit();
+    return int2{ Math::max(1, (int)(width / scale.x + 0.5f)), Math::max(1, (int)(height / scale.y + 0.5f)) };
+}
+
+//------------------------------------------------------------------------------
+/**
+    The position to ask GLFW for, for a position in pixels. It can be negative, left of or above the
+    first monitor
+*/
+static int2
+PositionToUnits(int x, int y)
+{
+    const vec2 scale = PixelsPerUnit();
+    return int2{ (int)Math::floor(x / scale.x + 0.5f), (int)Math::floor(y / scale.y + 0.5f) };
+}
+
+//------------------------------------------------------------------------------
+/**
+    The position in pixels of a position from GLFW
+*/
+static int2
+PositionToPixels(int x, int y)
+{
+    const vec2 scale = PixelsPerUnit();
+    return int2{ (int)Math::floor(x * scale.x + 0.5f), (int)Math::floor(y * scale.y + 0.5f) };
+}
+
+//------------------------------------------------------------------------------
+/**
+    Whether windows can be placed, and tell where they are. On Wayland that takes a compositor with
+    the xx-zones protocol, and GLFW only tells by the error it gives without it
+*/
+bool
+HasWindowPositions()
+{
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND)
+    {
+        return true;
+    }
+    if (CoreGraphics::MainWindow == CoreGraphics::InvalidWindowId)
+    {
+        return false;
+    }
+
+    static const bool hasPositions = []()
+    {
+        int x, y;
+        glfwGetError(nullptr);
+        glfwGetWindowPos(glfwWindowAllocator.Get<GLFW_Window>(CoreGraphics::MainWindow.id), &x, &y);
+        return glfwGetError(nullptr) != GLFW_FEATURE_UNAVAILABLE;
+    }();
+    return hasPositions;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 const WindowId
 InternalSetupFunction(const WindowCreateInfo& info)
@@ -404,6 +491,7 @@ InternalSetupFunction(const WindowCreateInfo& info)
     glfwWindowAllocator.Set<GLFW_SetupInfo>(windowId, info);
     glfwWindowAllocator.Set<GLFW_ResizeInfo>(windowId, { .newWidth = 0, .newHeight = 0, .done = true, .vsync = info.vsync });
     glfwWindowAllocator.Set<GLFW_UserData>(windowId, info.userData);
+    glfwWindowAllocator.Set<GLFW_WindowedPosition>(windowId, int2{ 0, 0 });
 
     GLFWmonitor* monitor = GLFWDisplayDevice::Instance()->GetMonitor(Adapter::Code::Primary);
     n_assert(monitor);
@@ -439,29 +527,35 @@ InternalSetupFunction(const WindowCreateInfo& info)
     // visibly jumps to its place a frame later. The position is a hint so the window manager uses it
     // from the start, instead of placing the window itself
     const bool owned = info.userData != nullptr;
+    const int2 ownedPos = PositionToUnits(info.mode.GetXPos(), info.mode.GetYPos());
     glfwWindowHint(GLFW_VISIBLE, owned ? GL_FALSE : GL_TRUE);
-    glfwWindowHint(GLFW_POSITION_X, owned ? info.mode.GetXPos() : GLFW_ANY_POSITION);
-    glfwWindowHint(GLFW_POSITION_Y, owned ? info.mode.GetYPos() : GLFW_ANY_POSITION);
+    glfwWindowHint(GLFW_POSITION_X, owned ? ownedPos.x : GLFW_ANY_POSITION);
+    glfwWindowHint(GLFW_POSITION_Y, owned ? ownedPos.y : GLFW_ANY_POSITION);
 
     // create window
-    GLFWwindow* wnd = glfwCreateWindow(info.mode.GetWidth(), info.mode.GetHeight(), info.title.Value(), nullptr, nullptr);
+    int2 createSize = int2{ (int)info.mode.GetWidth(), (int)info.mode.GetHeight() };
+    if (owned)
+    {
+        createSize = PixelsToUnits(createSize.x, createSize.y);
+    }
+    GLFWwindow* wnd = glfwCreateWindow(createSize.x, createSize.y, info.title.Value(), nullptr, nullptr);
 
     if (!info.fullscreen)
     {
         // -1 for a corner means the window goes in the middle of the monitor it was
         // measured against. The size the window got, with the monitor's scale applied,
-        // is the size that has to fit
-        int x = info.mode.GetXPos();
-        int y = info.mode.GetYPos();
-        if (x < 0 || y < 0)
+        // is the size that has to fit. Both are taken from GLFW, in the units it places
+        // windows in, which on Wayland are not the display mode's. An ImGui window always
+        // has a place, and left of or above the first monitor it is negative
+        int x = owned ? ownedPos.x : info.mode.GetXPos();
+        int y = owned ? ownedPos.y : info.mode.GetYPos();
+        if (!owned && (x < 0 || y < 0))
         {
-            const GLFWvidmode* video = glfwGetVideoMode(monitor);
-            x = (video->width - mode.GetWidth()) / 2;
-            y = (video->height - mode.GetHeight()) / 2;
-            if (x < 0)
-                x = 0;
-            if (y < 0)
-                y = 0;
+            int areaX, areaY, areaWidth, areaHeight, width, height;
+            glfwGetMonitorWorkarea(monitor, &areaX, &areaY, &areaWidth, &areaHeight);
+            glfwGetWindowSize(wnd, &width, &height);
+            x = areaX + Math::max(0, (areaWidth - width) / 2);
+            y = areaY + Math::max(0, (areaHeight - height) / 2);
         }
         glfwSetWindowPos(wnd, x, y);
     }
@@ -513,6 +607,12 @@ ResizeFunc(const CoreGraphics::WindowId& id, int width, int height)
     // only resize if size is not 0
     if (width != 0 && height != 0)
     {
+        if (glfwWindowAllocator.Get<GLFW_UserData>(id.id) != nullptr)
+        {
+            const vec2 scale = PixelsPerUnit();
+            width = (int)(width * scale.x + 0.5f);
+            height = (int)(height * scale.y + 0.5f);
+        }
         info.newWidth = width;
         info.newHeight = height;
         info.done = false;
@@ -525,7 +625,8 @@ ResizeFunc(const CoreGraphics::WindowId& id, int width, int height)
 void
 MoveFunc(const CoreGraphics::WindowId& id, int x, int y)
 {
-    GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(DisplayEvent::WindowMoved, id, Math::vec2(x, y), Math::vec2(0, 0)));
+    const int2 pos = PositionToPixels(x, y);
+    GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(DisplayEvent::WindowMoved, id, Math::vec2((float)pos.x, (float)pos.y), Math::vec2(0, 0)));
 }
 
 
@@ -607,7 +708,25 @@ void
 WindowResize(const WindowId id, SizeT newWidth, SizeT newHeight)
 {
     GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
-    glfwSetWindowSize(wnd, newWidth, newHeight);
+    if (glfwWindowAllocator.Get<GLFW_UserData>(id.id) == nullptr)
+    {
+        glfwSetWindowSize(wnd, newWidth, newHeight);
+        return;
+    }
+
+    const Math::int2 size = GLFW::PixelsToUnits(newWidth, newHeight);
+    glfwSetWindowSize(wnd, size.x, size.y);
+
+    // Wayland doesn't report a size the app set itself, so the swapchain is told here. Otherwise it
+    // keeps its old size and is stretched over the window
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND)
+    {
+        const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
+        ResizeInfo& info = glfwWindowAllocator.Get<GLFW_ResizeInfo>(id.id);
+        info.newWidth = Math::max(newWidth, 1);
+        info.newHeight = Math::max(newHeight, 1);
+        info.done = info.newWidth == mode.GetWidth() && info.newHeight == mode.GetHeight();
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -618,30 +737,68 @@ WindowGetSize(const WindowId id)
 {
     GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
     Math::int2 ret;
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND && glfwWindowAllocator.Get<GLFW_UserData>(id.id) != nullptr)
+    {
+        // An ImGui window's size is in pixels, see PixelsPerUnit
+        const ResizeInfo& info = glfwWindowAllocator.Get<GLFW_ResizeInfo>(id.id);
+        const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
+        ret.x = info.done ? mode.GetWidth() : info.newWidth;
+        ret.y = info.done ? mode.GetHeight() : info.newHeight;
+        return ret;
+    }
     glfwGetWindowSize(wnd, &ret.x, &ret.y);
     return ret;
 }
 
 //------------------------------------------------------------------------------
 /**
+    The position is in the main window's pixels, for any window, see PixelsPerUnit
 */
 void
 WindowReposition(const WindowId id, int x, int y)
 {
-    GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
-    glfwSetWindowPos(wnd, x, y);
+    // Without positions an ImGui window has to stay where it was created, see WindowGetPosition
+    if (!GLFW::HasWindowPositions())
+    {
+        return;
+    }
+
+    CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
+    mode.SetXPos(x);
+    mode.SetYPos(y);
+
+    const Math::int2 pos = GLFW::PositionToUnits(x, y);
+    glfwSetWindowPos(glfwWindowAllocator.Get<GLFW_Window>(id.id), pos.x, pos.y);
 }
 
 //------------------------------------------------------------------------------
 /**
+    In the main window's pixels, for any window, like in WindowReposition
 */
 Math::int2
 WindowGetPosition(const WindowId id)
 {
-    Math::int2 ret;
-    GLFWwindow* wnd = glfwWindowAllocator.Get<GLFW_Window>(id.id);
-    glfwGetWindowPos(wnd, &ret.x, &ret.y);
-    return ret;
+    const bool owned = glfwWindowAllocator.Get<GLFW_UserData>(id.id) != nullptr;
+    const CoreGraphics::DisplayMode& mode = glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id);
+    const Math::int2 asked{ mode.GetXPos(), mode.GetYPos() };
+    if (!GLFW::HasWindowPositions())
+    {
+        // Wayland then neither tells where a window is nor lets the app move it. An ImGui window counts
+        // as being where it was created, at 0 ImGui would take it for a part of the main window
+        return owned ? asked : Math::int2{ 0, 0 };
+    }
+
+    int x, y;
+    glfwGetWindowPos(glfwWindowAllocator.Get<GLFW_Window>(id.id), &x, &y);
+
+    // A unit can be several pixels, so a window can't be on every one of them. If it is as close as it
+    // gets to where it was asked to be, it is there. Otherwise ImGui is told that the window moved
+    const Math::int2 askedUnits = GLFW::PositionToUnits(asked.x, asked.y);
+    if (owned && askedUnits.x == x && askedUnits.y == y)
+    {
+        return asked;
+    }
+    return GLFW::PositionToPixels(x, y);
 }
 
 //------------------------------------------------------------------------------
@@ -694,12 +851,20 @@ WindowApplyFullscreen(const WindowId id, Adapter::Code monitor, bool b)
             n_assert(monitor < count);
             mon = monitors[monitor];
         }
+        // Where to go back to. In GLFW's units, as the resize to fullscreen can change the pixels per unit
+        if (glfwGetWindowMonitor(wnd) == nullptr && GLFW::HasWindowPositions())
+        {
+            Math::int2& windowedPos = glfwWindowAllocator.Get<GLFW_WindowedPosition>(id.id);
+            glfwGetWindowPos(wnd, &windowedPos.x, &windowedPos.y);
+        }
         const GLFWvidmode* mode = glfwGetVideoMode(mon);
         glfwSetWindowMonitor(wnd, mon, 0, 0, mode->width, mode->height, 60);
     }
-    else
+    else if (glfwGetWindowMonitor(wnd) != nullptr)
     {
-        glfwSetWindowMonitor(wnd, NULL, mode.GetXPos(), mode.GetYPos(), mode.GetWidth(), mode.GetHeight(), mode.GetRefreshRate());
+        // Only a window that is fullscreen has a place to go back to, any other one stays as it is
+        const Math::int2& windowedPos = glfwWindowAllocator.Get<GLFW_WindowedPosition>(id.id);
+        glfwSetWindowMonitor(wnd, NULL, windowedPos.x, windowedPos.y, mode.GetWidth(), mode.GetHeight(), mode.GetRefreshRate());
     }
 }
 
@@ -814,7 +979,7 @@ WindowIsHovered(const WindowId id)
     window is now, it is off by however far the window moved since, which for a window ImGui moves
     under the cursor is every frame. The cursor and the window are both read here, at the same time.
     The cursor is in the window's display mode, like the window's size (see CursorToPixels).
-    Wayland reports no window position (it is 0), and under X11 the two scales are the same
+    The position is in the same pixels, see WindowGetPosition
 */
 Math::vec2
 WindowGetScreenCursorPosition(const WindowId id)
@@ -823,9 +988,8 @@ WindowGetScreenCursorPosition(const WindowId id)
     double x, y;
     glfwGetCursorPos(wnd, &x, &y);
     const vec2 pixels = GLFW::CursorToPixels(wnd, glfwWindowAllocator.Get<GLFW_DisplayMode>(id.id), x, y);
-    int wx, wy;
-    glfwGetWindowPos(wnd, &wx, &wy);
-    return Math::vec2(pixels.x + (float)wx, pixels.y + (float)wy);
+    const Math::int2 pos = WindowGetPosition(id);
+    return Math::vec2(pixels.x + (float)pos.x, pixels.y + (float)pos.y);
 }
 
 //------------------------------------------------------------------------------
@@ -905,6 +1069,19 @@ WindowNewFrame(const WindowId id)
         N_MARKER_END()
 
         CoreGraphics::DestroySwapchain(swapchain);
+
+        // The other windows follow the main window's pixels per unit, which a resize can change
+        if (id == MainWindow)
+        {
+            for (const CoreGraphics::WindowId other : TrackedWindows)
+            {
+                if (glfwWindowAllocator.Get<GLFW_UserData>(other.id) != nullptr)
+                {
+                    const Math::int2 size = WindowGetSize(other);
+                    WindowResize(other, size.x, size.y);
+                }
+            }
+        }
 
         // notify event listeners we resized
         GLFW::GLFWDisplayDevice::Instance()->NotifyEventHandlers(DisplayEvent(DisplayEvent::WindowResized, id));
