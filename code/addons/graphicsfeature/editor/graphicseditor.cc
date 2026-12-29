@@ -22,6 +22,7 @@
 #include "io/assignregistry.h"
 #include "graphics/graphicsserver.h"
 #include "graphics/cameracontext.h"
+#include "graphics/globalconstants.h"
 #include "clustering/clustercontext.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
@@ -285,9 +286,12 @@ GraphicsViewportPanel::~GraphicsViewportPanel()
 
     if (this->view != Graphics::InvalidViewId && Graphics::GraphicsServer::HasInstance())
     {
+        FrameScript_default::SetCondition_SceneVisible(true);
         Lighting::LightContext::SetShadowCascadeView(Graphics::InvalidViewId);
         Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
         ::Terrain::TerrainContext::SetView(Graphics::InvalidViewId, CoreGraphics::InvalidTextureId);
+        Graphics::SetSceneDepthTexture(CoreGraphics::InvalidTextureId);
+        Im3d::Im3dContext::SetView(Graphics::InvalidViewId);
         Graphics::GraphicsServer::Instance()->DiscardView(this->view);
     }
 
@@ -414,7 +418,12 @@ GraphicsViewportPanel::OnTarget(int width, int height)
     Graphics::ViewSetViewport(this->view, Math::rectangle<int>(0, 0, width, height));
     Graphics::ViewEnable(this->view);
 
+    // The editor covers the whole window, so the game's script only has to draw its scene when the canvas shows it. The
+    // rest of the script still runs, it makes the shadows, the light lists and the editor's own UI
     const bool sceneVisible = GraphicsViewportPanel::ShowsFullPipeline();
+    FrameScript_default::SetCondition_SceneVisible(sceneVisible);
+    Graphics::SetSceneDepthTexture(sceneVisible ? CoreGraphics::InvalidTextureId : FrameScript_editorview::Texture_DepthEditor());
+
     // The light lists have to be the ones of the view the canvas shows, and the terrain is only drawn by one view
     const Graphics::ViewId shownView = sceneVisible ? Graphics::InvalidViewId : this->view;
     Clustering::ClusterContext::SetView(shownView);
@@ -589,8 +598,8 @@ GraphicsViewportPanel::OnMouseDelta() const
 
 //------------------------------------------------------------------------------
 /**
-    A view that is not shown would still be rendered, so it is turned off here. The game's view is
-    the one that renders while the canvas is closed.
+    A view that is not shown would still be rendered, so it is turned off here. The game's view still
+    runs, but it doesn't draw its scene, the other panels cover it.
 */
 void
 GraphicsViewportPanel::OnCanvasClosed()

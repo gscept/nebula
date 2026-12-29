@@ -377,6 +377,7 @@
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "render": {
                             "name": "Terrain Prepass",
                             "targets": [
@@ -409,6 +410,7 @@
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "render": {
                             "name": "Opaque Prepass",
                             "_comment": "resolved here so Depth Extract below copies this frame's depth, not the previous frame's resolve from the alpha pass; ZBuffer is resolved again after the alpha pass",
@@ -450,12 +452,14 @@
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Depth Extract"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Depth Downsample"
                         }
@@ -475,6 +479,7 @@
                 "_comment": "Main graphics submission",
                 "ops": [
                     {
+                        "condition": "SceneVisible",
                         "render": {
                             "name": "Opaque Pass",
                             "resource_dependencies": [
@@ -541,6 +546,7 @@
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "render": {
                             "name": "Sky Pass",
                             "targets": [
@@ -564,6 +570,7 @@
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "render": {
                             "name": "Alpha Pass",
                             "targets": [
@@ -633,67 +640,79 @@
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "HBAO X"
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "HBAO Y"
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "HBAO Blur X"
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "HBAO Blur Y"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Fog Compute"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Fog Blur X"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Fog Blur Y"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Lights Combine"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "DoF Setup"
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "DoF Gather"
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "DoF Composite"
                         }
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Color Downsample"
                         }
@@ -716,11 +735,13 @@
                     },
 
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Bloom Intermediate"
                         }
                     },
                     {
+                        "condition": "SceneVisible",
                         "subgraph": {
                             "name": "Bloom Merge"
                         }

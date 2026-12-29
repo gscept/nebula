@@ -51,6 +51,8 @@ void GetOffsets(uint64_t& tickOffset, uint64_t& viewOffset, uint64_t& shadowOffs
 /// Get tick params constant buffer
 const Shared::PerTickParams::STRUCT& GetTickParams();
 
+/// Set the depth that is behind the pixels of the view being drawn, particles fade against it. Invalid is the depth of the game's view
+void SetSceneDepthTexture(const CoreGraphics::TextureId depth);
 /// Set global irradiance and cubemaps
 void SetGlobalEnvironmentTextures(const CoreGraphics::TextureId& env, const CoreGraphics::TextureId& irr, const SizeT numMips);
 /// Setup gbuffer bindings

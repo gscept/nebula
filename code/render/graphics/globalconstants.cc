@@ -273,6 +273,16 @@ SetGlobalEnvironmentTextures(const CoreGraphics::TextureId& env, const CoreGraph
 /**
 */
 void
+SetSceneDepthTexture(const CoreGraphics::TextureId depth)
+{
+    const CoreGraphics::TextureId texture = depth == CoreGraphics::InvalidTextureId ? FrameScript_default::Texture_Depth() : depth;
+    globalConstantState.tickParams.DepthBufferCopy = CoreGraphics::TextureGetBindlessHandle(texture);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 SetupBufferConstants()
 {
     globalConstantState.tickParams.Scene = TextureGetBindlessHandle(FrameScript_default::Texture_LightBuffer());
