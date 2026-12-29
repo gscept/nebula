@@ -80,7 +80,14 @@ RegisterModelEntity(
     Math::mat4 const& t
 )
 {
-    auto modelURN = IO::Path::Parse(res.Value());
+    IO::Path modelURN = IO::Path::Parse(res.Value());
+    if (!modelURN.IsFile() || modelURN.GetType() != "mdl")
+    {
+        // Scenes can hold references from before resources were URNs, like absolute file paths. They get the same
+        // model as one whose file is missing, and the component keeps its reference
+        n_warning("GraphicsManager: '%s' is not a model resource (folder:file:mdl), showing the error model\n", res.Value());
+        modelURN = IO::Path::File("system", "error", "mdl");
+    }
     Models::ModelContext::RegisterEntity(gid);
     Models::ModelContext::Setup(
         gid,
@@ -1263,6 +1270,8 @@ GraphicsManager::InitDecal(Game::World* world, Game::Entity entity, Decal* decal
 void
 GraphicsManager::InitDDGIVolume(Game::World* world, Game::Entity entity, DDGIVolume* volume)
 {
+    // scenes can hold an id from when they were saved, it must not be taken for one of this run when the volume goes
+    volume->graphicsEntityId = Graphics::InvalidGraphicsEntityId.id;
     if (!CoreGraphics::RayTracingSupported)
         return;
     volume->graphicsEntityId = Graphics::CreateEntity().id;

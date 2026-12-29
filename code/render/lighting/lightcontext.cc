@@ -1752,9 +1752,9 @@ LightContext::Dealloc(Graphics::ContextEntityId id)
                 shadowCasterAllocator.Dealloc(shadowCasterIndex);
                 Graphics::DestroyEntity(observers[i]);
             }
-            pointLightAllocator.Dealloc(lightId);
         }
 
+        pointLightAllocator.Dealloc(lightId);
         break;
     }
     case LightType::SpotLightType:

@@ -14,7 +14,7 @@ MeshResourceAllocator meshResourceAllocator;
 const MeshId
 MeshResourceGetMesh(const MeshResourceId id, const IndexT index)
 {
-    return meshResourceAllocator.Get<0>(id.id)[index];
+    return meshResourceAllocator.ConstGet<MeshResource_Meshes>(id.id)[index];
 }
 
 //------------------------------------------------------------------------------
@@ -23,7 +23,7 @@ MeshResourceGetMesh(const MeshResourceId id, const IndexT index)
 const SizeT
 MeshResourceGetNumMeshes(const MeshResourceId id)
 {
-    return meshResourceAllocator.Get<0>(id.id).Size();
+    return meshResourceAllocator.ConstGet<MeshResource_Meshes>(id.id).Size();
 }
 
 //------------------------------------------------------------------------------
@@ -31,6 +31,7 @@ MeshResourceGetNumMeshes(const MeshResourceId id)
 */
 void DestroyMeshResource(const MeshResourceId id)
 {
+    __Lock(meshResourceAllocator, id.id);
     auto vertexData = meshResourceAllocator.Get<MeshResource_VertexData>(id.id);
     auto indexData = meshResourceAllocator.Get<MeshResource_IndexData>(id.id);
     auto meshes = meshResourceAllocator.Get<MeshResource_Meshes>(id.id);

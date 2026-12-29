@@ -132,6 +132,9 @@ MeshLoader::InitializeResource(const ResourceLoadJob& job, const Ptr<IO::Stream>
         {
             // not a nvx2 file, break hard
             n_log_err(Mesh Loader, "%s is not a valid nvx file!", stream->GetURI().AsString().AsCharPtr());
+            meshResourceAllocator.Dealloc(id.id);
+            meshResourceAllocator.Release(id.id);
+            ret.id = InvalidResourceUnknownId;
             return ret;
         }
 
@@ -212,6 +215,7 @@ MeshLoader::InitializeResource(const ResourceLoadJob& job, const Ptr<IO::Stream>
 
     // Update mesh allocator
     meshResourceAllocator.Set<MeshResource_Meshes>(id.id, meshes);
+    meshResourceAllocator.Release(id.id);
     ret.id = id;
     return ret;
 }
@@ -229,6 +233,7 @@ MeshLoader::ReinitializeResource(const ResourceLoadJob& job, const Ptr<IO::Strea
     n_assert(stream.isvalid());
 
     void* mapPtr = nullptr;
+    __Lock(meshResourceAllocator, id.id);
     Util::FixedArray<MeshId> meshes = meshResourceAllocator.Get<MeshResource_Meshes>(id.id);
 
     Ptr<IO::StreamReader> reader = IO::StreamReader::Create();

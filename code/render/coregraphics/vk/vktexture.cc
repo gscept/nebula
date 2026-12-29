@@ -943,7 +943,9 @@ TextureGetDefaultLayout(const CoreGraphics::TextureId id)
 uint
 TextureGetBindlessHandle(const CoreGraphics::TextureId id)
 {
-    return textureAllocator.ConstGet<Texture_RuntimeInfo>(id.id).bind;
+    // A texture keeps its slot while its mips stream in, only the view behind it is replaced. The streamer thread
+    // owns the texture for as long as it uploads, so reading the slot must not require ownership
+    return textureAllocator.GetImmutable<Texture_RuntimeInfo>(id.id).bind;
 }
 
 //------------------------------------------------------------------------------
