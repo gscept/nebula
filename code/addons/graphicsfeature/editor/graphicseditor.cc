@@ -25,6 +25,7 @@
 #include "clustering/clustercontext.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
+#include "graphics/environmentcontext.h"
 #include "visibility/visibilitycontext.h"
 #include "debug/debugdraw.h"
 #include "dynui/im3d/im3dcontext.h"
@@ -401,6 +402,11 @@ GraphicsViewportPanel::OnRender(const Math::mat4& view, const Math::mat4& projec
         Graphics::CameraContext::SetupProjectionFov(this->camera, aspect, Math::deg2rad(this->FieldOfView()),
             NearPlane, FarPlane, Graphics::PRIMARY_STAGE_MASK);
     ApplyCameraEffects(this->camera);
+
+    // The panel's own light, which is off while the level has an Environment, puts a gray surface facing it at about 8,
+    // which this exposure shows at about 0.7. An Environment brings its exposure, or 0 to adapt to what the canvas shows
+    const bool ownLight = Lighting::LightContext::GetIntensity(this->directionalLight) > 0.0f;
+    Graphics::ViewGetViewConstants(this->view).Time_Random_Luminance_X[3] = ownLight ? 0.25f : Graphics::EnvironmentContext::GetExposure();
 }
 
 //------------------------------------------------------------------------------

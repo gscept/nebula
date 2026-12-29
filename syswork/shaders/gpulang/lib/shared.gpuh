@@ -184,6 +184,7 @@ struct TickParams
     TonemapWeight : f32;
     Lum : f32;
     SkyLight : f32x3;   // scale of the ambient light and reflections
+    SkyTexture : u32;   // panorama of the sky, NO_SKY_TEXTURE draws the atmosphere
 
 	Scene : u32;
     NormalBuffer : u32;
@@ -196,6 +197,7 @@ struct TickParams
     ltcLUT1 : u32;
 };
 group(TICK_GROUP) uniform PerTickParams : *TickParams;
+const NO_SKY_TEXTURE = 0xFFFFFFFFu;
 
 // contains the render_state of the camera (and time)
 struct ViewParams
@@ -208,7 +210,7 @@ struct ViewParams
     InvViewProjection : f32x4x4;
     EyePos : f32x4;
     FocalLengthNearFar : f32x4; // x, y is focal length x/y, z, w is near/far planes
-    Time_Random_Luminance_X : f32x4; // x is time, y is random, z is luminance, w is unused
+    Time_Random_Luminance_X : f32x4; // x is time, y is random, z is luminance, w is the exposure of the editor viewport, 0 adapts to what it shows
 	Viewport : f32x4;
     StageMask : u32;                // Mask for what things are visible by this view
 };

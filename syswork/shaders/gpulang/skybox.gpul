@@ -13,7 +13,7 @@
 
 sampler_state SkySampler
 {
-    AddressU = AddressMode.Clamp;
+    AddressU = AddressMode.Repeat;
     AddressV = AddressMode.Clamp;
     AddressW = AddressMode.Clamp;
     Filter = FilterMode.MinMagLinearMipPoint;
@@ -54,20 +54,46 @@ vsMain(
 
 //------------------------------------------------------------------------------
 /**
-    Skybox pixel shader
+    Skybox pixel shader. With a sky light, the sky is as bright as the ambient light that comes from it: its photo is
+    made for the average of the irradiance map, and the atmosphere is scaled to about that average, with a limit on the
+    luminance of its horizon, which is far brighter. It goes dark with a sun that is dimmer than the sky light. The sun's
+    disc is as bright as the sun. Without a sky light, the sun alone lights the atmosphere
 */
 entry_point
 psMain(in UV : f32x3,
     in Direction : f32x3) void
 {
+    const AtmosphereScale = 8.0f;
+    const AtmosphereLimit = 0.6f;
     const dir = normalize(Direction);
+    if (PerTickParams.SkyTexture != NO_SKY_TEXTURE)
+    {
+        const uv = f32x2(0.5f + atan2(dir.x, -dir.z) / (2.0f * PI), acos(clamp(dir.y, -1.0f, 1.0f)) / PI);
+        pixelExportColor(f32x4(sample2DLod(PerTickParams.SkyTexture, SkySampler, uv, 0).rgb * PerTickParams.SkyLight, 1), 0);
+        pixelSetDepth(1.0f);
+        return;
+    }
+
+    const skyLuminance = dot(PerTickParams.SkyLight, Luminance.xyz);
     var atmo = f32x3(0);
     for (var i = 0u; i < LightUniforms.NumDirectionalLights; i++)
     {
         const li = LightLists.DirectionalLights[i];
         if li.stageMask & ViewConstants.StageMask
         {
-            atmo += CalculateAtmosphericScattering(dir, li.direction.xyz) * li.color;
+            var sunDisc : f32x3;
+            const sky = CalculateSky(dir, li.direction.xyz, sunDisc);
+            atmo += sunDisc * li.color;
+            if (skyLuminance <= 0.0f)
+            {
+                atmo += sky * li.color;
+            }
+            else
+            {
+                const daylight = saturate(dot(li.color, Luminance.xyz) / skyLuminance);
+                const scaled = sky * AtmosphereScale;
+                atmo += scaled / (1.0f + dot(scaled, Luminance.xyz) / AtmosphereLimit) * PerTickParams.SkyLight * daylight;
+            }
         }
     }
 

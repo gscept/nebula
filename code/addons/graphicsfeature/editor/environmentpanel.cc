@@ -33,6 +33,7 @@ __ImplementClass(GraphicsFeature::EnvironmentPanel, 'ENVP', Editor::EditorPanel)
 EnvironmentPanel::EnvironmentPanel() :
     azimuth(0.0f),
     zenith(70.0f),
+    skyColor(1.0f, 1.0f, 1.0f),
     bloomDirtResource(Resources::InvalidResourceId)
 {
     this->name = "environment";
@@ -70,7 +71,7 @@ EnvironmentPanel::OnSetup()
             this->azimuth += 360.0f;
     }
 
-    this->core->GetCommands().Register("environment", "environment [sun <azimuth> <zenith>|intensity <value>|fog <turbidity>|bloom <intensity>|terrain on|off] - print or change the sun, the fog, the bloom and the terrain",
+    this->core->GetCommands().Register("environment", "environment [sun <azimuth> <zenith>|intensity <value>|sky <intensity>|fog <turbidity>|bloom <intensity>|terrain on|off] - print or change the sun, the fog, the bloom and the terrain",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<EnvironmentPanel, &EnvironmentPanel::CommandEnvironment>(this));
     return true;
 }
@@ -135,9 +136,30 @@ EnvironmentPanel::Draw()
                 Lighting::LightContext::SetColor(viewportLight, color);
         }
         float intensity = Lighting::LightContext::GetIntensity(sun);
-        if (ImGui::SliderFloat("Intensity", &intensity, 0.0f, 60000.0f, "%.0f", ImGuiSliderFlags_Logarithmic))
+        if (ImGui::SliderFloat("Intensity", &intensity, 0.0f, 60000.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
             Lighting::LightContext::SetIntensity(sun, intensity);
         ImGui::SetItemTooltip("The game's sun. The Scene view keeps its own brightness, it isn't exposed like the game");
+    }
+
+    if (ImGui::CollapsingHeader("Sky", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        float intensity = this->ReadSkyLight();
+        Math::vec3 color = this->skyColor;
+        if (ImGui::ColorEdit3("Color##sky", &color.x))
+        {
+            // The intensity is the slider's alone, a darker color is the same color
+            const float brightest = Math::max(color.x, Math::max(color.y, color.z));
+            if (brightest > 0.0f)
+            {
+                this->skyColor = color * (1.0f / brightest);
+                Graphics::EnvironmentContext::SetSkyLight(this->skyColor * intensity);
+            }
+        }
+        if (ImGui::SliderFloat("Intensity##sky", &intensity, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_Logarithmic))
+        {
+            Graphics::EnvironmentContext::SetSkyLight(this->skyColor * Math::max(intensity, 0.0f));
+        }
+        ImGui::SetItemTooltip("The light from the sky, which reaches everywhere, also indoors, and the brightness of the sky itself");
     }
 
     if (ImGui::CollapsingHeader("Fog", ImGuiTreeNodeFlags_DefaultOpen))
@@ -184,6 +206,23 @@ EnvironmentPanel::Draw()
 
 //------------------------------------------------------------------------------
 /**
+    The renderer has the color and the intensity as one value. The color is kept when the light is off,
+    so it is still there when the light comes back
+*/
+float
+EnvironmentPanel::ReadSkyLight()
+{
+    const Math::vec3 light = Graphics::EnvironmentContext::GetSkyLight();
+    const float intensity = Math::max(light.x, Math::max(light.y, light.z));
+    if (intensity > 0.0f)
+    {
+        this->skyColor = light * (1.0f / intensity);
+    }
+    return intensity;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 EnvironmentPanel::CommandEnvironment(const Util::Array<Util::String>& args)
@@ -197,6 +236,11 @@ EnvironmentPanel::CommandEnvironment(const Util::Array<Util::String>& args)
     }
     else if (args.Size() == 2 && args[0] == "intensity")
         Lighting::LightContext::SetIntensity(sun, args[1].AsFloat());
+    else if (args.Size() == 2 && args[0] == "sky")
+    {
+        this->ReadSkyLight();
+        Graphics::EnvironmentContext::SetSkyLight(this->skyColor * Math::max(args[1].AsFloat(), 0.0f));
+    }
     else if (args.Size() == 2 && args[0] == "fog")
         Fog::VolumetricFogContext::SetGlobalFogTurbidity(args[1].AsFloat());
     else if (args.Size() == 2 && args[0] == "bloom")
@@ -205,14 +249,14 @@ EnvironmentPanel::CommandEnvironment(const Util::Array<Util::String>& args)
         Terrain::TerrainContext::SetVisible(args[1] == "on");
     else if (!args.IsEmpty())
     {
-        this->core->Log(Editor::LogMessageType::N_WARNING, "environment [sun <azimuth> <zenith>|intensity <value>|fog <turbidity>|bloom <intensity>|terrain on|off]");
+        this->core->Log(Editor::LogMessageType::N_WARNING, "environment [sun <azimuth> <zenith>|intensity <value>|sky <intensity>|fog <turbidity>|bloom <intensity>|terrain on|off]");
         return;
     }
 
     const Math::point direction = Lighting::LightContext::GetPosition(sun);
-    this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("sun azimuth %.1f zenith %.1f (direction %.2f %.2f %.2f), intensity %.0f, fog turbidity %.1f, bloom %.2f, terrain %s",
+    this->core->Log(Editor::LogMessageType::N_SYSTEM, Util::Format("sun azimuth %.1f zenith %.1f (direction %.2f %.2f %.2f), intensity %.2f, sky %.2f, fog turbidity %.1f, bloom %.2f, terrain %s",
         this->azimuth, this->zenith, direction.x, direction.y, direction.z, Lighting::LightContext::GetIntensity(sun),
-        Fog::VolumetricFogContext::GetGlobalFogTurbidity(), Graphics::EnvironmentContext::GetBloomIntensity(),
+        this->ReadSkyLight(), Fog::VolumetricFogContext::GetGlobalFogTurbidity(), Graphics::EnvironmentContext::GetBloomIntensity(),
         Terrain::TerrainContext::GetVisible() ? "on" : "off"));
 }
 

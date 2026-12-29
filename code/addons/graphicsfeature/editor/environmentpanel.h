@@ -40,15 +40,19 @@ protected:
 private:
     /// put the sun where the azimuth and the zenith say, on the game's light and the viewport's
     void ApplySunDirection();
+    /// get the intensity of the sky light, and its color into skyColor
+    float ReadSkyLight();
     /// load a texture for the bloom's dirt, the one before is let go
     void SetBloomDirt(const IO::Path& texture);
 
-    /// environment [sun <azimuth> <zenith>|intensity <value>|fog <turbidity>|bloom <intensity>|terrain on|off]
+    /// environment [sun <azimuth> <zenith>|intensity <value>|sky <intensity>|fog <turbidity>|bloom <intensity>|terrain on|off]
     void CommandEnvironment(const Util::Array<Util::String>& args);
 
     /// the sun's direction in degrees, kept here because the light only knows its position
     float azimuth;
     float zenith;
+    /// the sky light's color, its largest component is 1
+    Math::vec3 skyColor;
     IO::Path bloomDirt;
     Resources::ResourceId bloomDirtResource;
 };
