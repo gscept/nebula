@@ -296,6 +296,7 @@ GraphicsFeatureUnit::OnActivate()
         Raytracing::RaytracingContext::UpdateResources,
         Raytracing::RaytracingContext::RenderUI,
         ::Terrain::TerrainContext::RenderUI,
+        Lighting::LightContext::UpdateShadowCascades,
         ObserverContext::RunVisibilityTests,
         ObserverContext::GenerateDrawLists,
     };

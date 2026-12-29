@@ -232,7 +232,10 @@ GraphicsViewportPanel::~GraphicsViewportPanel()
         GraphicsViewportPanel::instance = nullptr;
 
     if (this->view != Graphics::InvalidViewId && Graphics::GraphicsServer::HasInstance())
+    {
+        Lighting::LightContext::SetShadowCascadeView(Graphics::InvalidViewId);
         Graphics::GraphicsServer::Instance()->DiscardView(this->view);
+    }
 
     if (this->camera != Graphics::InvalidGraphicsEntityId)
     {
@@ -314,6 +317,9 @@ GraphicsViewportPanel::OnSetup()
 
     // The shapes are drawn into this view, so the gizmo scale follows the canvas
     Im3d::Im3dContext::SetView(this->view);
+
+    // While the canvas is open it is what is on screen, the game's view is behind it
+    Lighting::LightContext::SetShadowCascadeView(this->view);
 
     this->textureId = Dynui::AllocateImguiTextureId({});
 

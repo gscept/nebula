@@ -90,8 +90,8 @@ public:
     /// Destructor
     virtual ~VisibilitySystem();
 
-    /// setup observers. An observer sees what is in its transform or in any of its additional ones
-    virtual void PrepareObservers(const Math::mat4* transforms, const Util::Array<Math::mat4>* additionalTransforms, const bool* orthoFlags, const Graphics::StageMask* stages, Util::Array<Math::ClipStatus::Type>* results, const SizeT count);
+    /// setup observers
+    virtual void PrepareObservers(const Math::mat4* transforms, const bool* orthoFlags, const Graphics::StageMask* stages, Util::Array<Math::ClipStatus::Type>* results, const SizeT count);
     /// prepare system with entities to insert into the structure
     virtual void PrepareEntities(const Math::bbox* transforms, const uint32_t* ranges, const Graphics::StageMask* stages, const Graphics::GraphicsEntityId* entities, const uint32_t* entityFlags, const SizeT count);
     /// run system
@@ -110,7 +110,6 @@ protected:
     struct Observer
     {
         const Math::mat4* transforms;
-        const Util::Array<Math::mat4>* additionalTransforms;
         const bool* isOrtho;
         const Graphics::StageMask* stages;
         Util::Array<Math::ClipStatus::Type>* results;
