@@ -12,9 +12,11 @@ namespace Frame
 
 //------------------------------------------------------------------------------
 /**
+    The shaders take the object of an instance, and the shadow view to draw to, from the instance index, see
+    lib/objects_shared.gpuh.
 */
 void
-DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::BatchGroup batch, const Graphics::GraphicsEntityId id, const IndexT bufferIndex)
+DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::BatchGroup batch, const Graphics::GraphicsEntityId id, const IndexT bufferIndex, const uint32_t shadowViewIndex)
 {
     const Visibility::ObserverContext::VisibilityDrawList* drawList = Visibility::ObserverContext::GetVisibilityDrawList(id);
     const Util::Array<MaterialTemplatesGPULang::Entry*>& types = MaterialTemplatesGPULang::Configs[(uint)batch];
@@ -40,9 +42,6 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
                     uint const end = visBatchCmd.packetOffset + visBatchCmd.numDrawPackets;
                     Visibility::ObserverContext::VisibilityModelCommand* visModelCmd = visBatchCmd.models.Begin();
                     Visibility::ObserverContext::VisibilityDrawCommand* visDrawCmd = visBatchCmd.draws.Begin();
-                    uint32_t numInstances = 0;
-                    uint32_t baseInstance = 0;
-                    CoreGraphics::PrimitiveGroup primGroup;
                     CoreGraphics::MeshId mesh = CoreGraphics::InvalidMeshId;
                     bool mirrored = false;
 
@@ -85,99 +84,10 @@ DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::Batc
                                 mirrored = visDrawCmd->mirrored;
                                 CoreGraphics::CmdSetMirrored(cmdBuf, mirrored);
                             }
-                            CoreGraphics::CmdDraw(cmdBuf, visDrawCmd->numInstances, visDrawCmd->baseInstance, visDrawCmd->primitiveGroup);
-                            visDrawCmd++;
-
-                            if (visDrawCmd == visBatchCmd.draws.End())
-                                visDrawCmd = nullptr;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-//------------------------------------------------------------------------------
-/**
-*/
-void
-DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::BatchGroup batch, const Graphics::GraphicsEntityId id, const SizeT numInstances, const IndexT baseInstance, const IndexT bufferIndex)
-{
-    const Visibility::ObserverContext::VisibilityDrawList* drawList = Visibility::ObserverContext::GetVisibilityDrawList(id);
-    const Util::Array<MaterialTemplatesGPULang::Entry*>& types = MaterialTemplatesGPULang::Configs[(uint)batch];
-
-    if (types.Size() != 0 && (drawList != nullptr))
-    {
-        for (IndexT typeIdx = 0; typeIdx < types.Size(); typeIdx++)
-        {
-            MaterialTemplatesGPULang::Entry* type = types[typeIdx];
-            IndexT idx = drawList->visibilityTable.FindIndex(type);
-            if (idx != InvalidIndex)
-            {
-                N_CMD_SCOPE(cmdBuf, NEBULA_MARKER_DARK_GREEN, type->name);
-
-                // if BeginBatch returns true if this material type has a shader for this batch
-                IndexT batchIndex = type->passes.FindIndex(batch);
-                if (batchIndex != InvalidIndex)
-                {
-                    const auto& pass = type->passes.ValueAtIndex(batchIndex);
-                    CoreGraphics::CmdSetShaderProgram(cmdBuf, pass->program, CoreGraphics::GraphicsQueueType);
-                    const Visibility::ObserverContext::VisibilityBatchCommand& visBatchCmd = drawList->visibilityTable.ValueAtIndex(type, idx);
-                    uint const start = visBatchCmd.packetOffset;
-                    uint const end = visBatchCmd.packetOffset + visBatchCmd.numDrawPackets;
-                    Visibility::ObserverContext::VisibilityModelCommand* visModelCmd = visBatchCmd.models.Begin();
-                    Visibility::ObserverContext::VisibilityDrawCommand* visDrawCmd = visBatchCmd.draws.Begin();
-                    uint32_t baseNumInstances = 0;
-                    uint32_t baseBaseInstance = 0;
-                    CoreGraphics::PrimitiveGroup primGroup;
-                    CoreGraphics::MeshId mesh = CoreGraphics::InvalidMeshId;
-                    bool mirrored = false;
-
-                    for (uint packetIndex = start; packetIndex < end; ++packetIndex)
-                    {
-
-                        // If new model node, bind model resources (vertex buffer, index buffer, vertex layout, primitive group)
-                        if (visModelCmd && visModelCmd->offset == packetIndex)
-                        {
-#if NEBULA_GRAPHICS_DEBUG
-                            CoreGraphics::CmdInsertMarker(cmdBuf, NEBULA_MARKER_DARK_DARK_GREEN, visModelCmd->nodeName.Value());
-#endif
-                            // Run model setup (applies vertex/index buffer and vertex layout)
-                            //primGroup = visModelCmd->primitiveGroup;
-
-                            if (mesh != visModelCmd->mesh)
-                            {
-                                CoreGraphics::MeshBind(visModelCmd->mesh, cmdBuf);
-                                mesh = visModelCmd->mesh;
-
-                                // Bind graphics pipeline
-                                CoreGraphics::CmdSetGraphicsPipeline(cmdBuf);
-                                mirrored = false;
-                            }
-
-                            // Apply material
-                            MaterialApply(visModelCmd->material, cmdBuf, pass->index);
-
-                            // Progress to next model command
-                            visModelCmd++;
-
-                            if (visModelCmd == visBatchCmd.models.End())
-                                visModelCmd = nullptr;
-                        }
-
-                        // If new draw setup, progress to the next one
-                        if (visDrawCmd && visDrawCmd->offset == packetIndex)
-                        {
-                            Models::ShaderStateNode::DrawPacket* instance = drawList->drawPackets[packetIndex];
-                            instance->Apply(cmdBuf, pass->index, bufferIndex);
-                            if (mirrored != visDrawCmd->mirrored)
-                            {
-                                mirrored = visDrawCmd->mirrored;
-                                CoreGraphics::CmdSetMirrored(cmdBuf, mirrored);
-                            }
-                            CoreGraphics::CmdDraw(cmdBuf, visDrawCmd->numInstances * numInstances, visDrawCmd->baseInstance + baseInstance, visDrawCmd->primitiveGroup);
-
+                            const uint32_t baseInstance = visDrawCmd->customInstances
+                                ? visDrawCmd->baseInstance + shadowViewIndex
+                                : (drawList->instanceOffset + visDrawCmd->baseInstance) | (shadowViewIndex << Shared::OBJECT_INSTANCE_BITS);
+                            CoreGraphics::CmdDraw(cmdBuf, visDrawCmd->numInstances, baseInstance, visDrawCmd->primitiveGroup);
                             visDrawCmd++;
 
                             if (visDrawCmd == visBatchCmd.draws.End())

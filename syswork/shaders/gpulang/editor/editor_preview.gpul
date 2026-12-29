@@ -33,12 +33,13 @@ vsMesh(
     out WorldSpacePos : f32x3
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     
-    Tangent 	  = normalize((ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz);
-    Normal 		  = normalize((ObjectUniforms.Model * f32x4(normal, 0)).xyz);
-    Sign          = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent 	  = normalize((model * f32x4(tangent.xyz, 0)).xyz);
+    Normal 		  = normalize((model * f32x4(normal, 0)).xyz);
+    Sign          = tangent.w * MirrorSign(model);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;

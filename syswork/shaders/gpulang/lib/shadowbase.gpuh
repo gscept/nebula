@@ -65,7 +65,8 @@ vsStaticShadow(
 	out ProjPos : f32x4
 ) void
 {
-	ProjPos = ShadowViewConstants.ShadowViewProjection[vertexGetInstanceIndex()] * ObjectUniforms.Model * f32x4(position, 1);
+	const model = bufferLoad(Objects, GetObjectIndex()).Model;
+	ProjPos = ShadowViewConstants.ShadowViewProjection[GetShadowViewIndex()] * model * f32x4(position, 1);
     vertexExportCoordinates(ProjPos);
 	UV = UnpackUV(uv);
 }
@@ -83,8 +84,9 @@ vsSkinnedShadow(
 	out ProjPos : f32x4
 ) void
 {
+	const model = bufferLoad(Objects, GetObjectIndex()).Model;
 	const skinnedPos = SkinnedPosition(position, weights, indices);
-    ProjPos = ShadowViewConstants.ShadowViewProjection[vertexGetInstanceIndex()] * ObjectUniforms.Model * skinnedPos;
+    ProjPos = ShadowViewConstants.ShadowViewProjection[GetShadowViewIndex()] * model * skinnedPos;
 	vertexExportCoordinates(ProjPos);
     UV = UnpackUV(uv);
 }
@@ -117,7 +119,8 @@ vsStaticCSM(
     out ProjPos : f32x4
 ) void
 {
-	ProjPos = ShadowViewConstants.ShadowViewProjection[vertexGetInstanceIndex()] * ObjectUniforms.Model * f32x4(position, 1);
+	const model = bufferLoad(Objects, GetObjectIndex()).Model;
+	ProjPos = ShadowViewConstants.ShadowViewProjection[GetShadowViewIndex()] * model * f32x4(position, 1);
     vertexExportCoordinates(ProjPos);
 	UV = UnpackUV(uv);
 }
@@ -135,8 +138,9 @@ vsSkinnedCSM(
 	out ProjPos : f32x4
 ) void
 {
+	const model = bufferLoad(Objects, GetObjectIndex()).Model;
 	const skinnedPos = SkinnedPosition(position, weights, indices);
-	ProjPos = ShadowViewConstants.ShadowViewProjection[vertexGetInstanceIndex()] * ObjectUniforms.Model * skinnedPos;
+	ProjPos = ShadowViewConstants.ShadowViewProjection[GetShadowViewIndex()] * model * skinnedPos;
     vertexExportCoordinates(ProjPos);
 	UV = UnpackUV(uv);
 }
@@ -170,7 +174,8 @@ vsStaticPoint(
     out ProjPos : f32x4
 ) void
 {
-    ProjPos = ShadowViewConstants.ShadowViewProjection[vertexGetInstanceIndex()] * ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    ProjPos = ShadowViewConstants.ShadowViewProjection[GetShadowViewIndex()] * model * f32x4(position, 1);
     vertexExportCoordinates(ProjPos);
 	UV = UnpackUV(uv);
 }
@@ -188,8 +193,9 @@ vsSkinnedPoint(
     out ProjPos : f32x4
 ) void
 {
+	const model = bufferLoad(Objects, GetObjectIndex()).Model;
 	const skinnedPos = SkinnedPosition(position, weights, indices);
-    ProjPos = ShadowViewConstants.ShadowViewProjection[vertexGetInstanceIndex()] * ObjectUniforms.Model * skinnedPos;
+    ProjPos = ShadowViewConstants.ShadowViewProjection[GetShadowViewIndex()] * model * skinnedPos;
     vertexExportCoordinates(ProjPos);
 	UV = UnpackUV(uv);
 }

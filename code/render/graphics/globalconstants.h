@@ -66,6 +66,19 @@ const CoreGraphics::ResourceTableId GetTickResourceTable(uint32_t bufferIndex, G
 /// Get per-tick resource table for all queues
 const std::array<CoreGraphics::ResourceTableId, (uint)GlobalTables::NumQueues> GetTickResourceTables(uint32_t bufferIndex);
 
+/// Storage buffers in the graphics frame table that are written on the CPU every frame
+enum class FrameStorageBuffer
+{
+    Objects,
+    ObjectInstances,
+
+    NumBuffers
+};
+/// Get memory for this frame's contents of the buffer. Call once a frame, before anything that uses the frame table is recorded
+byte* FrameStorageBufferMap(FrameStorageBuffer buffer, size_t byteSize);
+/// Make what was written to this frame's buffer visible to the GPU
+void FrameStorageBufferFlush(FrameStorageBuffer buffer);
+
 /// Get the different per-queue resource tables
 const std::array<CoreGraphics::QueueType, (uint)GlobalTables::NumQueues> GetTableQueues();
 }

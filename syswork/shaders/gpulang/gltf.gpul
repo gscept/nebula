@@ -33,13 +33,14 @@ vsGLTFStatic(
         out WorldSpacePos : f32x3
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection* modelSpace);
     UV = UnpackUV(uv);
 
-    Tangent = normalize(ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
-    Normal = normalize(ObjectUniforms.Model * f32x4(normal, 0)).xyz;
-	Sign = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent = normalize(model * f32x4(tangent.xyz, 0)).xyz;
+    Normal = normalize(model * f32x4(normal, 0)).xyz;
+	Sign = tangent.w * MirrorSign(model);
     WorldSpacePos = modelSpace.xyz;
 }
 
@@ -61,17 +62,18 @@ vsGLTFSkinned(
     out WorldSpacePos : f32x3
 ) void
 {
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
     const skinnedPos = SkinnedPosition(position, weights, indices);
     const skinnedNormal = SkinnedNormal(normal, weights, indices);
     const skinnedTangent = SkinnedNormal(tangent.xyz, weights, indices);
 
-    const modelSpace = ObjectUniforms.Model * skinnedPos;
+    const modelSpace = model * skinnedPos;
     vertexExportCoordinates(ViewConstants.ViewProjection* modelSpace);
 
     UV = UnpackUV(uv);
-    Tangent = normalize((ObjectUniforms.Model * skinnedTangent)).xyz;
-    Normal = normalize((ObjectUniforms.Model * skinnedNormal)).xyz;
-	Sign = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent = normalize((model * skinnedTangent)).xyz;
+    Normal = normalize((model * skinnedNormal)).xyz;
+	Sign = tangent.w * MirrorSign(model);
     WorldSpacePos = modelSpace.xyz;
 }
 
@@ -171,13 +173,14 @@ vsGLTFStaticColored(
         out Color : f32x4
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     UV = UnpackUV(uv);
 
-    Tangent = normalize(ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
-    Normal = normalize(ObjectUniforms.Model * f32x4(normal, 0)).xyz;
-    Sign = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent = normalize(model * f32x4(tangent.xyz, 0)).xyz;
+    Normal = normalize(model * f32x4(normal, 0)).xyz;
+    Sign = tangent.w * MirrorSign(model);
     WorldSpacePos = modelSpace.xyz;
     Color = color;
 }

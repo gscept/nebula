@@ -700,7 +700,7 @@ ParticleContext::UpdateParticles(const Graphics::FrameContext& ctx)
                         renderables.nodeBoundingBoxes[node] = system.outputData.bbox;
                         renderables.nodeDrawModifiers[node] = Util::MakeTuple(system.outputData.numParticlesToRender, 0);
 
-                        renderables.nodeFlags[node] = SetBits(renderables.nodeFlags[node], NodeInstanceFlags::NodeInstance_Active);
+                        renderables.nodeFlags[node] = SetBits(renderables.nodeFlags[node], NodeInstanceFlags::NodeInstance_Active | NodeInstanceFlags::NodeInstance_CustomInstances);
                         Threading::Interlocked::Add(&state.numParticlesThisFrame, system.outputData.numParticlesToRender);
 
                         alignas (16) ::Particle::ParticleEmitterData block;

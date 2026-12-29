@@ -272,9 +272,13 @@ EvaluateReflection(albedo : f32x4, f0 : f32x3, worldNormal : f32x3, worldViewVec
 /**
 */
 entry_point
-vsDepthStatic(binding(0) in position : f32x3) void
+vsDepthStatic(
+    binding(0) in position : f32x3,
+    out DitherFactor : f32) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const object = bufferLoad(Objects, GetObjectIndex());
+    DitherFactor = object.DitherFactor;
+    const modelSpace = object.Model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
 }
 
@@ -285,9 +289,12 @@ entry_point
 vsDepthStaticAlphaMask(
     binding(0) in position : f32x3,
     binding(2) in uv : i32x2,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out DitherFactor : f32) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const object = bufferLoad(Objects, GetObjectIndex());
+    DitherFactor = object.DitherFactor;
+    const modelSpace = object.Model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     UV = UnpackUV(uv);
 }
@@ -296,22 +303,22 @@ vsDepthStaticAlphaMask(
 /**
 */
 entry_point
-psDepthOnly() void
+psDepthOnly(in no_interpolate DitherFactor : f32) void
 {
     const seed = pixelGetCoordinates().xy * PassUniforms.RenderTargets[0].Dimensions.zw;
     const dither = hash12(seed);
-    if (dither < ObjectUniforms.DitherFactor) { discard; }
+    if (dither < DitherFactor) { discard; }
 }
 
 //------------------------------------------------------------------------------
 /**
 */
 entry_point
-psDepthOnlyAlphaMask(in UV : f32x2) void
+psDepthOnlyAlphaMask(in UV : f32x2, in no_interpolate DitherFactor : f32) void
 {
     const seed = pixelGetCoordinates().xy * PassUniforms.RenderTargets[0].Dimensions.zw;
     const dither = hash12(seed);
-    if (dither < ObjectUniforms.DitherFactor) { discard; }
+    if (dither < DitherFactor) { discard; }
 
     const baseColor = sample2D(BRDFConstants.AlbedoMap, MaterialSampler, UV);
     if (baseColor.a <= BRDFConstants.AlphaSensitivity) { discard; }
@@ -321,12 +328,12 @@ psDepthOnlyAlphaMask(in UV : f32x2) void
 /**
 */
 entry_point
-psDepthAlphaMaskBindlessMaterial(in UV : f32x2, in no_interpolate MaterialIndex : u32) void
+psDepthAlphaMaskBindlessMaterial(in UV : f32x2, in no_interpolate MaterialIndex : u32, in no_interpolate DitherFactor : f32) void
 {
     const mat = MaterialPointers.BRDFMaterials[MaterialIndex];
     const seed = pixelGetCoordinates().xy * PassUniforms.RenderTargets[0].Dimensions.zw;
     const dither = hash12(seed);
-    if (dither < ObjectUniforms.DitherFactor) { discard; }
+    if (dither < DitherFactor) { discard; }
 
     const baseColor = sample2D(mat.AlbedoMap, MaterialSampler, UV);
     if (baseColor.a <= mat.AlphaSensitivity) { discard; }
@@ -348,12 +355,13 @@ vsStatic(
     out WorldSpacePos : f32x3
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     
-    Tangent 	  = normalize((ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz);
-    Normal 		  = normalize((ObjectUniforms.Model * f32x4(normal, 0)).xyz);
-    Sign          = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent 	  = normalize((model * f32x4(tangent.xyz, 0)).xyz);
+    Normal 		  = normalize((model * f32x4(normal, 0)).xyz);
+    Sign          = tangent.w * MirrorSign(model);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;
@@ -405,15 +413,16 @@ vsStaticColored(
     out WorldViewVec : f32x3
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
 
     UV = UnpackUV(uv);
     Color = color;
 
-    Tangent     = (ObjectUniforms.Model * f32x4(tangent.xyz, 0)).xyz;
-    Normal      = (ObjectUniforms.Model * f32x4(normal.xyz, 0)).xyz;
-    Sign        = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent     = (model * f32x4(tangent.xyz, 0)).xyz;
+    Normal      = (model * f32x4(normal.xyz, 0)).xyz;
+    Sign        = tangent.w * MirrorSign(model);
 
     WorldViewVec = ViewConstants.EyePos.xyz - modelSpace.xyz;
 }
@@ -431,11 +440,14 @@ entry_point
 vsDepthSkinned(
     binding(0) in position : f32x3,
     binding(7) in weights : f32x4,
-    binding(8) in indices : u32x4
+    binding(8) in indices : u32x4,
+    out DitherFactor : f32
 ) void
 {
+    const object = bufferLoad(Objects, GetObjectIndex());
+    DitherFactor = object.DitherFactor;
     const skinnedPos = SkinnedPosition(position, weights, indices);
-    const modelSpace = ObjectUniforms.Model * skinnedPos;
+    const modelSpace = object.Model * skinnedPos;
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
 }
 
@@ -448,11 +460,14 @@ vsDepthSkinnedAlphaMask(
     binding(2) in uv : i32x2,
     binding(7) in weights : f32x4,
     binding(8) in indices : u32x4,
-    out UV : f32x2
+    out UV : f32x2,
+    out DitherFactor : f32
 ) void
 {
+    const object = bufferLoad(Objects, GetObjectIndex());
+    DitherFactor = object.DitherFactor;
     const skinnedPos = SkinnedPosition(position, weights, indices);
-    const modelSpace = ObjectUniforms.Model * skinnedPos;
+    const modelSpace = object.Model * skinnedPos;
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     UV = UnpackUV(uv);
 }
@@ -475,16 +490,17 @@ vsSkinned(
     out WorldSpacePos : f32x3
 ) void
 {
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
     const skinnedPos      = SkinnedPosition(position, weights, indices);
     const skinnedNormal   = SkinnedNormal(normal, weights, indices);
     const skinnedTangent  = SkinnedNormal(tangent.xyz, weights, indices);
 
-    const modelSpace = ObjectUniforms.Model * skinnedPos;
+    const modelSpace = model * skinnedPos;
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     
-    Tangent 	  = normalize((ObjectUniforms.Model * skinnedTangent).xyz);
-    Normal 		  = normalize((ObjectUniforms.Model * skinnedNormal).xyz);
-    Sign          = tangent.w * MirrorSign(ObjectUniforms.Model);
+    Tangent 	  = normalize((model * skinnedTangent).xyz);
+    Normal 		  = normalize((model * skinnedNormal).xyz);
+    Sign          = tangent.w * MirrorSign(model);
 
     UV            = UnpackUV(uv);
     WorldSpacePos = modelSpace.xyz;
@@ -500,7 +516,8 @@ vsBillboard(
     out UV : f32x2
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     UV = UnpackUV(uv);
 }
@@ -544,12 +561,13 @@ psUberAlphaTest(
     in Tangent : f32x3,
     in Normal : f32x3,
     in no_interpolate Sign : f32,
-    in UV : f32x2
+    in UV : f32x2,
+    in no_interpolate DitherFactor : f32
 ) void
 {
     const seed = pixelGetCoordinates().xy * PassUniforms.RenderTargets[0].Dimensions.zw;
     const rnd = f32x3(hash12(seed) + hash12(seed + 0.59374) - 0.5);
-    const dither = (rnd.z + rnd.x + rnd.y) * ObjectUniforms.DitherFactor;
+    const dither = (rnd.z + rnd.x + rnd.y) * DitherFactor;
     if (dither > 1.0f) { discard; }
 
     const albedo = 		MaskColor(sample2D(BRDFConstants.AlbedoMap, MaterialSampler, UV), BRDFConstants.AlphaSensitivity) * BRDFConstants.MatAlbedoIntensity;
@@ -573,12 +591,13 @@ psUberVertexColor(
     in Tangent : f32x3,
     in Normal : f32x3,
     in no_interpolate Sign : f32,
-    in UV : f32x2
+    in UV : f32x2,
+    in no_interpolate DitherFactor : f32
 ) void
 {
     const seed = pixelGetCoordinates().xy * PassUniforms.RenderTargets[0].Dimensions.zw;
     const rnd = f32x3(hash12(seed) + hash12(seed + 0.59374) - 0.5);
-    const dither = (rnd.z + rnd.x + rnd.y) * ObjectUniforms.DitherFactor;
+    const dither = (rnd.z + rnd.x + rnd.y) * DitherFactor;
     if (dither > 1.0f) { discard; }
 
     const albedo = 		MaskColor(sample2D(BRDFConstants.AlbedoMap, MaterialSampler, UV), BRDFConstants.AlphaSensitivity) * BRDFConstants.MatAlbedoIntensity;
@@ -601,12 +620,13 @@ psUberAlpha(
     in Tangent : f32x3,
     in Normal : f32x3,
     in no_interpolate Sign : f32,
-    in UV : f32x2
+    in UV : f32x2,
+    in no_interpolate DitherFactor : f32
 ) void
 {
     const seed = pixelGetCoordinates().xy * PassUniforms.RenderTargets[0].Dimensions.zw;
     const rnd = f32x3(hash12(seed) + hash12(seed + 0.59374) - 0.5);
-    const dither = (rnd.z + rnd.x + rnd.y) * ObjectUniforms.DitherFactor;
+    const dither = (rnd.z + rnd.x + rnd.y) * DitherFactor;
     if (dither > 1.0f) { discard; }
 
     const albedo = 		MaskColor(sample2D(BRDFConstants.AlbedoMap, MaterialSampler, UV), 1.0f) * BRDFConstants.MatAlbedoIntensity;

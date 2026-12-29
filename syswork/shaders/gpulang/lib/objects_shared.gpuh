@@ -4,17 +4,26 @@
 //------------------------------------------------------------------------------
 
 #include <lib/std.gpuh>
+#include <lib/shared.gpuh>
 
-struct Object
+//------------------------------------------------------------------------------
+/**
+    The index in Objects of the object the vertex belongs to.
+*/
+GetObjectIndex() u32
 {
-    Model : f32x4x4;
-	InvModel : f32x4x4;
-	ObjectId : i32;
-	DitherFactor : f32;
-};
+    const instance = vertexGetInstanceIndex() & ((1u << OBJECT_INSTANCE_BITS) - 1u);
+    return bufferLoad(ObjectInstances, instance / 4u).Indices[instance % 4u];
+}
 
-// contains variables which are guaranteed to be unique per object.
-group(DYNAMIC_OFFSET_GROUP) uniform ObjectUniforms : *Object;
+//------------------------------------------------------------------------------
+/**
+    The index of the shadow view the draw is for.
+*/
+GetShadowViewIndex() u32
+{
+    return vertexGetInstanceIndex() >> OBJECT_INSTANCE_BITS;
+}
 
 //------------------------------------------------------------------------------
 /**

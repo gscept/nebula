@@ -82,8 +82,9 @@ public:
         CoreGraphics::PrimitiveGroup primitiveGroup;
         uint32_t offset;
         uint32_t numInstances;
-        uint32_t baseInstance;
-        bool mirrored;              // the transform of the draw's node mirrors, so its triangles are turned around
+        uint32_t baseInstance;      // the draw's first node in VisibilityDrawList::nodes, or what the node's draw modifiers say
+        bool customInstances;       // the draw instances what the node's draw modifiers say instead of nodes
+        bool mirrored;              // the transforms of the draw's nodes mirror, so its triangles are turned around
     };
 
     struct VisibilityBatchCommand
@@ -97,7 +98,9 @@ public:
     struct VisibilityDrawList
     {
         Util::HashTable<const MaterialTemplatesGPULang::Entry*, VisibilityBatchCommand> visibilityTable;
-        Util::Array<Models::ShaderStateNode::DrawPacket*> drawPackets;
+        Util::Array<Models::ShaderStateNode::DrawPacket*> drawPackets;  // one for each draw
+        Util::Array<uint32_t> nodes;                                    // the visible nodes in the order they are drawn
+        uint32_t instanceOffset;                                        // where the nodes are in the frame's object instance buffer
     };
 
     /// get visibility draw list

@@ -247,6 +247,35 @@ group(FRAME_GROUP) sampler_state SpotlightTextureSampler
 
 //------------------------------------------------------------------------------
 /**
+        OBJECTS
+*/
+//------------------------------------------------------------------------------
+struct Object
+{
+    Model : f32x4x4;
+    InvModel : f32x4x4;
+    ObjectId : i32;
+    DitherFactor : f32;
+};
+
+// Four entries, an array of plain integers would be padded to 16 bytes each
+struct ObjectInstance4
+{
+    Indices : u32x4;
+};
+
+// Every object of the frame. A draw reads the ones it instances through ObjectInstances, see lib/objects_shared.gpuh
+@Visibility("VS")
+group(FRAME_GROUP) uniform Objects : *[] Object;
+@Visibility("VS")
+group(FRAME_GROUP) uniform ObjectInstances : *[] ObjectInstance4;
+
+// The base instance of a draw is the first of its entries in ObjectInstances in the low bits, and the index of the
+// shadow view it draws to in the bits above
+const OBJECT_INSTANCE_BITS = 24u;
+
+//------------------------------------------------------------------------------
+/**
         CLUSTERS
 */
 //------------------------------------------------------------------------------

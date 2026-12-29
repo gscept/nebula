@@ -29,10 +29,13 @@ vsStatic(
     binding(2) in  uv : i32x2,
     binding(3) in  tangent : f32x3,
     binding(4) in  binormal : f32x3,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out ObjectId : i32) void
 {
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * f32x4(position, 1));
+    const object = bufferLoad(Objects, GetObjectIndex());
+    vertexExportCoordinates(ViewConstants.ViewProjection * object.Model * f32x4(position, 1));
     UV = UnpackUV(uv);
+    ObjectId = object.ObjectId;
 }
 
 //------------------------------------------------------------------------------
@@ -42,10 +45,13 @@ entry_point
 vsBillboard(
     binding(0) in  position : f32x2,
     binding(2) in  uv : i32x2,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out ObjectId : i32) void
 {
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * f32x4(position, 0, 1));
+    const object = bufferLoad(Objects, GetObjectIndex());
+    vertexExportCoordinates(ViewConstants.ViewProjection * object.Model * f32x4(position, 0, 1));
     UV = UnpackUV(uv);
+    ObjectId = object.ObjectId;
 }
 
 //------------------------------------------------------------------------------
@@ -60,11 +66,14 @@ vsSkinned(
     binding(4) in  binormal : f32x4,
     binding(7) in  weights : f32x4,
     binding(8) in  indices : u32x4,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out ObjectId : i32) void
 {
+    const object = bufferLoad(Objects, GetObjectIndex());
     const skinnedPos = SkinnedPosition(position, weights, indices);
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * skinnedPos);
+    vertexExportCoordinates(ViewConstants.ViewProjection * object.Model * skinnedPos);
     UV = UnpackUV(uv);
+    ObjectId = object.ObjectId;
 }
 
 //------------------------------------------------------------------------------
@@ -77,11 +86,13 @@ vsStaticInst(
     binding(2) in  uv : i32x2,
     binding(3) in  tangent : f32x3,
     binding(4) in  binormal : f32x3,
-    out UV : f32x2) void
+    out UV : f32x2,
+    out ObjectId : i32) void
 {
     const id = vertexGetInstanceIndex();
     vertexExportCoordinates(ViewConstants.ViewProjection * Instances.ModelArray[id] * f32x4(position, 1));
     UV = UnpackUV(uv);
+    ObjectId = bufferLoad(Objects, GetObjectIndex()).ObjectId;
 }
 
 //------------------------------------------------------------------------------
@@ -89,9 +100,9 @@ vsStaticInst(
 */
 early_depth
 entry_point
-psStatic() void
+psStatic(in UV : f32x2, in no_interpolate ObjectId : i32) void
 {
-    pixelExportColor(ObjectUniforms.ObjectId, 0);
+    pixelExportColor(ObjectId, 0);
 }
 
 //------------------------------------------------------------------------------

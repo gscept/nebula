@@ -7,6 +7,7 @@
 #include "graphics/graphicsserver.h"
 
 #include "graphics/cameracontext.h"
+#include "graphics/globalconstants.h"
 #include "particles/particlecontext.h"
 #include "lighting/lightcontext.h"
 #include "lighting/lightprobecontext.h"
@@ -148,6 +149,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
         observerResults[i].Fill(0, observerResults[i].Size(), Math::ClipStatus::Type::Outside);
         visibilities.visibilityTable.Clear();
         visibilities.drawPackets.Clear();
+        visibilities.nodes.Clear();
     }
 
     // prepare visibility systems
@@ -297,6 +299,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 , allocator = &allocator
                 , renderables = &NodeInstances
                 , &indexBuffer
+                , numObjects = (uint32_t)Models::ModelContext::NumFrameObjects
             ]
         (SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset)
         {
@@ -318,7 +321,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                     continue;
 
                 const uint32_t index = ids[i];
-                if (index >= (uint32_t)renderables->nodeFlags.Size())
+                if (index >= numObjects)
                     continue;
                 const Models::NodeInstanceFlags flags = renderables->nodeFlags[index];
                 if (!AllBits(flags, Models::NodeInstanceFlags::NodeInstance_Active | Models::NodeInstanceFlags::NodeInstance_LodActive))
@@ -327,8 +330,10 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 // Set the node visible flag (use this to figure out if a node is seen by __any__ observer)
                 renderables->nodeFlags[index] = SetBits(flags, Models::NodeInstanceFlags::NodeInstance_Visible);
 
-                // Get sort id and combine with index to get full sort id
-                indexBuffer[visibleCounter++] = renderables->nodeSortId[index] | index;
+                // Get sort id and combine with index to get full sort id. Mirrored nodes need a draw of their own,
+                // the bit above the index puts them behind the others that draw the same
+                const uint64_t mirroredBit = AllBits(flags, Models::NodeInstanceFlags::NodeInstance_Mirrored) ? 0x80000000ull : 0ull;
+                indexBuffer[visibleCounter++] = renderables->nodeSortId[index] | mirroredBit | index;
             }
 
             if (visibleCounter == 0)
@@ -344,8 +349,7 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
 
             // Now resolve the indexbuffer into draw commands
             uint32_t numDraws = 0;
-            const uint32_t numPackets = visibleCounter;
-            drawList->drawPackets.Reserve(numPackets);
+            drawList->nodes.Resize(visibleCounter);
             const IndexT bufferedFrameIndex = CoreGraphics::GetBufferedFrameIndex();
 
             // Allocate single command which we can
@@ -353,10 +357,15 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
             CoreGraphics::MeshId mesh = CoreGraphics::InvalidMeshId;
             Materials::MaterialId mat = Materials::InvalidMaterialId;
             const MaterialTemplatesGPULang::Entry* currentMaterialType = nullptr;
+            bool materialHasInstanceConstants = false;
+            bool canExtendDraw = false;
+            IndexT primitiveGroup = InvalidIndex;
+            bool mirrored = false;
 
-            for (uint32_t i = 0; i < numPackets; i++)
+            for (uint32_t i = 0; i < visibleCounter; i++)
             {
-                uint32_t index = indexBuffer[i] & 0x00000000FFFFFFFF;
+                uint32_t index = indexBuffer[i] & 0x000000007FFFFFFF;
+                drawList->nodes[i] = index;
 
                 // If new material, add a new entry into the lookup table
                 auto otherMaterialType = renderables->nodeMaterialTemplates[index];
@@ -371,6 +380,12 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
 
                     mesh = CoreGraphics::InvalidMeshId;
                     currentMaterialType = otherMaterialType;
+
+                    materialHasInstanceConstants = false;
+                    for (const auto& pass : currentMaterialType->passes)
+                    {
+                        materialHasInstanceConstants |= CoreGraphics::ShaderHasResourceTable(pass.Value()->shader, NEBULA_INSTANCE_GROUP);
+                    }
                 }
                 n_assert(cmd != nullptr);
 
@@ -391,14 +406,33 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
 #endif
                     mesh = otherMesh;
                     mat = otherMat;
+                    canExtendDraw = false;
                 }
+
+                // Nodes that draw the same with nothing bound for each of them are instances of one draw
+                const IndexT otherPrimitiveGroup = renderables->nodePrimitiveGroupIndex[index];
+                const bool customInstances = AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_CustomInstances);
+                const bool canInstance = !materialHasInstanceConstants
+                    && !customInstances
+                    && renderables->nodeTypes[index] != Models::CharacterSkinNodeType;
+                // custom instances have transforms of their own
+                const bool otherMirrored = !customInstances && AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Mirrored);
+                if (canInstance && canExtendDraw && primitiveGroup == otherPrimitiveGroup && mirrored == otherMirrored)
+                {
+                    cmd->draws.Back().numInstances++;
+                    continue;
+                }
+                canExtendDraw = canInstance;
+                primitiveGroup = otherPrimitiveGroup;
+                mirrored = otherMirrored;
 
                 ObserverContext::VisibilityDrawCommand& drawCmd = cmd->draws.Emplace();
                 drawCmd.primitiveGroup = renderables->nodePrimitiveGroup[index];
                 drawCmd.offset = cmd->packetOffset + cmd->numDrawPackets;
-                drawCmd.numInstances = Util::Get<0>(renderables->nodeDrawModifiers[index]);
-                drawCmd.baseInstance = Util::Get<1>(renderables->nodeDrawModifiers[index]);
-                drawCmd.mirrored = AllBits(renderables->nodeFlags[index], Models::NodeInstanceFlags::NodeInstance_Mirrored);
+                drawCmd.numInstances = customInstances ? Util::Get<0>(renderables->nodeDrawModifiers[index]) : 1;
+                drawCmd.baseInstance = customInstances ? Util::Get<1>(renderables->nodeDrawModifiers[index]) : i;
+                drawCmd.customInstances = customInstances;
+                drawCmd.mirrored = mirrored;
 
                 // allocate memory for draw packet
                 void* mem = allocator->Alloc(sizeof(Models::ShaderStateNode::DrawPacket));
@@ -408,10 +442,6 @@ ObserverContext::RunVisibilityTests(const Graphics::FrameContext& ctx)
                 packet->numOffsets = renderables->nodeStates[index].resourceTableOffsets.Size();
                 packet->table = renderables->nodeStates[index].resourceTables[bufferedFrameIndex];
                 packet->materialInstance = renderables->nodeStates[index].materialInstance;
-#ifndef PUBLIC_BUILD
-                packet->boundingBox = renderables->nodeBoundingBoxes[index];
-                packet->nodeInstanceHash = index;
-#endif
                 memcpy(packet->offsets, renderables->nodeStates[index].resourceTableOffsets.Begin(), renderables->nodeStates[index].resourceTableOffsets.ByteSize());
                 packet->slot = NEBULA_DYNAMIC_OFFSET_GROUP;
                 drawList->drawPackets.Append(packet);
@@ -536,6 +566,26 @@ ObserverContext::WaitForVisibility(const Graphics::FrameContext& ctx)
         ev->Wait();
         delete ev;
     }
+
+    // Put the nodes of all draw lists behind each other in the buffer the draws take their objects from
+    uint32_t numInstances = 0;
+    Util::Array<VisibilityDrawList>& drawLists = observerAllocator.GetArray<Observer_DrawList>();
+    for (VisibilityDrawList& drawList : drawLists)
+    {
+        drawList.instanceOffset = numInstances;
+        numInstances += drawList.nodes.Size();
+    }
+    n_assert2(numInstances <= 1u << Shared::OBJECT_INSTANCE_BITS, "Too many visible nodes, see OBJECT_INSTANCE_BITS\n");
+
+    if (numInstances > 0)
+    {
+        uint32_t* instances = (uint32_t*)Graphics::FrameStorageBufferMap(Graphics::FrameStorageBuffer::ObjectInstances, numInstances * sizeof(uint32_t));
+        for (const VisibilityDrawList& drawList : drawLists)
+        {
+            memcpy(instances + drawList.instanceOffset, drawList.nodes.Begin(), drawList.nodes.ByteSize());
+        }
+        Graphics::FrameStorageBufferFlush(Graphics::FrameStorageBuffer::ObjectInstances);
+    }
 }
 
 #ifndef PUBLIC_BUILD
@@ -556,40 +606,37 @@ ObserverContext::OnRenderDebug(uint32_t flags)
     static int atomIndex = 0;
     static bool singleAtomMode = false;
 
+    const auto& nodeBoundingBoxes = Models::ModelContext::GetModelRenderables().nodeBoundingBoxes;
     auto const& foo = observerAllocator.GetArray<Observer_DrawList>();
     if (singleAtomMode)
     {
-        if (!foo[visIndex].drawPackets.IsEmpty())
+        if (!foo[visIndex].nodes.IsEmpty())
         {
-            atomIndex = Math::clamp(atomIndex, 0, foo[visIndex].drawPackets.Size() - 1);
-            auto const& a = foo[visIndex].drawPackets[atomIndex];
+            atomIndex = Math::clamp(atomIndex, 0, foo[visIndex].nodes.Size() - 1);
+            auto const& a = foo[visIndex].nodes[atomIndex];
             CoreGraphics::RenderShape shape;
             Math::vec4 color = {
-#ifndef PUBLIC_BUILD
-                    Util::RandomNumberTable::Rand(a->nodeInstanceHash),
-                    Util::RandomNumberTable::Rand(a->nodeInstanceHash + 1),
-                    Util::RandomNumberTable::Rand(a->nodeInstanceHash + 2),
-#endif
+                    Util::RandomNumberTable::Rand(a),
+                    Util::RandomNumberTable::Rand(a + 1),
+                    Util::RandomNumberTable::Rand(a + 2),
                     1
             };
-            shape.SetupSimpleShape(CoreGraphics::RenderShape::Box, CoreGraphics::RenderShape::RenderFlag(CoreGraphics::RenderShape::CheckDepth | CoreGraphics::RenderShape::Wireframe), color, a->boundingBox.to_mat4());
+            shape.SetupSimpleShape(CoreGraphics::RenderShape::Box, CoreGraphics::RenderShape::RenderFlag(CoreGraphics::RenderShape::CheckDepth | CoreGraphics::RenderShape::Wireframe), color, nodeBoundingBoxes[a].to_mat4());
             CoreGraphics::ShapeRenderer::Instance()->AddShape(shape);
         }
     }
     else
     {
-        for (auto const& a : foo[visIndex].drawPackets)
+        for (auto const& a : foo[visIndex].nodes)
         {
             CoreGraphics::RenderShape shape;
             Math::vec4 color = {
-#ifndef PUBLIC_BUILD
-                Util::RandomNumberTable::Rand(a->nodeInstanceHash),
-                Util::RandomNumberTable::Rand(a->nodeInstanceHash + 1),
-                Util::RandomNumberTable::Rand(a->nodeInstanceHash + 2),
-#endif
+                Util::RandomNumberTable::Rand(a),
+                Util::RandomNumberTable::Rand(a + 1),
+                Util::RandomNumberTable::Rand(a + 2),
                 1
             };
-            shape.SetupSimpleShape(CoreGraphics::RenderShape::Box, CoreGraphics::RenderShape::RenderFlag(CoreGraphics::RenderShape::CheckDepth | CoreGraphics::RenderShape::Wireframe), color, a->boundingBox.to_mat4());
+            shape.SetupSimpleShape(CoreGraphics::RenderShape::Box, CoreGraphics::RenderShape::RenderFlag(CoreGraphics::RenderShape::CheckDepth | CoreGraphics::RenderShape::Wireframe), color, nodeBoundingBoxes[a].to_mat4());
             CoreGraphics::ShapeRenderer::Instance()->AddShape(shape);
         }
     }
@@ -621,7 +668,7 @@ ObserverContext::OnRenderDebug(uint32_t flags)
         ImGui::Checkbox("Single atom mode", &singleAtomMode);
         if (singleAtomMode)
         {
-            ImGui::SliderInt("AtomIndex", &atomIndex, 0, (int)foo[visIndex].drawPackets.Size() - 1);
+            ImGui::SliderInt("AtomIndex", &atomIndex, 0, (int)foo[visIndex].nodes.Size() - 1);
         }
         ImGui::SliderInt("visIndex", &visIndex, 0, (int)foo.size() - 1);
         for (IndexT i = 0; i < vis.Size(); i++)
@@ -657,7 +704,7 @@ ObserverContext::GetStatistics(Util::Array<SizeT>& visibleNodes)
     const Util::Array<VisibilityDrawList>& drawLists = observerAllocator.GetArray<Observer_DrawList>();
     for (const VisibilityDrawList& drawList : drawLists)
     {
-        visibleNodes.Append(drawList.drawPackets.Size());
+        visibleNodes.Append(drawList.nodes.Size());
     }
     return ObservableState.visibilityResults.Size();
 }
@@ -680,6 +727,7 @@ ObserverContext::Dealloc(Graphics::ContextEntityId id)
     VisibilityDrawList& draws = observerAllocator.Get<Observer_DrawList>(id.id);
     draws.visibilityTable.Clear();
     draws.drawPackets.Clear();
+    draws.nodes.Clear();
     observerAllocator.Dealloc(id.id);
 }
 

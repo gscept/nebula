@@ -11,6 +11,7 @@
 #include "visibility/visibilitycontext.h"
 #include "profiling/profiling.h"
 #include "graphics/cameracontext.h"
+#include "graphics/globalconstants.h"
 #include "graphics/view.h"
 #include "threading/lockfreequeue.h"
 #include "materials/material.h"
@@ -39,6 +40,7 @@ __ImplementContext(ModelContext, ModelContext::modelContextAllocator);
 Threading::Interlocked::AtomicCounter ModelContext::ConstantsUpdateCounter = 0;
 Threading::Interlocked::AtomicCounter ModelContext::TransformsUpdateCounter = 0;
 int volatile ModelContext::NodeLayoutVersion = 0;
+SizeT ModelContext::NumFrameObjects = 0;
 
 Memory::RangeAllocator ModelContext::TransformInstanceAllocator, ModelContext::RenderInstanceAllocator;
 
@@ -275,16 +277,14 @@ ModelContext::SetupModel(
         state.materialInstance = CreateMaterialInstance(sNode->material);
         state.resourceTables = sNode->resourceTables;
 
-        // Okay, so how this basically has to work is that there are 4 different dynamic offset constant indices in the entire engine.
+        // Okay, so how this basically has to work is that there are 3 different dynamic offset constant indices in the entire engine.
         // Any change of this will break this code, so consider improving this in the future by providing a way to overload the binding point
         // for dynamic offset instead of providing several, and then simply just allocate the right type of GPU buffer for that type of node
         state.instancingConstantsIndex = ::Particle::Instances::BINDING;
-        state.objectConstantsIndex = ::Particle::ObjectUniforms::BINDING;
         state.skinningConstantsIndex = ::Particle::JointPalette::BINDING;
         state.particleConstantsIndex = ::Particle::ParticleEmitter::BINDING;
 
-        state.resourceTableOffsets.Resize(4);
-        state.resourceTableOffsets[state.objectConstantsIndex] = 0;
+        state.resourceTableOffsets.Resize(3);
         state.resourceTableOffsets[state.instancingConstantsIndex] = 0;
         state.resourceTableOffsets[state.skinningConstantsIndex] = 0;
         state.resourceTableOffsets[state.particleConstantsIndex] = 0;
@@ -425,13 +425,11 @@ ModelContext::Setup(
     NodeInstanceState state;
     state.materialInstance = CreateMaterialInstance(material);
     state.instancingConstantsIndex = ObjectsShared::Instances::BINDING;
-    state.objectConstantsIndex = ObjectsShared::ObjectUniforms::BINDING;
     state.skinningConstantsIndex = ObjectsShared::JointPalette::BINDING;
     state.particleConstantsIndex = ObjectsShared::ParticleEmitter::BINDING;
     state.resourceTables = Models::ShaderStateNode::CreateResourceTables();
 
-    state.resourceTableOffsets.Resize(4);
-    state.resourceTableOffsets[state.objectConstantsIndex] = 0;
+    state.resourceTableOffsets.Resize(3);
     state.resourceTableOffsets[state.instancingConstantsIndex] = 0;
     state.resourceTableOffsets[state.skinningConstantsIndex] = 0;
     state.resourceTableOffsets[state.particleConstantsIndex] = 0;
@@ -550,13 +548,11 @@ ModelContext::Setup(
         NodeInstanceState state;
         state.materialInstance = CreateMaterialInstance(materials[i]);
         state.instancingConstantsIndex = ObjectsShared::Instances::BINDING;
-        state.objectConstantsIndex = ObjectsShared::ObjectUniforms::BINDING;
         state.skinningConstantsIndex = ObjectsShared::JointPalette::BINDING;
         state.particleConstantsIndex = ObjectsShared::ParticleEmitter::BINDING;
         state.resourceTables = Models::ShaderStateNode::CreateResourceTables();
 
-        state.resourceTableOffsets.Resize(4);
-        state.resourceTableOffsets[state.objectConstantsIndex] = 0;
+        state.resourceTableOffsets.Resize(3);
         state.resourceTableOffsets[state.instancingConstantsIndex] = 0;
         state.resourceTableOffsets[state.skinningConstantsIndex] = 0;
         state.resourceTableOffsets[state.particleConstantsIndex] = 0;
@@ -1256,11 +1252,20 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
     memcpy(&joints, defaultJoints.Begin(), sizeof(ObjectsShared::JointPalette::STRUCT));
     uint defaultJointsOffset = CoreGraphics::SetConstants(joints, CoreGraphics::GraphicsQueueType);
 
+    // Every node has its place in the buffer, so a draw list refers to an object with the node's index
+    NumFrameObjects = NodeInstances.renderable.nodeStates.Size();
+    ObjectsShared::Object* objects = nullptr;
+    if (NumFrameObjects > 0)
+    {
+        objects = (ObjectsShared::Object*)Graphics::FrameStorageBufferMap(Graphics::FrameStorageBuffer::Objects, NumFrameObjects * sizeof(ObjectsShared::Object));
+    }
+
     Jobs2::JobDispatch(
         [
             nodeInstanceTransformRanges = nodeInstanceTransformRanges.ConstBegin()
             , nodeInstanceStateRanges = nodeInstanceStateRanges.ConstBegin()
             , defaultJointsOffset
+            , objects
         ]
     (SizeT totalJobs, SizeT groupSize, IndexT groupIndex, SizeT invocationOffset)
     {
@@ -1277,7 +1282,6 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
             for (j = stateRange.begin; j < stateRange.end; j++)
             {
                 // A level of detail that isn't shown this frame isn't drawn, visibility waits for this job and drops it.
-                // Its constants would only fill the frame's constant memory
                 if (!AllBits(NodeInstances.renderable.nodeFlags[j], Models::NodeInstanceFlags::NodeInstance_LodActive))
                 {
                     continue;
@@ -1285,15 +1289,14 @@ ModelContext::UpdateTransforms(const Graphics::FrameContext& ctx)
 
                 const uint32_t transformIndex = transformRange.begin + NodeInstances.renderable.nodeTransformIndex[j];
 
-                // Allocate object constants
-                ObjectsShared::ObjectUniforms::STRUCT block;
+                // Write the object in one go, the buffer is slow to read
+                ObjectsShared::Object block;
                 NodeInstances.transformable.nodeTransforms[transformIndex].store(&block.Model[0][0]);
                 NodeInstances.transformable.nodeInverseTransforms[transformIndex].store(&block.InvModel[0][0]);
                 block.DitherFactor = NodeInstances.renderable.nodeLods[j];
                 block.ObjectId = j;
 
-                uint offset = CoreGraphics::SetConstants(block, CoreGraphics::GraphicsQueueType);
-                NodeInstances.renderable.nodeStates[j].resourceTableOffsets[NodeInstances.renderable.nodeStates[j].objectConstantsIndex] = offset;
+                memcpy(objects + j, &block, sizeof(block));
 
                 // The joint palette is in this frame's constant memory, so the offset has to be set every frame. Without it,
                 // a skinned model with no character, or one whose skeleton hasn't loaded, reads its joints from whatever
@@ -1315,6 +1318,10 @@ ModelContext::WaitForWork(const Graphics::FrameContext& ctx)
 {
     N_SCOPE(WaitForModels, Graphics);
     ModelContext::completionEvent.Wait();
+    if (NumFrameObjects > 0)
+    {
+        Graphics::FrameStorageBufferFlush(Graphics::FrameStorageBuffer::Objects);
+    }
 }
 
 //------------------------------------------------------------------------------

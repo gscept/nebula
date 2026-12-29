@@ -271,7 +271,7 @@ LightContext::Create()
                     // draw it!
                     CoreGraphics::CmdSetViewport(cmdBuf, tiles[j], 0);
                     CoreGraphics::CmdSetScissorRect(cmdBuf, tiles[j], 0);
-                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::DirectionalLightShadow, observers[j], 1, shadowCasterIndex, bufferIndex);
+                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::DirectionalLightShadow, observers[j], bufferIndex, shadowCasterIndex);
                 }
             }
             else if (type == LightType::SpotLightType)
@@ -283,7 +283,7 @@ LightContext::Create()
                 const Math::rectangle<int>& shadowTile = spotLightAllocator.Get<SpotLight_ShadowTile>(typedId);
                 CoreGraphics::CmdSetViewport(cmdBuf, shadowTile, 0);
                 CoreGraphics::CmdSetScissorRect(cmdBuf, shadowTile, 0);
-                Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::SpotLightShadow, entity, 1, shadowCasterIndex, bufferIndex);
+                Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::SpotLightShadow, entity, bufferIndex, shadowCasterIndex);
             }
             if (type == LightType::AreaLightType)
             {
@@ -300,7 +300,7 @@ LightContext::Create()
                     // draw it!
                     CoreGraphics::CmdSetViewport(cmdBuf, tiles[j], 0);
                     CoreGraphics::CmdSetScissorRect(cmdBuf, tiles[j], 0);
-                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::PointLightShadow, observers[j], 1, shadowCasterIndex, bufferIndex);
+                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::PointLightShadow, observers[j], bufferIndex, shadowCasterIndex);
                 }
             }
         }

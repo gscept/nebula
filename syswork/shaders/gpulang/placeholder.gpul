@@ -22,7 +22,8 @@ vsMain(
     binding(2) in uv : i32x2,
     out UV : f32x2) void
 {
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * f32x4(position, 1));
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    vertexExportCoordinates(ViewConstants.ViewProjection * model * f32x4(position, 1));
     UV = UnpackUV(uv);
 }
 
@@ -38,9 +39,10 @@ vsMainSkinned(
     binding(4) in indices : u32x4,
     out UV : f32x2) void
 {
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
     const skinnedPos = SkinnedPosition(position, weights, indices);
 
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * skinnedPos);
+    vertexExportCoordinates(ViewConstants.ViewProjection * model * skinnedPos);
     UV = UnpackUV(uv);
 }
 

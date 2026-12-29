@@ -33,6 +33,8 @@ struct
     Shared::ViewConstants::STRUCT viewConstants;
     Shared::ShadowViewConstants::STRUCT shadowViewConstants;
     DirtySet viewConstantsDirty, shadowViewConstantsDirty;
+
+    Util::FixedArray<CoreGraphics::BufferId> frameStorageBuffers[(uint)FrameStorageBuffer::NumBuffers];
 } globalConstantState;
 
 //------------------------------------------------------------------------------
@@ -45,6 +47,12 @@ CreateGlobalConstants(const GlobalConstantsCreateInfo& info)
     CoreGraphics::ShaderId shader = CoreGraphics::ShaderGet("shd:system_shaders/shared.gplb"_atm);
 
     globalConstantState.tableLayout = CoreGraphics::ShaderGetResourcePipeline(shader);
+
+    for (uint i = 0; i < (uint)FrameStorageBuffer::NumBuffers; i++)
+    {
+        globalConstantState.frameStorageBuffers[i].Resize(CoreGraphics::GetNumBufferedFrames());
+        globalConstantState.frameStorageBuffers[i].Fill(CoreGraphics::InvalidBufferId);
+    }
 
     for (uint i = 0; i < (uint)GlobalTables::NumQueues; i++)
     {
@@ -73,6 +81,18 @@ CreateGlobalConstants(const GlobalConstantsCreateInfo& info)
 void
 DestroyGlobalConstants()
 {
+    for (Util::FixedArray<CoreGraphics::BufferId>& buffers : globalConstantState.frameStorageBuffers)
+    {
+        for (const CoreGraphics::BufferId buffer : buffers)
+        {
+            if (buffer != CoreGraphics::InvalidBufferId)
+            {
+                CoreGraphics::DestroyBuffer(buffer);
+            }
+        }
+        buffers.Clear();
+    }
+
     for (uint i = 0; i < (uint)GlobalTables::NumQueues; i++)
     {
         for (IndexT j = 0; j < globalConstantState.frameResourceTables[i].Size(); j++)
@@ -320,6 +340,49 @@ const std::array<CoreGraphics::QueueType, (uint)GlobalTables::NumQueues>
 GetTableQueues()
 {
     return { CoreGraphics::QueueType::GraphicsQueueType, CoreGraphics::QueueType::ComputeQueueType };
+}
+
+//------------------------------------------------------------------------------
+/**
+    The memory is not kept between frames, so everything a frame reads has to be written. A buffer that is too small is
+    replaced, the GPU can still be reading the old one so it is deleted once its frames are done.
+*/
+byte*
+FrameStorageBufferMap(FrameStorageBuffer buffer, size_t byteSize)
+{
+    const IndexT bufferedFrameIndex = CoreGraphics::GetBufferedFrameIndex();
+    CoreGraphics::BufferId& current = globalConstantState.frameStorageBuffers[(uint)buffer][bufferedFrameIndex];
+    if (current == CoreGraphics::InvalidBufferId || CoreGraphics::BufferGetByteSize(current) < byteSize)
+    {
+        if (current != CoreGraphics::InvalidBufferId)
+        {
+            CoreGraphics::DestroyBuffer(current);
+        }
+
+        // Leave room, so a level that is loading doesn't make a new buffer every frame
+        CoreGraphics::BufferCreateInfo info;
+        info.name = buffer == FrameStorageBuffer::Objects ? "Objects" : "Object Instances";
+        info.byteSize = Memory::align(byteSize + byteSize / 2, 64_KB);
+        info.mode = CoreGraphics::BufferAccessMode::DeviceAndHost;
+        info.usageFlags = CoreGraphics::BufferUsage::ReadWrite;
+        info.queueSupport = CoreGraphics::GraphicsQueueSupport;
+        current = CoreGraphics::CreateBuffer(info);
+
+        const IndexT binding = buffer == FrameStorageBuffer::Objects ? Shared::Objects::BINDING : Shared::ObjectInstances::BINDING;
+        const CoreGraphics::ResourceTableId table = GetFrameResourceTable(bufferedFrameIndex, GlobalTables::GraphicsQueue);
+        CoreGraphics::ResourceTableSetRWBuffer(table, { current, binding, 0, NEBULA_WHOLE_BUFFER_SIZE, 0 });
+        CoreGraphics::ResourceTableCommitChanges(table);
+    }
+    return (byte*)CoreGraphics::BufferMap(current);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+FrameStorageBufferFlush(FrameStorageBuffer buffer)
+{
+    CoreGraphics::BufferFlush(globalConstantState.frameStorageBuffers[(uint)buffer][CoreGraphics::GetBufferedFrameIndex()]);
 }
 
 } // namespace Graphics
