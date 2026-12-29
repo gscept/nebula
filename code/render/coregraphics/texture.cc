@@ -116,8 +116,10 @@ TextureGenerateMipmaps(const CoreGraphics::CmdBufferId cmdBuf, const TextureId i
 
 //------------------------------------------------------------------------------
 /**
+    The upload memory is shared with the streaming threads, which fill it while a level loads. An upload that doesn't fit
+    gets a buffer of its own, streaming can try again later but here the data is only around for this call
 */
-bool
+void
 TextureUpdate(const CoreGraphics::CmdBufferId cmd, CoreGraphics::TextureId tex, const SizeT width, SizeT height, SizeT mip, SizeT layer, const void* data, SizeT dataSize)
 {
     // Only allow this on the main thread
@@ -127,12 +129,23 @@ TextureUpdate(const CoreGraphics::CmdBufferId cmd, CoreGraphics::TextureId tex, 
     uint blockSize = CoreGraphics::PixelFormat::ToBlockSize(fmt);
     SizeT alignment = CoreGraphics::PixelFormat::ToTexelSize(fmt) / blockSize;
     auto [alloc, buffer] = CoreGraphics::UploadArray(data, dataSize, alignment);
-    if (buffer == CoreGraphics::InvalidBufferId)
-        return false;
+    const bool ownBuffer = buffer == CoreGraphics::InvalidBufferId;
+    if (ownBuffer)
+    {
+        CoreGraphics::BufferCreateInfo bufInfo;
+        bufInfo.name = "Texture Staging Buffer";
+        bufInfo.byteSize = dataSize;
+        bufInfo.usageFlags = CoreGraphics::BufferUsage::TransferSource;
+        bufInfo.mode = CoreGraphics::BufferAccessMode::HostLocal;
+        bufInfo.queueSupport = CoreGraphics::GraphicsQueueSupport;
+        bufInfo.data = data;
+        bufInfo.dataSize = dataSize;
+        buffer = CoreGraphics::CreateBuffer(bufInfo);
+    }
 
     // Then run a copy on the command buffer
     CoreGraphics::BufferCopy bufCopy;
-    bufCopy.offset = alloc.offset;
+    bufCopy.offset = ownBuffer ? 0 : alloc.offset;
     bufCopy.imageHeight = 0;
     bufCopy.rowLength = 0;
     CoreGraphics::TextureCopy texCopy;
@@ -140,8 +153,16 @@ TextureUpdate(const CoreGraphics::CmdBufferId cmd, CoreGraphics::TextureId tex, 
     texCopy.mip = mip;
     texCopy.region.set(0, 0, width, height);
     CoreGraphics::CmdCopy(cmd, buffer, {bufCopy}, tex, {texCopy});
-    CoreGraphics::EnqueueUploadsFlushAndFree({ alloc });
-    return true;
+
+    // Both are let go when the frame is done
+    if (ownBuffer)
+    {
+        CoreGraphics::DestroyBuffer(buffer);
+    }
+    else
+    {
+        CoreGraphics::EnqueueUploadsFlushAndFree({ alloc });
+    }
 }
 
 //------------------------------------------------------------------------------

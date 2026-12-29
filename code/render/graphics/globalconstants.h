@@ -51,6 +51,8 @@ void GetOffsets(uint64_t& tickOffset, uint64_t& viewOffset, uint64_t& shadowOffs
 /// Get tick params constant buffer
 const Shared::PerTickParams::STRUCT& GetTickParams();
 
+/// Set the depth that is behind the pixels of the view being drawn, particles fade against it. Invalid is the depth of the game's view
+void SetSceneDepthTexture(const CoreGraphics::TextureId depth);
 /// Set global irradiance and cubemaps
 void SetGlobalEnvironmentTextures(const CoreGraphics::TextureId& env, const CoreGraphics::TextureId& irr, const SizeT numMips);
 /// Setup gbuffer bindings
@@ -65,6 +67,19 @@ const std::array<CoreGraphics::ResourceTableId, (uint)GlobalTables::NumQueues> G
 const CoreGraphics::ResourceTableId GetTickResourceTable(uint32_t bufferIndex, GlobalTables table);
 /// Get per-tick resource table for all queues
 const std::array<CoreGraphics::ResourceTableId, (uint)GlobalTables::NumQueues> GetTickResourceTables(uint32_t bufferIndex);
+
+/// Storage buffers in the graphics frame table that are written on the CPU every frame
+enum class FrameStorageBuffer
+{
+    Objects,
+    ObjectInstances,
+
+    NumBuffers
+};
+/// Get memory for this frame's contents of the buffer. Call once a frame, before anything that uses the frame table is recorded
+byte* FrameStorageBufferMap(FrameStorageBuffer buffer, size_t byteSize);
+/// Make what was written to this frame's buffer visible to the GPU
+void FrameStorageBufferFlush(FrameStorageBuffer buffer);
 
 /// Get the different per-queue resource tables
 const std::array<CoreGraphics::QueueType, (uint)GlobalTables::NumQueues> GetTableQueues();

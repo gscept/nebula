@@ -145,6 +145,8 @@ fips_dir(widgets)
 
 fips_dir(console)
     fips_files(
+        automationhandler.h
+        automationhandler.cc
         commandscript.h
         commandscript.cc
         editorcommands.h
@@ -201,6 +203,6 @@ fips_dir(imguizmo)
         imguizmo.cc
     )
 
-fips_deps(foundation application memdb imgui input curves)
+fips_deps(foundation application render memdb imgui input curves)
 
 fips_end_lib()

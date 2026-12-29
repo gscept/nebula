@@ -40,9 +40,12 @@ public:
     virtual void DoWork();
     /// set tcpPort
     void SetTcpPort(ushort port);
+    /// set the address to listen on
+    void SetHostName(const Util::String& n);
 
 private:
     ushort DefaultTcpPort;
+    Util::String hostName;
 
     /// handle AttachRequestHandler message
     void OnAttachRequestHandler(const Ptr<AttachRequestHandler>& msg);
@@ -59,6 +62,15 @@ inline void
 HttpMessageHandler::SetTcpPort(ushort port)
 {
     this->DefaultTcpPort = port;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+HttpMessageHandler::SetHostName(const Util::String& n)
+{
+    this->hostName = n;
 }
 
 } // namespace HttpMessageHandler

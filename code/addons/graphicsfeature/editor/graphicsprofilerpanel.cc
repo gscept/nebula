@@ -4,6 +4,7 @@
 //------------------------------------------------------------------------------
 #include "application/stdneb.h"
 #include "graphicsfeature/editor/graphicsprofilerpanel.h"
+#include "graphicsfeature/editor/framebenchmark.h"
 
 #if WITH_NEBULA_EDITOR
 #include "coregraphics/graphicsdevice.h"
@@ -36,6 +37,16 @@ GraphicsProfilerPanel::GraphicsProfilerPanel() :
 GraphicsProfilerPanel::~GraphicsProfilerPanel()
 {
     // empty
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+bool
+GraphicsProfilerPanel::OnSetup()
+{
+    FrameBenchmark::Setup(this->core);
+    return true;
 }
 
 //------------------------------------------------------------------------------

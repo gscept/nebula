@@ -187,6 +187,8 @@ public:
     static char ToChar(Code key);
     /// convert from string
     static Code FromString(const Util::String& str);
+    /// true if a key has this name, which FromString() needs
+    static bool IsKeyName(const Util::String& str);
     /// check if a key string is valid
     static bool IsValid(const Util::String& str);
     /// get key codes by group

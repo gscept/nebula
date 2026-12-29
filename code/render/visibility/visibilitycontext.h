@@ -82,7 +82,9 @@ public:
         CoreGraphics::PrimitiveGroup primitiveGroup;
         uint32_t offset;
         uint32_t numInstances;
-        uint32_t baseInstance;
+        uint32_t baseInstance;      // the draw's first node in VisibilityDrawList::nodes, or what the node's draw modifiers say
+        bool customInstances;       // the draw instances what the node's draw modifiers say instead of nodes
+        bool mirrored;              // the transforms of the draw's nodes mirror, so its triangles are turned around
     };
 
     struct VisibilityBatchCommand
@@ -96,11 +98,15 @@ public:
     struct VisibilityDrawList
     {
         Util::HashTable<const MaterialTemplatesGPULang::Entry*, VisibilityBatchCommand> visibilityTable;
-        Util::Array<Models::ShaderStateNode::DrawPacket*> drawPackets;
+        Util::Array<Models::ShaderStateNode::DrawPacket*> drawPackets;  // one for each draw
+        Util::Array<uint32_t> nodes;                                    // the visible nodes in the order they are drawn
+        uint32_t instanceOffset;                                        // where the nodes are in the frame's object instance buffer
     };
 
     /// get visibility draw list
     static const VisibilityDrawList* GetVisibilityDrawList(const Graphics::GraphicsEntityId id);
+    /// get how many nodes are tested for every observer, and how many each observer saw in the last finished pass
+    static SizeT GetStatistics(Util::Array<SizeT>& visibleNodes);
 
     static Jobs::JobSyncId jobInternalSync;
     static Jobs::JobSyncId jobInternalSync2;

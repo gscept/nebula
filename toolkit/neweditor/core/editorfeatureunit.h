@@ -29,6 +29,7 @@ namespace Editor
 class EditorCore;
 class EditorConsoleHandler;
 class CommandScript;
+class AutomationHandler;
 
 //------------------------------------------------------------------------------
 /**
@@ -59,6 +60,7 @@ private:
     Ptr<EditorCore> core;
     Ptr<EditorConsoleHandler> consoleHandler;
     Ptr<CommandScript> script;
+    Ptr<AutomationHandler> automation;
 };
 
 } // namespace Editor

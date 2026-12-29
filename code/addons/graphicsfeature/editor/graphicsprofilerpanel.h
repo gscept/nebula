@@ -37,6 +37,9 @@ public:
     /// draw the frame
     void Draw() override;
 
+protected:
+    bool OnSetup() override;
+
 private:
     /// read what the submission puts on the queues this frame
     void ReadFrame();

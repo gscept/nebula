@@ -28,7 +28,8 @@ vsEmissive(
     out UV : f32x2
 ) void
 {
-    const modelSpace = ObjectUniforms.Model * f32x4(position, 1);
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    const modelSpace = model * f32x4(position, 1);
     vertexExportCoordinates(ViewConstants.ViewProjection * modelSpace);
     UV = uv;
 }

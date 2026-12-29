@@ -15,6 +15,26 @@
             {
                 "name": "ZBufferEditor",
                 "format": "D32",
+                "usage": "Render|Sample|TransferSource",
+                "relativeSize": [
+                    1.0,
+                    1.0
+                ],
+                "type": "Texture2D"
+            },
+            {
+                "name": "DepthEditor",
+                "format": "D32",
+                "usage": "Render|Sample|TransferDestination",
+                "relativeSize": [
+                    1.0,
+                    1.0
+                ],
+                "type": "Texture2D"
+            },
+            {
+                "name": "TerrainPosBufferEditor",
+                "format": "R16G16F",
                 "usage": "Render|Sample",
                 "relativeSize": [
                     1.0,
@@ -42,13 +62,42 @@
                 "ops": [
                     {
                         "render": {
-                            "name": "Depth Pass Editor",
-                            "_comment": "The lit geometry pipelines test depth Equal and never write depth, so the depth buffer must be filled by a prepass before the opaque pass, just as in the game's frame script",
+                            "name": "Terrain Prepass Editor",
+                            "_comment": "Clears the depth buffer for the depth pass too, also when the level has no terrain",
+                            "targets": [
+                                {
+                                    "name": "TerrainPosBufferEditor",
+                                    "clear": [
+                                        0,
+                                        0,
+                                        0,
+                                        255
+                                    ],
+                                    "flags": "Store"
+                                }
+                            ],
                             "depth": {
                                 "name": "ZBufferEditor",
                                 "clear_depth": 1,
                                 "clear_stencil": 0,
                                 "flags": "Store|StoreStencil"
+                            },
+                            "ops": [
+                                {
+                                    "subgraph": {
+                                        "name": "Terrain Prepass"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "render": {
+                            "name": "Depth Pass Editor",
+                            "_comment": "The lit geometry pipelines test depth Equal and never write depth, so the depth buffer must be filled by a prepass before the opaque pass, just as in the game's frame script",
+                            "depth": {
+                                "name": "ZBufferEditor",
+                                "flags": "Load|LoadStencil|Store|StoreStencil"
                             },
                             "ops": [
                                 {
@@ -62,6 +111,12 @@
                     {
                         "render": {
                             "name": "Opaque Pass Editor",
+                            "resource_dependencies": [
+                                {
+                                    "name": "TerrainPosBufferEditor",
+                                    "stage": "PixelShaderRead"
+                                }
+                            ],
                             "depth": {
                                 "name": "ZBufferEditor",
                                 "flags": "Load|Store"
@@ -79,6 +134,11 @@
                                 }
                             ],
                             "ops": [
+                                {
+                                    "subgraph": {
+                                        "name": "Terrain Resolve"
+                                    }
+                                },
                                 {
                                     "batch": {
                                         "name": "FlatGeometryLit"
@@ -110,8 +170,28 @@
                         }
                     },
                     {
+                        "copy": {
+                            "name": "Depth Copy Editor",
+                            "_comment": "Particles fade out where they meet the scene, they can't read the depth buffer they are tested against",
+                            "from": {
+                                "tex": "ZBufferEditor",
+                                "bits": "DepthBits"
+                            },
+                            "to": {
+                                "tex": "DepthEditor",
+                                "bits": "DepthBits"
+                            }
+                        }
+                    },
+                    {
                         "render": {
                             "name": "Alpha Pass Editor",
+                            "resource_dependencies": [
+                                {
+                                    "name": "DepthEditor",
+                                    "stage": "PixelShaderRead"
+                                }
+                            ],
                             "targets": [
                                 {
                                     "name": "EditorScene",
@@ -156,7 +236,7 @@
                                     "fullscreen_effect": {
                                         "name": "Finalize",
                                         "shader": "system_shaders/editor/editor_preview_finalize",
-                                        "mask": "Main",
+                                        "mask": "Viewport",
                                         "namespace": "EditorPreviewFinalize",
                                         "constantBlockName": "FinalizeUniforms",
                                         "variables": [
@@ -171,6 +251,28 @@
                                                 "type": "textureHandle"
                                             }
                                         ]
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "render": {
+                            "name": "Wireframe Editor",
+                            "targets": [
+                                {
+                                    "name": "EditorOutput",
+                                    "flags": "Load|Store"
+                                }
+                            ],
+                            "depth": {
+                                "name": "ZBufferEditor",
+                                "flags": "Load|Store"
+                            },
+                            "ops": [
+                                {
+                                    "subgraph": {
+                                        "name": "Wireframe"
                                     }
                                 }
                             ]

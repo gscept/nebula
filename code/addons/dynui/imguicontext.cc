@@ -638,6 +638,35 @@ ImguiContext::PresentWindow(const CoreGraphics::WindowId window, IndexT frameInd
 
 //------------------------------------------------------------------------------
 /**
+    Tell ImGui where the monitors are. It keeps popups and windows of their own inside of them, so
+    they are in the coordinates its windows are placed in
+*/
+static void
+UpdateImguiMonitors(const Util::FixedArray<CoreGraphics::Monitor>& monitors, float dpiScale)
+{
+    // ImGui can't do without one. While all of them are gone, which happens when they are switched
+    // off, the last ones are kept
+    if (monitors.Size() == 0)
+    {
+        return;
+    }
+
+    ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
+    platform_io.Monitors.resize(0);
+    for (const auto& monitor : monitors)
+    {
+        ImGuiPlatformMonitor imguiMonitor;
+        imguiMonitor.DpiScale = dpiScale;
+        imguiMonitor.MainPos = ImVec2((float)monitor.workX, (float)monitor.workY);
+        imguiMonitor.MainSize = ImVec2((float)monitor.workWidth, (float)monitor.workHeight);
+        imguiMonitor.WorkPos = imguiMonitor.MainPos;
+        imguiMonitor.WorkSize = imguiMonitor.MainSize;
+        platform_io.Monitors.push_back(imguiMonitor);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
     A window that got its OS window when it was let go takes the keyboard with it. ImGui makes the
     window without taking the focus, so without this the keys keep going to the main window although
     the dropped window is the one ImGui has focused
@@ -1019,19 +1048,7 @@ ImguiContext::Create()
     
 
     const auto& monitors = CoreGraphics::DisplayDevice::Instance()->GetMonitors();
-    SizeT xOffset = 0, yOffset = 0;
-    for (const auto& monitor : monitors)
-    {
-        ImGuiPlatformMonitor imguiMonitor;
-        imguiMonitor.DpiScale = mode.GetContentScale();
-        imguiMonitor.MainSize = ImVec2(monitor.width, monitor.height);
-        imguiMonitor.MainPos = ImVec2(xOffset, yOffset);
-        imguiMonitor.WorkPos = imguiMonitor.MainPos;
-        imguiMonitor.WorkSize = imguiMonitor.MainSize;
-        xOffset += monitor.width;
-        yOffset += monitor.height;
-        platform_io.Monitors.push_back(imguiMonitor);
-    }
+    UpdateImguiMonitors(monitors, mode.GetContentScale());
 
     // A window dragged out of the main window draws its UI in its own script. The main window's
     // script draws the scene with the UI over it, and copied to the other windows it shows the main
@@ -1201,10 +1218,11 @@ ImguiContext::HandleInput(const Input::InputEvent& event)
     {
     case InputEvent::KeyDown:
         io.AddKeyEvent(NebulaToImguiKeyCodes[event.GetKey()], true);
-        io.KeyCtrl = (event.GetMods() & Modifier::ControlModifier) != 0;
-        io.KeyShift = (event.GetMods() & Modifier::ShiftModifier) != 0;
-        io.KeyAlt = (event.GetMods() & Modifier::AltModifier) != 0;
-        io.KeySuper = (event.GetMods() & Modifier::SuperModifier) != 0;
+        // sent as events, ImGui overwrites io.KeyCtrl and the others with what these say every frame
+        io.AddKeyEvent(ImGuiMod_Ctrl, (event.GetMods() & Modifier::ControlModifier) != 0);
+        io.AddKeyEvent(ImGuiMod_Shift, (event.GetMods() & Modifier::ShiftModifier) != 0);
+        io.AddKeyEvent(ImGuiMod_Alt, (event.GetMods() & Modifier::AltModifier) != 0);
+        io.AddKeyEvent(ImGuiMod_Super, (event.GetMods() & Modifier::SuperModifier) != 0);
 
         // A text field takes the key first. What it did not take goes to the callback, which is what
         // lets a keybind run while a UI window has focus but no field in it
@@ -1219,10 +1237,10 @@ ImguiContext::HandleInput(const Input::InputEvent& event)
     {
         io.AddKeyEvent(NebulaToImguiKeyCodes[event.GetKey()], false);
         const Modifier::Code held = event.GetMods() & ~Modifier::FromKey(event.GetKey());
-        io.KeyCtrl = (held & Modifier::ControlModifier) != 0;
-        io.KeyShift = (held & Modifier::ShiftModifier) != 0;
-        io.KeyAlt = (held & Modifier::AltModifier) != 0;
-        io.KeySuper = (held & Modifier::SuperModifier) != 0;
+        io.AddKeyEvent(ImGuiMod_Ctrl, (held & Modifier::ControlModifier) != 0);
+        io.AddKeyEvent(ImGuiMod_Shift, (held & Modifier::ShiftModifier) != 0);
+        io.AddKeyEvent(ImGuiMod_Alt, (held & Modifier::AltModifier) != 0);
+        io.AddKeyEvent(ImGuiMod_Super, (held & Modifier::SuperModifier) != 0);
         return io.WantCaptureKeyboard;                                  // not a bug, this allows keys to be let go even if we are over the UI
     }
     case InputEvent::Character:
@@ -1279,6 +1297,9 @@ ImguiContext::NewFrame(const Graphics::FrameContext& ctx)
 
     CoreGraphics::DisplayMode mode = CoreGraphics::WindowGetDisplayMode(CoreGraphics::MainWindow);
     io.DisplaySize = ImVec2((float)mode.GetWidth(), (float)mode.GetHeight());
+
+    // Monitors come and go, and resizing the main window can change the pixels they are measured in
+    UpdateImguiMonitors(CoreGraphics::DisplayDevice::Instance()->GetMonitors(), mode.GetContentScale());
 
     ImGuiID hovered = 0;
     ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();

@@ -24,14 +24,10 @@ public:
     virtual ~ShaderStateNode();
 
     struct DrawPacket;
-    static const uint NumMaxOffsets = 4; // object, instancing, skeleton, particles
+    static const uint NumMaxOffsets = 3; // instancing, skeleton, particles
 
     struct DrawPacket
     {
-#ifndef PUBLIC_BUILD
-        Math::bbox boundingBox;
-        uint32_t nodeInstanceHash;
-#endif
         Materials::MaterialInstanceId materialInstance;
         CoreGraphics::ResourceTableId table;
         uint32_t offsets[NumMaxOffsets];

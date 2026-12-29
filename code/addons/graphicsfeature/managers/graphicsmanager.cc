@@ -80,7 +80,14 @@ RegisterModelEntity(
     Math::mat4 const& t
 )
 {
-    auto modelURN = IO::Path::Parse(res.Value());
+    IO::Path modelURN = IO::Path::Parse(res.Value());
+    if (!modelURN.IsFile() || modelURN.GetType() != "mdl")
+    {
+        // Scenes can hold references from before resources were URNs, like absolute file paths. They get the same
+        // model as one whose file is missing, and the component keeps its reference
+        n_warning("GraphicsManager: '%s' is not a model resource (folder:file:mdl), showing the error model\n", res.Value());
+        modelURN = IO::Path::File("system", "error", "mdl");
+    }
     Models::ModelContext::RegisterEntity(gid);
     Models::ModelContext::Setup(
         gid,
@@ -219,6 +226,7 @@ struct
     float sunIntensity;
     float viewportLightIntensity = 0.0f;
     Math::vec3 skyLight;
+    Resources::ResourceId skyTexture = Resources::InvalidResourceId;
     float exposure;
     bool filmicToneMapping;
     bool toneMapping;
@@ -282,6 +290,30 @@ SetSunOrientation(const Math::quat& orientation)
 
 //------------------------------------------------------------------------------
 /**
+    Shows a panorama as the sky, or the atmosphere if there is none
+*/
+static void
+SetSkyTexture(const Resources::ResourceName& name)
+{
+    Graphics::EnvironmentContext::SetSkyTexture(CoreGraphics::InvalidTextureId);
+    if (environmentState.skyTexture != Resources::InvalidResourceId)
+    {
+        Resources::DiscardResource(environmentState.skyTexture);
+        environmentState.skyTexture = Resources::InvalidResourceId;
+    }
+    if (!name.IsValid())
+    {
+        return;
+    }
+    environmentState.skyTexture = Resources::CreateResource(IO::Path::Parse(name.Value()), "environment", nullptr, nullptr, { .immediate = true, .stream = false });
+    if (environmentState.skyTexture != Resources::InvalidResourceId)
+    {
+        Graphics::EnvironmentContext::SetSkyTexture(CoreGraphics::TextureId(environmentState.skyTexture));
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
     Goes back to the renderer's own settings, unless another Environment has taken over already
 */
 void
@@ -299,6 +331,7 @@ DeregisterEnvironment(const Environment* environment)
     Lighting::LightContext::SetIntensity(sun, environmentState.sunIntensity);
     SetViewportLightIntensity(environmentState.viewportLightIntensity);
     Graphics::EnvironmentContext::SetSkyLight(environmentState.skyLight);
+    SetSkyTexture(Resources::ResourceName());
     Graphics::EnvironmentContext::SetExposure(environmentState.exposure);
     Graphics::EnvironmentContext::SetFilmicToneMapping(environmentState.filmicToneMapping);
     Graphics::EnvironmentContext::SetToneMapping(environmentState.toneMapping);
@@ -1263,8 +1296,12 @@ GraphicsManager::InitDecal(Game::World* world, Game::Entity entity, Decal* decal
 void
 GraphicsManager::InitDDGIVolume(Game::World* world, Game::Entity entity, DDGIVolume* volume)
 {
+    // scenes can hold an id from when they were saved, it must not be taken for one of this run when the volume goes
+    volume->graphicsEntityId = Graphics::InvalidGraphicsEntityId.id;
     if (!CoreGraphics::RayTracingSupported)
+    {
         return;
+    }
     volume->graphicsEntityId = Graphics::CreateEntity().id;
     GI::DDGIContext::RegisterEntity(volume->graphicsEntityId);
     GI::DDGIContext::VolumeSetup setup;
@@ -1322,6 +1359,7 @@ GraphicsManager::InitEnvironment(Game::World* world, Game::Entity entity, Enviro
     Lighting::LightContext::SetIntensity(sun, environment->sunIntensity);
     const Math::vec3 skyColor = environment->skyColor.vec;
     Graphics::EnvironmentContext::SetSkyLight(skyColor * environment->skyIntensity);
+    SetSkyTexture(environment->skyTexture);
     Graphics::EnvironmentContext::SetExposure(Math::max(environment->exposure, 0.0f));
     Graphics::EnvironmentContext::SetFilmicToneMapping(environment->filmicToneMapping);
     Graphics::EnvironmentContext::SetToneMapping(environment->toneMapping);

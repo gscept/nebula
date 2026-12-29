@@ -44,6 +44,8 @@ public:
     static void SetSkyLight(const Math::vec3& scale);
     /// current scale of the ambient light
     static Math::vec3 GetSkyLight();
+    /// set a panorama to show as the sky, scaled by the sky light. The texture has to stay loaded. An invalid one shows the atmosphere
+    static void SetSkyTexture(const CoreGraphics::TextureId texture);
     /// set the maximum allowed luminance by the eye adaptation
     static void SetMaxLuminance(const float maxLuminance);
     /// the maximum allowed luminance by the eye adaptation

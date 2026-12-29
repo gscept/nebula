@@ -6,6 +6,7 @@
 #include "neweditor/core/editorfeatureunit.h"
 #include "neweditor/api/editorfeature.h"
 #include "neweditor/base/editorlog.h"
+#include "neweditor/console/automationhandler.h"
 #include "neweditor/console/commandscript.h"
 #include "neweditor/console/editorconsolehandler.h"
 #include "neweditor/core/editorcore.h"
@@ -19,6 +20,7 @@
 #include "neweditor/panels/profilerpanel.h"
 #include "neweditor/panels/historypanel.h"
 #include "neweditor/panels/curveeditorpanel.h"
+#include "http/httpserverproxy.h"
 #include "input/inputserver.h"
 #include "util/delegate.h"
 
@@ -155,6 +157,16 @@ EditorFeatureUnit::OnActivate()
         else
             this->core->Log(LogMessageType::N_SYSTEM, Util::String("Running commands from ") + scriptPath);
     }
+
+    const Util::String automationToken = this->FlagValue("--automation");
+    if (!automationToken.IsEmpty() && Http::HttpServerProxy::HasInstance())
+    {
+        this->automation = AutomationHandler::Create();
+        this->automation->Setup(this->core, automationToken);
+        this->core->SetEchoLog(true);
+        Http::HttpServerProxy::Instance()->AttachRequestHandler(this->automation.upcast<Http::HttpRequestHandler>());
+        this->core->Log(LogMessageType::N_SYSTEM, "Automation is on");
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -181,6 +193,11 @@ EditorFeatureUnit::OnBeginFrame()
     if (this->script != nullptr)
         this->script->Update();
 
+    if (this->automation != nullptr)
+    {
+        this->automation->Update();
+    }
+
     this->core->Draw();
 }
 
@@ -196,6 +213,13 @@ EditorFeatureUnit::OnDeactivate()
     {
         this->script->Discard();
         this->script = nullptr;
+    }
+
+    if (this->automation != nullptr)
+    {
+        Http::HttpServerProxy::Instance()->RemoveRequestHandler(this->automation.upcast<Http::HttpRequestHandler>());
+        this->automation->Discard();
+        this->automation = nullptr;
     }
 
     if (this->consoleHandler != nullptr)

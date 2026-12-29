@@ -33,8 +33,11 @@ public:
     virtual void Open();
     /// set the tcp port for the http handler
     void SetTcpPort(ushort port);
+    /// set the address to listen on, "any" for all network interfaces, default is this machine only
+    void SetHostName(const Util::String& n);
 protected:
     ushort tcpPort;
+    Util::String hostName;
 };
 
 //------------------------------------------------------------------------------
@@ -44,6 +47,15 @@ inline void
 HttpInterface::SetTcpPort(ushort port)
 {
     this->tcpPort = port;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+HttpInterface::SetHostName(const Util::String& n)
+{
+    this->hostName = n;
 }
         
 } // namespace HttpInterface

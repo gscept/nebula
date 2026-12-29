@@ -45,12 +45,17 @@ public:
     void SetStatus(HttpStatus::Code status);
     /// get the http status 
     HttpStatus::Code GetStatus() const;
+    /// the request handler answers this request in a later frame, and calls SetHandled() itself then
+    void SetDeferred(bool b);
+    /// true if the request is answered in a later frame
+    bool IsDeferred() const;
 
 private:
     HttpMethod::Code method;
     IO::URI uri;
     Ptr<IO::Stream> responseContentStream;
     HttpStatus::Code status;
+    bool deferred;
 };
 
 //------------------------------------------------------------------------------
@@ -123,6 +128,24 @@ inline HttpStatus::Code
 HttpRequest::GetStatus() const
 {
     return this->status;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+HttpRequest::SetDeferred(bool b)
+{
+    this->deferred = b;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline bool
+HttpRequest::IsDeferred() const
+{
+    return this->deferred;
 }
 
 } // namespace Http

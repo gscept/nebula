@@ -48,6 +48,7 @@ struct
 {
     Util::Array<Graphics::GraphicsEntityId> spotLightEntities;
     Util::Array<Ids::Id32> shadowCastingLights;
+    Graphics::ViewId shadowCascadeView = Graphics::InvalidViewId;
 
     CoreGraphics::TextureId terrainShadowMap = CoreGraphics::InvalidTextureId;
     uint terrainShadowMapSize;
@@ -271,7 +272,7 @@ LightContext::Create()
                     // draw it!
                     CoreGraphics::CmdSetViewport(cmdBuf, tiles[j], 0);
                     CoreGraphics::CmdSetScissorRect(cmdBuf, tiles[j], 0);
-                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::DirectionalLightShadow, observers[j], 1, shadowCasterIndex, bufferIndex);
+                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::DirectionalLightShadow, observers[j], bufferIndex, shadowCasterIndex);
                 }
             }
             else if (type == LightType::SpotLightType)
@@ -283,7 +284,7 @@ LightContext::Create()
                 const Math::rectangle<int>& shadowTile = spotLightAllocator.Get<SpotLight_ShadowTile>(typedId);
                 CoreGraphics::CmdSetViewport(cmdBuf, shadowTile, 0);
                 CoreGraphics::CmdSetScissorRect(cmdBuf, shadowTile, 0);
-                Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::SpotLightShadow, entity, 1, shadowCasterIndex, bufferIndex);
+                Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::SpotLightShadow, entity, bufferIndex, shadowCasterIndex);
             }
             if (type == LightType::AreaLightType)
             {
@@ -300,7 +301,7 @@ LightContext::Create()
                     // draw it!
                     CoreGraphics::CmdSetViewport(cmdBuf, tiles[j], 0);
                     CoreGraphics::CmdSetScissorRect(cmdBuf, tiles[j], 0);
-                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::PointLightShadow, observers[j], 1, shadowCasterIndex, bufferIndex);
+                    Frame::DrawBatch(cmdBuf, MaterialTemplatesGPULang::BatchGroup::PointLightShadow, observers[j], bufferIndex, shadowCasterIndex);
                 }
             }
         }
@@ -1168,66 +1169,112 @@ ShadowSceneBounds()
 /**
 */
 void
+LightContext::SetShadowCascadeView(const Graphics::ViewId view)
+{
+    lightServerState.shadowCascadeView = view;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The shadow atlas is drawn once in a frame, by the view of the light, and all views read it. So there is one set of
+    cascades, and the culling, the drawing and the lighting have to use the same one. It is fitted to the camera of the
+    view that is on screen, other views get shadows only where their surroundings overlap with it.
+*/
+void
+LightContext::UpdateShadowCascades(const Graphics::FrameContext& ctx)
+{
+    N_SCOPE(UpdateShadowCascades, Lighting);
+    const Util::Array<LightType>& types = genericLightAllocator.GetArray<Light_Type>();
+    const Util::Array<Ids::Id32>& typeIds = genericLightAllocator.GetArray<Light_TypedLightId>();
+    const Util::Array<Graphics::StageMask>& stageMasks = genericLightAllocator.GetArray<Light_StageMask>();
+    const Util::Array<bool>& shadowCasters = genericLightAllocator.GetArray<Light_ShadowCaster>();
+    const CoreGraphics::TextureDimensions dims = CoreGraphics::TextureGetDimensions(lightServerState.shadowAtlas);
+
+    for (IndexT i = 0; i < types.Size(); i++)
+    {
+        if (types[i] != LightType::DirectionalLightType || !shadowCasters[i])
+        {
+            continue;
+        }
+
+        const Graphics::ViewId lightView = directionalLightAllocator.Get<DirectionalLight_View>(typeIds[i]);
+        if (lightView == Graphics::InvalidViewId)
+        {
+            continue;
+        }
+
+        Graphics::ViewId view = lightServerState.shadowCascadeView;
+        if (view == Graphics::InvalidViewId || !Graphics::ViewIsEnabled(view) || !(stageMasks[i] & Graphics::ViewGetStageMask(view)))
+        {
+            view = lightView;
+        }
+        if (!Graphics::ViewIsEnabled(view) || !(stageMasks[i] & Graphics::ViewGetStageMask(view)))
+        {
+            continue;
+        }
+
+        const Math::vector& direction = directionalLightAllocator.Get<DirectionalLight_Direction>(typeIds[i]);
+        const Util::FixedArray<Math::rectangle<int>>& tiles = directionalLightAllocator.Get<DirectionalLight_CascadeTiles>(typeIds[i]);
+
+        const Util::FixedArray<float> distances = { 5, 15, 50, 100 };
+        Util::FixedArray<Math::mat4> projections(Shared::NUM_CASCADES);
+        Util::FixedArray<Math::mat4> viewProjections(Shared::NUM_CASCADES);
+        CalculateCSMSplits(
+            ViewGetCamera(view),
+            direction,
+            distances,
+            projections,
+            viewProjections,
+            tiles[0].width(),
+            ShadowSceneBounds()
+        );
+
+        const Util::FixedArray<Graphics::GraphicsEntityId>& observers = directionalLightAllocator.Get<DirectionalLight_CascadeObservers>(typeIds[i]);
+
+        // the view of the light draws the atlas, with its own constants
+        Shared::ShadowViewConstants::STRUCT& shadowConstants = ViewGetShadowConstants(lightView);
+        for (IndexT j = 0; j < observers.Size(); j++)
+        {
+            // do reverse lookup to find shadow caster
+            Ids::Id32 ctxId = shadowCasterIndexMap[observers[j]];
+
+            shadowCasterAllocator.Set<ShadowCaster_Transform>(ctxId, viewProjections[j]);
+            viewProjections[j].store(&shadowConstants.ShadowViewProjection[ctxId][0][0]);
+
+            float tileScaleX = tiles[j].width() / (float)dims.width;
+            float tileScaleY = tiles[j].height() / (float)dims.height;
+            float tileOffsetX = tiles[j].left / (float)dims.width;
+            float tileOffsetY = tiles[j].top / (float)dims.height;
+            Math::mat4 atlasOffset = Math::translation(tileOffsetX, tileOffsetY, 0);
+            Math::mat4 atlasScale = Math::scaling(tileScaleX, tileScaleY, 1);
+            Math::mat4 textureTranslation = Math::translation(0.5f, 0.5f, 0);
+            Math::mat4 textureScale = Math::scaling(0.5f, 0.5f, 1.0f);
+
+            Math::mat4 shadowTexture = atlasOffset * atlasScale * textureTranslation * textureScale * viewProjections[j];
+
+            directionalLightAllocator.Get<DirectionalLight_CascadeDistances>(typeIds[i])[j] = distances[j];
+            directionalLightAllocator.Get<DirectionalLight_CascadeTransforms>(typeIds[i])[j] = shadowTexture;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 LightContext::OnPrepareView(const Graphics::ViewId view, const Graphics::FrameContext& ctx)
 {
     Shared::ShadowViewConstants::STRUCT& shadowConstants = ViewGetShadowConstants(view);
 
     const Util::Array<LightType>& types = genericLightAllocator.GetArray<Light_Type>();
     const Util::Array<Ids::Id32>& typeIds = genericLightAllocator.GetArray<Light_TypedLightId>();
-    const Util::Array<Graphics::StageMask>& stageMasks = genericLightAllocator.GetArray<Light_StageMask>();
     const Util::Array<bool>& shadowCasters = genericLightAllocator.GetArray<Light_ShadowCaster>();
     IndexT localLightShadowCasterCount = 0;
     CoreGraphics::TextureDimensions dims = CoreGraphics::TextureGetDimensions(lightServerState.shadowAtlas);
 
     for (IndexT i = 0; i < types.Size(); i++)
     {
-        if (types[i] == LightType::DirectionalLightType)
-        {
-            if (stageMasks[i] & Graphics::ViewGetStageMask(view) && shadowCasters[i])
-            {
-                const Math::vector& direction = directionalLightAllocator.Get<DirectionalLight_Direction>(typeIds[i]);
-                const Util::FixedArray<Math::rectangle<int>>& tiles = directionalLightAllocator.Get<DirectionalLight_CascadeTiles>(typeIds[i]);
-
-                const Util::FixedArray<float> distances = { 5, 15, 50, 100 };
-                Util::FixedArray<Math::mat4> projections(4);
-                Util::FixedArray<Math::mat4> viewProjections(4);
-                CalculateCSMSplits(
-                    ViewGetCamera(view),
-                    direction,
-                    distances,
-                    projections,
-                    viewProjections,
-                    tiles[i].width(),
-                    ShadowSceneBounds()
-                );
-
-                const Util::FixedArray<Graphics::GraphicsEntityId>& observers = directionalLightAllocator.Get<DirectionalLight_CascadeObservers>(typeIds[i]);
-
-                for (IndexT j = 0; j < observers.Size(); j++)
-                {
-                    // do reverse lookup to find shadow caster
-                    Ids::Id32 ctxId = shadowCasterIndexMap[observers[j]];
-
-                    shadowCasterAllocator.Set<ShadowCaster_Transform>(ctxId, viewProjections[j]);
-                    viewProjections[j].store(&shadowConstants.ShadowViewProjection[ctxId][0][0]);
-
-                    float tileScaleX = tiles[j].width() / (float)dims.width;
-                    float tileScaleY = tiles[j].height() / (float)dims.height;
-                    float tileOffsetX = tiles[j].left / (float)dims.width;
-                    float tileOffsetY = tiles[j].top / (float)dims.height;
-                    Math::mat4 atlasOffset = Math::translation(tileOffsetX, tileOffsetY, 0);
-                    Math::mat4 atlasScale = Math::scaling(tileScaleX, tileScaleY, 1);
-                    Math::mat4 textureTranslation = Math::translation(0.5f, 0.5f, 0);
-                    Math::mat4 textureScale = Math::scaling(0.5f, 0.5f, 1.0f);
-
-                    Math::mat4 shadowTexture = atlasOffset * atlasScale * textureTranslation * textureScale * viewProjections[j];
-
-                    directionalLightAllocator.Get<DirectionalLight_CascadeDistances>(typeIds[i])[j] = distances[j];
-                    directionalLightAllocator.Get<DirectionalLight_CascadeTransforms>(typeIds[i])[j] = shadowTexture;
-                }
-            }
-        }
-        else if (types[i] == LightType::SpotLightType && shadowCasters[i])
+        if (types[i] == LightType::SpotLightType && shadowCasters[i])
         {
 
             Math::mat4 projection, view;
@@ -1730,9 +1777,9 @@ LightContext::Dealloc(Graphics::ContextEntityId id)
                 shadowCasterAllocator.Dealloc(shadowCasterIndex);
                 Graphics::DestroyEntity(observers[i]);
             }
-            pointLightAllocator.Dealloc(lightId);
         }
 
+        pointLightAllocator.Dealloc(lightId);
         break;
     }
     case LightType::SpotLightType:

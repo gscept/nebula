@@ -40,6 +40,7 @@ struct
 
     float skyTurbidity;
     Math::vec3 skyLight;
+    CoreGraphics::TextureId skyTexture = CoreGraphics::InvalidTextureId;
 
     CoreGraphics::TextureId defaultEnvironmentMap;
     CoreGraphics::TextureId defaultIrradianceMap;
@@ -171,6 +172,12 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
     tickParams.TonemapWeight = 9.0f;
     tickParams.Lum = 1.0f;
     envState.skyLight.store(tickParams.SkyLight);
+    tickParams.SkyTexture = Shared::NO_SKY_TEXTURE;
+    if (envState.skyTexture != CoreGraphics::InvalidTextureId)
+    {
+        CoreGraphics::TextureIdLock _0(envState.skyTexture);
+        tickParams.SkyTexture = CoreGraphics::TextureGetBindlessHandle(envState.skyTexture);
+    }
 
     Math::mat4 cameraTransform = Graphics::CameraContext::GetView(Graphics::CameraContext::GetLODCameras()[0]);
     Math::mat4 temp;
@@ -187,7 +194,7 @@ EnvironmentContext::OnBeforeFrame(const Graphics::FrameContext& ctx)
     D.store(tickParams.D);
     E.store(tickParams.E);
 
-    float thetaS = Math::acos(Math::dot3(sunDir, Math::vec4(0, 1, 0, 0)));
+    float thetaS = Math::acos(Math::clamp(Math::dot3(sunDir, Math::vec4(0, 1, 0, 0)), -1.0f, 1.0f));
     Z = CalculateZenithLuminanceYxy(envState.skyTurbidity, thetaS);
     Z.store(tickParams.Z);
 
@@ -346,6 +353,15 @@ Math::vec3
 EnvironmentContext::GetSkyLight()
 {
     return envState.skyLight;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EnvironmentContext::SetSkyTexture(const CoreGraphics::TextureId texture)
+{
+    envState.skyTexture = texture;
 }
 
 //------------------------------------------------------------------------------

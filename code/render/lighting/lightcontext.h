@@ -150,6 +150,10 @@ public:
 
     /// prepare light visibility
     static void OnPrepareView(const Graphics::ViewId view, const Graphics::FrameContext& ctx);
+    /// fit the shadow cascades of the directional lights to the view that is shown, goes before the visibility tests
+    static void UpdateShadowCascades(const Graphics::FrameContext& ctx);
+    /// set the view the shadow cascades follow while it is enabled, instead of the view of the light
+    static void SetShadowCascadeView(const Graphics::ViewId view);
 
     /// prepare light lists
     static void UpdateLights(const Graphics::FrameContext& ctx);

@@ -26,19 +26,19 @@ csClusterAABB() void
     const farPlane   = f32x4(0, 0, 1.0f, -ClusterUniforms.ZNear * pow(ClusterUniforms.ZDistribution, (index3D.z + 1) / f32(ClusterUniforms.NumCells.z)));
 
     // Transform the corners to view space
-    const minCorner = PixelToView(index3D.xy * f32x2(ClusterUniforms.BlockSize) * ClusterUniforms.InvFramebufferDimensions, 1, ViewConstants.InvProjection);
-    const maxCorner = PixelToView((index3D.xy + i32x2(1.0f)) * f32x2(ClusterUniforms.BlockSize) * ClusterUniforms.InvFramebufferDimensions, 1, ViewConstants.InvProjection);
+    const minCorner = PixelToView(index3D.xy * f32x2(ClusterUniforms.BlockSize) * ClusterUniforms.InvFramebufferDimensions, 1, ClusterUniforms.InvProjection);
+    const maxCorner = PixelToView((index3D.xy + i32x2(1.0f)) * f32x2(ClusterUniforms.BlockSize) * ClusterUniforms.InvFramebufferDimensions, 1, ClusterUniforms.InvProjection);
 
     // Trace a ray from the eye (origin) towards the four corner points
     const eye = f32x3(0);
     const intersection0 = IntersectLineWithPlane(eye, minCorner.xyz, nearPlane);
-    const nearMin = ViewToWorld(f32x4(intersection0.point, 1.0f), ViewConstants.InvView).xyz;
+    const nearMin = ViewToWorld(f32x4(intersection0.point, 1.0f), ClusterUniforms.InvView).xyz;
     const intersection1 = IntersectLineWithPlane(eye, maxCorner.xyz, nearPlane);
-    const nearMax = ViewToWorld(f32x4(intersection1.point, 1.0f), ViewConstants.InvView).xyz;
+    const nearMax = ViewToWorld(f32x4(intersection1.point, 1.0f), ClusterUniforms.InvView).xyz;
     const intersection2 = IntersectLineWithPlane(eye, minCorner.xyz, farPlane);
-    const farMin = ViewToWorld(f32x4(intersection2.point, 1.0f), ViewConstants.InvView).xyz;
+    const farMin = ViewToWorld(f32x4(intersection2.point, 1.0f), ClusterUniforms.InvView).xyz;
     const intersection3 = IntersectLineWithPlane(eye, maxCorner.xyz, farPlane);
-    const farMax = ViewToWorld(f32x4(intersection3.point, 1.0f), ViewConstants.InvView).xyz;
+    const farMax = ViewToWorld(f32x4(intersection3.point, 1.0f), ClusterUniforms.InvView).xyz;
 
     // Calculate AABB using min and max
     var aabb : ClusterAABB;

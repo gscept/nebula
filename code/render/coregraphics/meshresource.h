@@ -33,7 +33,9 @@ enum
     MeshResource_IndexData
 };
 
-typedef Ids::IdAllocator<
+// The mesh loader allocates on its streamer thread, while the main thread allocates immediate loads and destroys
+typedef Ids::IdAllocatorSafe<
+    0xFFFF,
     Util::FixedArray<MeshId>,
     CoreGraphics::VertexAlloc,
     CoreGraphics::VertexAlloc

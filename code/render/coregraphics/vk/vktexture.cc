@@ -388,16 +388,17 @@ SetupTexture(const TextureId id)
                 });
 
             uint size = PixelFormat::ToTexelSize(loadInfo.format);
-            uint texelSize = PixelFormat::ToBlockSize(loadInfo.format);
+            // Compressed formats are made of blocks of 4x4 texels, mips smaller than that still take a whole block
+            const uint blockEdge = PixelFormat::ToBlockSize(loadInfo.format) == 16 ? 4 : 1;
             uint offset = 0;
             for (IndexT j = viewRange.baseArrayLayer; j < viewRange.baseArrayLayer + viewRange.layerCount; j++)
             {
                 for (IndexT i = viewRange.baseMipLevel; i < viewRange.baseMipLevel + viewRange.levelCount; i++)
                 {
-                    uint mipWidth = extents.width >> i;
-                    uint mipHeight = extents.height >> i;
+                    uint mipWidth = Math::max(extents.width >> i, 1u);
+                    uint mipHeight = Math::max(extents.height >> i, 1u);
                     n_assert(offset < loadInfo.dataSize);
-                    SizeT uploadSize = Math::ceil((mipWidth * mipHeight * size) / (float)texelSize);
+                    SizeT uploadSize = ((mipWidth + blockEdge - 1) / blockEdge) * ((mipHeight + blockEdge - 1) / blockEdge) * size;
                     CoreGraphics::TextureUpdate(cmdBuf, id, mipWidth, mipHeight, i, j, (char*)loadInfo.data + offset, uploadSize);
                     offset += uploadSize;
                 }
@@ -943,7 +944,9 @@ TextureGetDefaultLayout(const CoreGraphics::TextureId id)
 uint
 TextureGetBindlessHandle(const CoreGraphics::TextureId id)
 {
-    return textureAllocator.ConstGet<Texture_RuntimeInfo>(id.id).bind;
+    // A texture keeps its slot while its mips stream in, only the view behind it is replaced. The streamer thread
+    // owns the texture for as long as it uploads, so reading the slot must not require ownership
+    return textureAllocator.GetImmutable<Texture_RuntimeInfo>(id.id).bind;
 }
 
 //------------------------------------------------------------------------------

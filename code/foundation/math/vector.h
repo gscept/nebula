@@ -337,13 +337,19 @@ vector::set(scalar x, scalar y, scalar z)
     this->vec = _mm_setr_ps(x, y, z, 0);
 }
 
+__forceinline scalar lengthsq(const vector& v);
+
 //------------------------------------------------------------------------------
 /**
 */
 __forceinline vector
 normalize(const vector& v)
 {
-    if (v == vector(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq(v) == 0.0f)
+    {
+        return v;
+    }
     __m128 t = _mm_sqrt_ps(_mm_dp_ps(v.vec, v.vec, 0xF7));
     t = _mm_or_ps(t, _id_w);
     return _mm_div_ps(v.vec, t);
@@ -355,7 +361,11 @@ normalize(const vector& v)
 __forceinline vector
 normalizeapprox(const vector& v)
 {
-    if (v == vector(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq(v) == 0.0f)
+    {
+        return v;
+    }
     __m128 t = _mm_rsqrt_ps(_mm_dp_ps(v.vec, v.vec, 0xF7));
     t = _mm_or_ps(t, _id_w);
     return _mm_mul_ps(v.vec, t);

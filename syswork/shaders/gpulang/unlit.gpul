@@ -35,7 +35,8 @@ vsMain(
     binding(4) in binormal : f32x3,
     out UV : f32x2) void
 {
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * f32x4(position, 1));
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    vertexExportCoordinates(ViewConstants.ViewProjection * model * f32x4(position, 1));
     UV = UnpackUV(uv);
 }
 

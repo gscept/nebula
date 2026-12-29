@@ -23,8 +23,14 @@
             "skyIntensity": {
                 "type": "float",
                 "default": 0.0,
-                "description": "Scale of the ambient light and reflections from the sky",
+                "description": "Scale of the ambient light and reflections from the sky, and of the sky itself. At 0 the sun alone lights the sky",
                 "min": 0.0
+            },
+            "skyTexture": {
+                "type": "resource",
+                "resourceType": "tex",
+                "default": "",
+                "description": "A panorama, twice as wide as high, to show as the sky instead of the atmosphere. The sky color and intensity scale it"
             },
             "fogColor": {
                 "type": "color",

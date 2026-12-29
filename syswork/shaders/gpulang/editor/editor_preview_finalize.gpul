@@ -79,11 +79,85 @@ psMain(in UV : f32x2) void
 
 //------------------------------------------------------------------------------
 /**
+    The exposure of the editor's viewport, once for the whole image: the level's own, or one that puts the average of
+    what is shown at a middle gray. The average is taken of the logarithm over a grid of samples, so a few bright
+    pixels don't darken the rest. The light is never amplified, which is about where the game's eye adaptation ends
+    too, so a night stays dark
+*/
+entry_point
+vsViewport(
+    binding(0) in position : f32x3,
+    binding(2) in uv : f32x2,
+    out UV : f32x2,
+    out Exposure : f32
+) void
+{
+    vertexExportCoordinates(f32x4(position, 1));
+    UV = uv;
+    Exposure = ViewConstants.Time_Random_Luminance_X.w;
+    if (Exposure <= 0.0f)
+    {
+        const MiddleGray = 0.18f;
+        const MinLuminance = 0.001f;
+        const MaxExposure = 1.0f;
+        const Samples = 32;
+        var sum = 0.0f;
+        for (var y : i32 = 0; y < Samples; y++)
+        {
+            for (var x : i32 = 0; x < Samples; x++)
+            {
+                const sampleUv = (f32x2(x, y) + f32x2(0.5f)) / f32(Samples);
+                const color = sample2DLod(FinalizeUniforms.ColorTexture, DefaultSampler, sampleUv * PassUniforms.RenderTargets[0].Scale, 0).rgb;
+                sum += log2(max(dot(color, Luminance.xyz), MinLuminance));
+            }
+        }
+        Exposure = min(MiddleGray / exp2(sum / f32(Samples * Samples)), MaxExposure);
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+    Tone maps like the game's finalize shader does
+*/
+entry_point
+psViewport(in UV : f32x2, in Exposure : f32) void
+{
+    const color = sample2DLod(FinalizeUniforms.ColorTexture, DefaultSampler, UV * PassUniforms.RenderTargets[0].Scale, 0).rgb;
+
+    // the target is shown by ImGui, which blends with the alpha, so all of these are written opaque
+    if (PerTickParams.ToneMapping == 2)
+    {
+        pixelExportColor(f32x4(saturate(color * Exposure), 1.0f), 0);
+        return;
+    }
+    if (PerTickParams.ToneMapping == 1)
+    {
+        pixelExportColor(f32x4(ToneMapFilmic(color * Exposure), 1.0f), 0);
+        return;
+    }
+    var xyY = RGBToXYY(color);
+    xyY = ToneMap(xyY, xyY.z * Exposure, 1.0f);
+    pixelExportColor(f32x4(XYYToRGB(xyY), 1.0f), 0);
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 @Mask("Main")
 program Main
 {
     VertexShader = vsMain;
     PixelShader = psMain;
+    RenderState = FinalizeState;
+};
+
+//------------------------------------------------------------------------------
+/**
+*/
+@Mask("Viewport")
+program Viewport
+{
+    VertexShader = vsViewport;
+    PixelShader = psViewport;
     RenderState = FinalizeState;
 };

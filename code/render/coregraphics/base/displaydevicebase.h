@@ -31,6 +31,10 @@ struct Monitor
     SizeT refreshRate;
     SizeT xpos = 0;
     SizeT ypos = 0;
+
+    /// The part windows can use, without panels, in the coordinates of WindowGetPosition
+    int workX = 0, workY = 0;
+    int workWidth = 0, workHeight = 0;
 };
 }
 //------------------------------------------------------------------------------

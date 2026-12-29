@@ -16,7 +16,8 @@ __ImplementMsgId(HttpRequest);
 */
 HttpRequest::HttpRequest() :
     method(HttpMethod::InvalidHttpMethod),
-    status(HttpStatus::InvalidHttpStatus)
+    status(HttpStatus::InvalidHttpStatus),
+    deferred(false)
 {
     // empty
 }

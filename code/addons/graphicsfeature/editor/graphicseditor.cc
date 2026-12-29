@@ -22,8 +22,12 @@
 #include "io/assignregistry.h"
 #include "graphics/graphicsserver.h"
 #include "graphics/cameracontext.h"
+#include "graphics/globalconstants.h"
+#include "clustering/clustercontext.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
+#include "terrain/terraincontext.h"
+#include "graphics/environmentcontext.h"
 #include "visibility/visibilitycontext.h"
 #include "debug/debugdraw.h"
 #include "dynui/im3d/im3dcontext.h"
@@ -214,13 +218,62 @@ GraphicsViewportPanel::GetViewportCamera()
 
 //------------------------------------------------------------------------------
 /**
+*/
+Graphics::ViewId
+GraphicsViewportPanel::GetViewportView()
+{
+    return GraphicsViewportPanel::instance != nullptr ? GraphicsViewportPanel::instance->view : Graphics::InvalidViewId;
+}
+
+//------------------------------------------------------------------------------
+/**
     The canvas draws with the editor's script in every view mode for now, so the game's shading and
-    the shading modes never show on it. The wireframe and unlit modes stay off.
+    the camera effects never show on it.
 */
 bool
 GraphicsViewportPanel::ShowsFullPipeline()
 {
     return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The editor's frame script draws the terrain like the game's does, with pipelines for its own passes
+*/
+static void
+SetupTerrain()
+{
+    using ::Terrain::TerrainContext;
+    static CoreGraphics::PipelineId prepassPipeline = CoreGraphics::InvalidPipelineId;
+    static CoreGraphics::PipelineId resolvePipeline = CoreGraphics::InvalidPipelineId;
+
+    FrameScript_editorview::RegisterSubgraphPipelines_TerrainPrepass_Render([](const CoreGraphics::RenderPassId pass)
+    {
+        if (prepassPipeline != CoreGraphics::InvalidPipelineId)
+        {
+            CoreGraphics::DestroyGraphicsPipeline(prepassPipeline);
+        }
+        prepassPipeline = TerrainContext::CreatePrepassPipeline(pass);
+    });
+    FrameScript_editorview::RegisterSubgraphSync_TerrainPrepass_Render(TerrainContext::SyncPrepass);
+    FrameScript_editorview::RegisterSubgraph_TerrainPrepass_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+    {
+        TerrainContext::DrawPrepass(cmdBuf, prepassPipeline, bufferIndex);
+    });
+
+    FrameScript_editorview::RegisterSubgraphPipelines_TerrainResolve_Render([](const CoreGraphics::RenderPassId pass)
+    {
+        if (resolvePipeline != CoreGraphics::InvalidPipelineId)
+        {
+            CoreGraphics::DestroyGraphicsPipeline(resolvePipeline);
+        }
+        resolvePipeline = TerrainContext::CreateResolvePipeline(pass);
+    });
+    FrameScript_editorview::RegisterSubgraphSync_TerrainResolve_Render(TerrainContext::SyncResolve);
+    FrameScript_editorview::RegisterSubgraph_TerrainResolve_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+    {
+        TerrainContext::DrawResolve(cmdBuf, resolvePipeline, bufferIndex);
+    });
 }
 
 //------------------------------------------------------------------------------
@@ -232,7 +285,15 @@ GraphicsViewportPanel::~GraphicsViewportPanel()
         GraphicsViewportPanel::instance = nullptr;
 
     if (this->view != Graphics::InvalidViewId && Graphics::GraphicsServer::HasInstance())
+    {
+        FrameScript_default::SetCondition_SceneVisible(true);
+        Lighting::LightContext::SetShadowCascadeView(Graphics::InvalidViewId);
+        Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
+        ::Terrain::TerrainContext::SetView(Graphics::InvalidViewId, CoreGraphics::InvalidTextureId);
+        Graphics::SetSceneDepthTexture(CoreGraphics::InvalidTextureId);
+        Im3d::Im3dContext::SetView(Graphics::InvalidViewId);
         Graphics::GraphicsServer::Instance()->DiscardView(this->view);
+    }
 
     if (this->camera != Graphics::InvalidGraphicsEntityId)
     {
@@ -315,6 +376,9 @@ GraphicsViewportPanel::OnSetup()
     // The shapes are drawn into this view, so the gizmo scale follows the canvas
     Im3d::Im3dContext::SetView(this->view);
 
+    // While the canvas is open it is what is on screen, the game's view is behind it
+    Lighting::LightContext::SetShadowCascadeView(this->view);
+
     this->textureId = Dynui::AllocateImguiTextureId({});
 
     // The base asks for a target at once, which is where the script gets its size. The pipelines are
@@ -324,8 +388,9 @@ GraphicsViewportPanel::OnSetup()
     if (!ok)
         return false;
 
-    FrameScript_editorview::SetupPipelines();
+    SetupTerrain();
     SetupWireframe();
+    FrameScript_editorview::SetupPipelines();
     return true;
 }
 
@@ -352,6 +417,17 @@ GraphicsViewportPanel::OnTarget(int width, int height)
 
     Graphics::ViewSetViewport(this->view, Math::rectangle<int>(0, 0, width, height));
     Graphics::ViewEnable(this->view);
+
+    // The editor covers the whole window, so the game's script only has to draw its scene when the canvas shows it. The
+    // rest of the script still runs, it makes the shadows, the light lists and the editor's own UI
+    const bool sceneVisible = GraphicsViewportPanel::ShowsFullPipeline();
+    FrameScript_default::SetCondition_SceneVisible(sceneVisible);
+    Graphics::SetSceneDepthTexture(sceneVisible ? CoreGraphics::InvalidTextureId : FrameScript_editorview::Texture_DepthEditor());
+
+    // The light lists have to be the ones of the view the canvas shows, and the terrain is only drawn by one view
+    const Graphics::ViewId shownView = sceneVisible ? Graphics::InvalidViewId : this->view;
+    Clustering::ClusterContext::SetView(shownView);
+    ::Terrain::TerrainContext::SetView(shownView, FrameScript_editorview::Texture_TerrainPosBufferEditor());
 
     const CoreGraphics::TextureId output = FrameScript_editorview::Texture_EditorOutput();
     if (output == CoreGraphics::InvalidTextureId)
@@ -390,6 +466,11 @@ GraphicsViewportPanel::OnRender(const Math::mat4& view, const Math::mat4& projec
         Graphics::CameraContext::SetupProjectionFov(this->camera, aspect, Math::deg2rad(this->FieldOfView()),
             NearPlane, FarPlane, Graphics::PRIMARY_STAGE_MASK);
     ApplyCameraEffects(this->camera);
+
+    // The panel's own light, which is off while the level has an Environment, puts a gray surface facing it at about 8,
+    // which this exposure shows at about 0.7. An Environment brings its exposure, or 0 to adapt to what the canvas shows
+    const bool ownLight = Lighting::LightContext::GetIntensity(this->directionalLight) > 0.0f;
+    Graphics::ViewGetViewConstants(this->view).Time_Random_Luminance_X[3] = ownLight ? 0.25f : Graphics::EnvironmentContext::GetExposure();
 }
 
 //------------------------------------------------------------------------------
@@ -517,14 +598,16 @@ GraphicsViewportPanel::OnMouseDelta() const
 
 //------------------------------------------------------------------------------
 /**
-    A view that is not shown would still be rendered, so it is turned off here. The game's view is
-    the one that renders while the canvas is closed.
+    A view that is not shown would still be rendered, so it is turned off here. The game's view still
+    runs, but it doesn't draw its scene, the other panels cover it.
 */
 void
 GraphicsViewportPanel::OnCanvasClosed()
 {
     if (this->view != Graphics::InvalidViewId)
         Graphics::ViewDisable(this->view);
+    Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
+    ::Terrain::TerrainContext::SetView(Graphics::InvalidViewId, CoreGraphics::InvalidTextureId);
 }
 
 //------------------------------------------------------------------------------

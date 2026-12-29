@@ -30,6 +30,7 @@
 #include "debug/framescriptinspector.h"
 #if WITH_NEBULA_EDITOR
 #include "graphicsfeature/editor/graphicseditor.h"
+#include "graphicsfeature/editor/framebenchmark.h"
 #include "neweditor/api/editorfeature.h"
 #endif
 #include "terrain/terraincontext.h"
@@ -295,6 +296,7 @@ GraphicsFeatureUnit::OnActivate()
         Raytracing::RaytracingContext::UpdateResources,
         Raytracing::RaytracingContext::RenderUI,
         ::Terrain::TerrainContext::RenderUI,
+        Lighting::LightContext::UpdateShadowCascades,
         ObserverContext::RunVisibilityTests,
         ObserverContext::GenerateDrawLists,
     };
@@ -412,6 +414,11 @@ void
 GraphicsFeatureUnit::OnBeginFrame()
 {
     FeatureUnit::OnBeginFrame();
+
+#if WITH_NEBULA_EDITOR
+    // Reads what the last frame left behind, so it goes before anything of this frame
+    FrameBenchmark::Update();
+#endif
 
     // Do potential new-frame stuff for window, such as resize
     N_MARKER_BEGIN(ResizeWindows, App)

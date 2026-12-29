@@ -695,6 +695,19 @@ Key::FromString(const Util::String& str)
 //------------------------------------------------------------------------------
 /**
 */
+bool
+Key::IsKeyName(const Util::String& str)
+{
+    if (dict.IsEmpty())
+    {
+        SetupDict();
+    }
+    return dict.Contains(str);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
 Util::Array<Key::Code>
 Key::KeyCodesByGroup(Key::Group group)
 {

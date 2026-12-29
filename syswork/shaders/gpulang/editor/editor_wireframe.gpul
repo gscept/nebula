@@ -55,7 +55,8 @@ vsStatic(
     binding(0) in position : f32x3
 ) void
 {
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * f32x4(position, 1));
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    vertexExportCoordinates(ViewConstants.ViewProjection * model * f32x4(position, 1));
 }
 
 //------------------------------------------------------------------------------
@@ -68,8 +69,9 @@ vsSkinned(
     binding(8) in indices : u32x4
 ) void
 {
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
     const skinnedPos = SkinnedPosition(position, weights, indices);
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * skinnedPos);
+    vertexExportCoordinates(ViewConstants.ViewProjection * model * skinnedPos);
 }
 
 //------------------------------------------------------------------------------

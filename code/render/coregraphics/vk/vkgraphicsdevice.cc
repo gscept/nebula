@@ -1999,8 +1999,6 @@ AllocateConstantBufferMemory(size_t size)
 
     // Calculate aligned upper bound
     size_t alignedSize = Memory::align(size, state.deviceProps[state.currentDevice].properties.limits.minUniformBufferOffsetAlignment);
-    N_BUDGET_COUNTER_INCR(N_CONSTANT_MEMORY, alignedSize);
-
     // Allocate the memory range
     size_t ret = sub.endAddress.Add(alignedSize);
 
@@ -2635,10 +2633,14 @@ NewFrame()
 
     // update constant buffer offsets
     Vulkan::GraphicsDeviceState::ConstantsRingBuffer& nextCboRing = state.constantBufferRings[state.currentBufferedFrameIndex];
+
+    // Counted here once per frame, from what the ring's last frame used. Every model node allocates
+    // constants from the jobs, and counting each allocation makes them all fight over one cache line
+    N_BUDGET_COUNTER_RESET(N_CONSTANT_MEMORY);
+    N_BUDGET_COUNTER_INCR(N_CONSTANT_MEMORY, nextCboRing.endAddress.counter);
     nextCboRing.endAddress = 0;
     nextCboRing.gfx.flushedStart = nextCboRing.cmp.flushedStart = nextCboRing.endAddress.counter;
 
-    N_BUDGET_COUNTER_RESET(N_CONSTANT_MEMORY);
     N_BUDGET_COUNTER_RESET(N_UPLOAD_MEMORY);
 
     N_MARKER_END();

@@ -622,6 +622,7 @@ CmdSetGraphicsPipeline(const CmdBufferId id)
         bits |= CmdPipelineBuildBits::PipelineBuilt;
         vkCmdBindPipeline(cmdBuf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     }
+    CmdSetMirrored(id, false);
 
     // Set viewport and scissors since Vulkan requires them to be set after the pipeline
     ViewportBundle& viewports = commandBuffers.Get<CmdBuffer_PendingViewports>(id.id);
@@ -647,6 +648,8 @@ CmdSetGraphicsPipeline(const CmdBufferId buf, const PipelineId pipeline)
     VkCommandBuffer cmdBuf = commandBuffers.Get<CmdBuffer_VkCommandBuffer>(buf.id);
     Pipeline& pipelineObj = pipelineAllocator.Get<Pipeline_Object>(pipeline.id);
     vkCmdBindPipeline(cmdBuf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineObj.pipeline);
+    const CoreGraphics::ShaderProgramId program = pipelineAllocator.Get<Pipeline_CreateInfo>(pipeline.id).shader;
+    vkCmdSetFrontFace(cmdBuf, shaderProgramAlloc.Get<ShaderProgram_RuntimeInfo>(program.programId).rasterizerInfo.frontFace);
     VkPipelineBundle& pipelineBundle = commandBuffers.Get<CmdBuffer_VkPipelineBundle>(buf.id);
 
     bool pipelineChange = pipelineBundle.graphicsLayout != pipelineObj.layout;
@@ -676,6 +679,22 @@ CmdSetGraphicsPipeline(const CmdBufferId buf, const PipelineId pipeline)
         vkCmdSetScissor(cmdBuf, 0, rects.numPending, rects.scissors.Begin());
         rects.numPending = 0;
     }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+CmdSetMirrored(const CmdBufferId id, bool mirrored)
+{
+    VkCommandBuffer cmdBuf = commandBuffers.Get<CmdBuffer_VkCommandBuffer>(id.id);
+    const VkPipelineBundle& pipelineBundle = commandBuffers.Get<CmdBuffer_VkPipelineBundle>(id.id);
+    VkFrontFace frontFace = pipelineBundle.pipelineInfo.pRasterizationState->frontFace;
+    if (mirrored)
+    {
+        frontFace = frontFace == VK_FRONT_FACE_CLOCKWISE ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    }
+    vkCmdSetFrontFace(cmdBuf, frontFace);
 }
 
 //------------------------------------------------------------------------------

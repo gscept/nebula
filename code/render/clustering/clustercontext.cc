@@ -9,6 +9,8 @@
 #include "frame/framesubgraph.h"
 #include "frame/framecode.h"
 #include "graphics/graphicsserver.h"
+#include "graphics/cameracontext.h"
+#include "graphics/view.h"
 
 #include "graphics/globalconstants.h"
 #include "frame/default.h"
@@ -34,6 +36,7 @@ struct
     Util::FixedArray<SizeT> uploadedNumClusters;
 
     CoreGraphics::WindowId window;
+    Graphics::ViewId view = Graphics::InvalidViewId;
 
     SizeT clusterDimensions[3];
     float zNear, zFar;
@@ -47,6 +50,23 @@ struct
 } state;
 
 __ImplementPluginContext(ClusterContext);
+
+//------------------------------------------------------------------------------
+/**
+*/
+static void
+SetResolution(const SizeT width, const SizeT height)
+{
+    state.clusterDimensions[0] = Math::divandroundup(width, ClusterBlockSizeX);
+    state.clusterDimensions[1] = Math::divandroundup(height, ClusterBlockSizeY);
+    state.clusterDimensions[2] = ClusterBlockSizeZ;
+    n_assert(state.clusterDimensions[0] * state.clusterDimensions[1] * state.clusterDimensions[2] <= ClusterGenerate::NUM_CLUSTER_ENTRIES);
+
+    state.xResolution = width;
+    state.yResolution = height;
+    state.invXResolution = 1.0f / width;
+    state.invYResolution = 1.0f / height;
+}
 
 //------------------------------------------------------------------------------
 /**
@@ -84,18 +104,11 @@ ClusterContext::Create(float ZNear, float ZFar, const CoreGraphics::WindowId win
     state.zFar = ZFar;
     CoreGraphics::TextureDimensions dims = CoreGraphics::TextureGetDimensions(FrameScript_default::Texture_LightBuffer());
 
-    state.clusterDimensions[0] = Math::divandroundup(dims.width, ClusterBlockSizeX);
-    state.clusterDimensions[1] = Math::divandroundup(dims.height, ClusterBlockSizeY);
-    state.clusterDimensions[2] = ClusterBlockSizeZ;
-    n_assert(state.clusterDimensions[0] * state.clusterDimensions[1] * state.clusterDimensions[2] <= ClusterGenerate::NUM_CLUSTER_ENTRIES);
+    SetResolution(dims.width, dims.height);
 
     state.zDistribution = ZFar / ZNear;
     state.zInvScale = float(state.clusterDimensions[2]) / Math::log2(state.zDistribution);
     state.zInvBias = -(float(state.clusterDimensions[2]) * Math::log2(ZNear) / Math::log2(state.zDistribution));
-    state.xResolution = dims.width;
-    state.yResolution = dims.height;
-    state.invXResolution = 1.0f / dims.width;
-    state.invYResolution = 1.0f / dims.height;
 
     // Allocate for the maximum amount of clusters, so the buffer never has to be recreated (and rebound while frames are in flight) on resize
     BufferCreateInfo rwb3Info;
@@ -126,17 +139,25 @@ ClusterContext::Create(float ZNear, float ZFar, const CoreGraphics::WindowId win
     {
         CmdSetShaderProgram(cmdBuf, state.clusterGenerateProgram, queue);
 
-        state.clusterDimensions[0] = Math::divandroundup(viewport.width(), ClusterBlockSizeX);
-        state.clusterDimensions[1] = Math::divandroundup(viewport.height(), ClusterBlockSizeY);
-        state.clusterDimensions[2] = ClusterBlockSizeZ;
-        n_assert(state.clusterDimensions[0] * state.clusterDimensions[1] * state.clusterDimensions[2] <= ClusterGenerate::NUM_CLUSTER_ENTRIES);
+        // The camera is written here because the view that runs this script isn't known earlier. The commands are
+        // submitted after this, so the buffer is not read yet
+        const bool ownView = state.view == Graphics::InvalidViewId;
+        const Graphics::GraphicsEntityId camera = Graphics::ViewGetCamera(ownView ? Graphics::GraphicsServer::Instance()->GetCurrentView() : state.view);
+        if (camera != Graphics::GraphicsEntityId::Invalid())
+        {
+            // The projection is flipped the way ViewApply flips it for the shaders
+            Math::mat4 projection = Graphics::CameraContext::GetProjection(camera);
+            projection.row1() = -projection.row1();
+            Math::inverse(projection).store(&state.uniforms.InvProjection[0][0]);
+            Math::inverse(Graphics::CameraContext::GetView(camera)).store(&state.uniforms.InvView[0][0]);
+            CoreGraphics::BufferUpdate(state.constantBuffers[bufferIndex], state.uniforms);
+            CoreGraphics::BufferFlush(state.constantBuffers[bufferIndex]);
+        }
 
-        state.xResolution = viewport.width();
-        state.yResolution = viewport.height();
-        state.invXResolution = 1.0f / state.xResolution;
-        state.invYResolution = 1.0f / state.yResolution;
-        state.zInvScale = float(state.clusterDimensions[2]) / Math::log2(state.zDistribution);
-        state.zInvBias = -(float(state.clusterDimensions[2]) * Math::log2(state.zNear) / Math::log2(state.zDistribution));
+        if (ownView)
+        {
+            SetResolution(viewport.width(), viewport.height());
+        }
 
         // Generate every cluster of the grid this frame's uniforms describe, which is what culling and shading index into.
         // The dimensions computed above are only uploaded for the next frame.
@@ -166,11 +187,28 @@ ClusterContext::GetClusterDimensions()
 
 //------------------------------------------------------------------------------
 /**
+    There is one set of clusters in a frame, and with it one set of light and decal lists, which all views read. Only
+    the view the clusters are made for finds the lights that reach its pixels in them.
+*/
+void
+ClusterContext::SetView(const Graphics::ViewId view)
+{
+    state.view = view;
+}
+
+//------------------------------------------------------------------------------
+/**
 */
 void
 ClusterContext::UpdateResources(const Graphics::FrameContext& ctx)
 {
     using namespace CoreGraphics;
+
+    if (state.view != Graphics::InvalidViewId)
+    {
+        const Math::rectangle<int>& viewport = Graphics::ViewGetViewport(state.view);
+        SetResolution(viewport.width(), viewport.height());
+    }
 
     state.uniforms.ZDistribution = state.zDistribution;
     state.uniforms.ZNear = state.zNear;
@@ -211,19 +249,7 @@ ClusterContext::Resize(const uint framescriptHash, SizeT width, SizeT height)
     if (framescriptHash == FrameScript_default::ID)
     {
         CoreGraphics::TextureDimensions dims = CoreGraphics::TextureGetDimensions(FrameScript_default::Texture_LightBuffer());
-
-        state.clusterDimensions[0] = Math::divandroundup(dims.width, ClusterBlockSizeX);
-        state.clusterDimensions[1] = Math::divandroundup(dims.height, ClusterBlockSizeY);
-        state.clusterDimensions[2] = ClusterBlockSizeZ;
-        n_assert(state.clusterDimensions[0] * state.clusterDimensions[1] * state.clusterDimensions[2] <= ClusterGenerate::NUM_CLUSTER_ENTRIES);
-
-        state.zDistribution = state.zFar / state.zNear;
-        state.zInvScale = float(state.clusterDimensions[2]) / Math::log2(state.zDistribution);
-        state.zInvBias = -(float(state.clusterDimensions[2]) * Math::log2(state.zNear) / Math::log2(state.zDistribution));
-        state.xResolution = dims.width;
-        state.yResolution = dims.height;
-        state.invXResolution = 1.0f / dims.width;
-        state.invYResolution = 1.0f / dims.height;
+        SetResolution(dims.width, dims.height);
     }
 }
 

@@ -70,6 +70,8 @@ void ProfilingPushScope(const ProfilingScope& scope);
 void ProfilingPopScope();
 /// pushes an 'end of frame' marker, only available on the main thread
 void ProfilingNewFrame();
+/// turn the recording of scopes on or off, takes effect at the next ProfilingNewFrame. Off, a scope costs one read
+void ProfilingSetEnabled(bool enabled);
 /// get current frametime
 Timing::Time ProfilingGetTime();
 
@@ -79,7 +81,7 @@ void ProfilingRegisterThread(int priority = 0);
 /// get all top level scopes based on thread, only run when you know the thread is finished
 const Util::Array<ProfilingScope>& ProfilingGetScopes(Threading::ThreadId thread);
 /// get all profiling contexts
-const Util::Array<ProfilingContext> ProfilingGetContexts();
+const Util::Array<ProfilingContext>& ProfilingGetContexts();
 /// clear all scopes
 void ProfilingClear();
 
@@ -87,6 +89,9 @@ extern Util::Array<ProfilingContext> profilingContexts;
 extern Util::Array<Threading::CriticalSection*> contextMutexes;
 extern Util::Dictionary<Util::StringAtom, Util::Array<ProfilingScope>> scopesByCategory;
 extern Threading::CriticalSection categoryLock;
+
+/// true while scopes are recorded, changed by ProfilingNewFrame, see ProfilingSetEnabled
+extern std::atomic<bool> profilingEnabled;
 
 /// atomic counter used to give each thread a unique id
 extern Threading::Interlocked::AtomicCounter ProfilingContextCounter;
@@ -152,22 +157,31 @@ struct ProfilingScope
 struct ProfilingScopeLock
 {
     /// constructor
-    ProfilingScopeLock(const char* name, Util::StringAtom category, const char* file, int line, bool accum = false)
+    ProfilingScopeLock(const char* name, const char* category, const char* file, int line, bool accum = false)
+        : pushed(profilingEnabled.load(std::memory_order_relaxed))
     {
-        scope.name = name;
-        scope.category = category;
-        scope.file = file;
-        scope.line = line;
-        scope.accum = accum;
-        ProfilingPushScope(scope);
+        if (this->pushed)
+        {
+            this->scope.name = name;
+            this->scope.category = category;
+            this->scope.file = file;
+            this->scope.line = line;
+            this->scope.accum = accum;
+            ProfilingPushScope(this->scope);
+        }
     }
 
     /// destructor
     ~ProfilingScopeLock()
     {
-        ProfilingPopScope();
+        if (this->pushed)
+        {
+            ProfilingPopScope();
+        }
     }
     ProfilingScope scope;
+    /// recording can be turned off while a job has its scope open, so the lock remembers what it did
+    bool pushed;
 };
 
 /// thread context of profiling

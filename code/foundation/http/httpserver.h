@@ -35,6 +35,8 @@ public:
     /// destructor
     virtual ~HttpServer();
     
+    /// set the address to listen on, "any" for all network interfaces, default is this machine only
+    void SetHostName(const Util::String& n);
     /// set port number for http service
     void SetPort(ushort p);
     /// get port number of http service
@@ -110,6 +112,15 @@ inline bool
 HttpServer::IsSingleThreadMode() const
 {
     return this->isSingleThreadMode;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+inline void
+HttpServer::SetHostName(const Util::String& n)
+{
+    this->ipAddress.SetHostName(n);
 }
 
 //------------------------------------------------------------------------------

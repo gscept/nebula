@@ -39,9 +39,7 @@ struct TextureImport
     }
 };
 
-/// Draw
-void DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::BatchGroup batch, const Graphics::GraphicsEntityId id, const IndexT bufferIndex);
-/// Draw instanced
-void DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::BatchGroup batch, const Graphics::GraphicsEntityId id, const SizeT numInstances, const IndexT baseInstance, const IndexT bufferIndex);
+/// Draw what an observer sees. A shadow observer also passes which of the shadow views it draws to
+void DrawBatch(const CoreGraphics::CmdBufferId cmdBuf, MaterialTemplatesGPULang::BatchGroup batch, const Graphics::GraphicsEntityId id, const IndexT bufferIndex, const uint32_t shadowViewIndex = 0);
 
 } // namespace Frame

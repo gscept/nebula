@@ -3,6 +3,7 @@
 //  @copyright (C) 2026 Individual contributors, see AUTHORS file
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
+#include "core/cvar.h"
 #include "neweditor/viewtools/toolcontext.h"
 #include "neweditor/viewtools/selectiontool.h"
 #include "neweditor/viewtools/translatetool.h"
@@ -52,6 +53,9 @@ static const Math::vec4 HoverOutlineColor(0.5f, 0.15f, 0.0f, 1.0f);
 // stronger, because a line is thinner than the box it is drawn with
 static const Math::vec4 HighlightLineColor(0.85f, 0.28f, 0.05f, 1.0f);
 
+// finding the entity under the mouse tests every entity of the scene each frame, which is slow in big levels
+static Core::CVar* ed_hover_outline = nullptr;
+
 static const Math::vec4 GridXAxisColor(0.72f, 0.24f, 0.20f, 1.0f);
 static const Math::vec4 GridZAxisColor(0.20f, 0.36f, 0.74f, 1.0f);
 
@@ -92,6 +96,9 @@ ToolContext::Setup(Shell* core)
         this->tools[i]->SetContext(this);
 
     this->activeTool = SelectToolId;
+
+    ed_hover_outline = Core::CVarCreate(Core::CVarType::CVar_Int, "ed_hover_outline", "1",
+        "Outline the entity under the mouse in the viewport, turn it off to save time in big levels");
 
     core->GetCommands().Register("tool", "tool [select|translate|rotate|scale] - print or set the active viewport tool",
         Util::Delegate<void(const Util::Array<Util::String>&)>::FromMethod<ToolContext, &ToolContext::CommandTool>(this));
@@ -287,10 +294,14 @@ ToolContext::UpdateView(const ToolView& view)
     if (view.escape && !tool->IsModifying() && this->activeTool != SelectToolId)
         this->SetActiveTool(SelectToolId);
 
-    if (tool->IsModifying() || !view.hovered)
+    if (tool->IsModifying() || !view.hovered || Core::CVarReadInt(ed_hover_outline) <= 0)
+    {
         this->hovered = Game::Entity::Invalid();
+    }
     else
+    {
         this->hovered = this->Pick(view);
+    }
 }
 
 //------------------------------------------------------------------------------

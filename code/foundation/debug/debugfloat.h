@@ -323,7 +323,7 @@ DebugFloat::print(const Math::quat &q, const char *msg)
     if(msg) n_printf("%s:\n", msg);
     if(Math::nearequal(length(q), 1.0f, 0.00001f))
     {
-        const Math::scalar angle = Math::acos(q.w) * 2.0f;
+        const Math::scalar angle = Math::acos(Math::clamp(q.w, -1.0f, 1.0f)) * 2.0f;
         n_printf("    axis     : %f %f %f\n"
                  "    w        : %f\n"
                  "    magnitude: %f rad: %f deg: %f\n",

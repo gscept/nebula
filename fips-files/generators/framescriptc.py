@@ -1373,6 +1373,9 @@ class SubmissionDefinition:
         if self.queue not in queues:
             Error(self.name, '"queue" must be either Graphics, Compute, Transfer or Sparse')
 
+        # the condition of every op, None for the ones that always run
+        self.conditions = list()
+
         for op in node['ops']:
             if 'subgraph' in op:
                 self.ops.append(SubgraphDefinition(parser, op['subgraph'], None, None, None))
@@ -1390,6 +1393,13 @@ class SubmissionDefinition:
                 self.ops.append(SwapDefinition(parser, op['swap']))
             elif 'transition' in op:
                 self.ops.append(TransitionDefinition(parser, op['transition']))
+            else:
+                continue
+
+            condition = op.get('condition')
+            self.conditions.append(condition)
+            if condition is not None and condition not in parser.conditions:
+                parser.conditions.append(condition)
 
     def FormatExtern(self, file, parser):
         file.WriteLine("CoreGraphics::CmdBufferPoolId CmdPool_{} = CoreGraphics::InvalidCmdBufferPoolId;\n".format(self.name))
@@ -1446,8 +1456,16 @@ class SubmissionDefinition:
         file.WriteLine("Graphics::FlushUpdates(cmdBuf, CoreGraphics::QueueType::{}QueueType);".format(self.queue))
         file.WriteLine("Materials::MaterialLoader::FlushMaterialBuffers(cmdBuf, CoreGraphics::QueueType::{}QueueType);".format(self.queue))
 
-        for op in self.ops:
-            op.FormatSource(file)
+        for op, condition in zip(self.ops, self.conditions):
+            if condition is None:
+                op.FormatSource(file)
+            else:
+                file.WriteLine("if (Condition_{})".format(condition))
+                file.WriteLine("{")
+                file.IncreaseIndent()
+                op.FormatSource(file)
+                file.DecreaseIndent()
+                file.WriteLine("}")
 
         if len(imports) > 0:
             file.WriteLine("static Util::Array<Util::Pair<TextureIndex, CoreGraphics::PipelineStage>, 8> EndOfFrameSyncs;")
@@ -1534,6 +1552,7 @@ class FrameScriptGenerator:
         self.queue = "Invalid"
         self.passes = list()
         self.pipelines = list()
+        self.conditions = list()
         if "Nebula" in self.document:
             main = self.document["Nebula"]
             for name, node in main.items():
@@ -1633,6 +1652,9 @@ class FrameScriptGenerator:
         file.WriteLine("/// Setup FrameScript_{}".format(self.name))
         file.WriteLine("void Initialize(const uint frameWidth, const uint frameHeight);")
         file.WriteLine("void SetupPipelines();")
+        for condition in self.conditions:
+            file.WriteLine("/// Turn the ops with the condition '{}' on or off, they are on by default. What they write keeps its contents while they are off".format(condition))
+            file.WriteLine("void SetCondition_{}(bool enabled);".format(condition))
 
 
         file.WriteLine("")
@@ -1712,6 +1734,20 @@ class FrameScriptGenerator:
         file.WriteLine("int FrameScript_{}_Width;".format(self.name))
         file.WriteLine("int FrameScript_{}_Height;".format(self.name))
         file.WriteLine("")
+        for condition in self.conditions:
+            file.WriteLine("bool Condition_{} = true;".format(condition))
+            file.WriteLine("")
+            file.WriteLine("//------------------------------------------------------------------------------")
+            file.WriteLine("/**")
+            file.WriteLine("*/")
+            file.WriteLine("void")
+            file.WriteLine("SetCondition_{}(bool enabled)".format(condition))
+            file.WriteLine("{")
+            file.IncreaseIndent()
+            file.WriteLine("Condition_{} = enabled;".format(condition))
+            file.DecreaseIndent()
+            file.WriteLine("}")
+            file.WriteLine("")
         for extern in self.externs:
             extern.FormatExtern(file, self)
 

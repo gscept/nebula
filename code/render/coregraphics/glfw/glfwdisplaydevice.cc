@@ -30,6 +30,12 @@ using namespace CoreGraphics;
 GLFWDisplayDevice::GLFWDisplayDevice()
 {
     __ConstructSingleton;
+#ifdef NEBULA_DISABLE_LIBDECOR
+    // With libdecor, an undecorated window on Wayland is first given a title bar by the compositor,
+    // and grows by its height every time it is shown again. ImGui windows are undecorated. Without
+    // it, GLFW asks the compositor for decorations itself
+    glfwInitHint(GLFW_WAYLAND_LIBDECOR, GLFW_WAYLAND_DISABLE_LIBDECOR);
+#endif
     glfwInit(); 
 }
 
@@ -245,6 +251,9 @@ GLFWDisplayDevice::GetMonitors()
     int count;
     GLFWmonitor** glfwMonitors = glfwGetMonitors(&count);
     Util::FixedArray<CoreGraphics::Monitor> monitors(count);
+
+    // Without window positions a monitor's size on Wayland is in its own pixels, not in units
+    const vec2 scale = HasWindowPositions() ? PixelsPerUnit() : vec2(1.0f, 1.0f);
     for (int i = 0; i < count; i++)
     {
         CoreGraphics::Monitor monitor;
@@ -260,6 +269,12 @@ GLFWDisplayDevice::GetMonitors()
         glfwGetMonitorPos(glfwMonitors[i], &mx, &my);
         monitor.xpos = mx;
         monitor.ypos = my;
+        int workX, workY, workWidth, workHeight;
+        glfwGetMonitorWorkarea(glfwMonitors[i], &workX, &workY, &workWidth, &workHeight);
+        monitor.workX = (int)Math::floor(workX * scale.x + 0.5f);
+        monitor.workY = (int)Math::floor(workY * scale.y + 0.5f);
+        monitor.workWidth = (int)(workWidth * scale.x + 0.5f);
+        monitor.workHeight = (int)(workHeight * scale.y + 0.5f);
         monitors[i] = monitor;
     }
     return monitors;

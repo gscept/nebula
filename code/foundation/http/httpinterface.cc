@@ -49,6 +49,7 @@ HttpInterface::Open()
 
     Ptr<HttpMessageHandler> handler = HttpMessageHandler::Create();
     handler->SetTcpPort(this->tcpPort);
+    handler->SetHostName(this->hostName);
     handlerThread->AttachHandler(handler.cast<Messaging::Handler>());
 
     this->SetHandlerThread(handlerThread.cast<HandlerThreadBase>());

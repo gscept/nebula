@@ -51,6 +51,8 @@ enum class NodeInstanceFlags
     , NodeInstance_AlwaysVisible = N_BIT(3)     // Should always resolve to being visible by visibility
     , NodeInstance_Visible = N_BIT(4)           // Set to true if any observer sees it
     , NodeInstance_Moved = N_BIT(5)
+    , NodeInstance_CustomInstances = N_BIT(6)   // The node's draw modifiers decide what it instances, so it isn't drawn together with others
+    , NodeInstance_Mirrored = N_BIT(7)          // The node's transform mirrors it, which turns its triangles around
 };
 __ImplementEnumBitOperators(NodeInstanceFlags);
 
@@ -166,7 +168,6 @@ public:
         Util::FixedArray<CoreGraphics::ResourceTableId> resourceTables;
         Materials::MaterialInstanceId materialInstance;
         Util::FixedArray<uint32_t> resourceTableOffsets;
-        IndexT objectConstantsIndex;
         IndexT instancingConstantsIndex;
         IndexT skinningConstantsIndex;
         IndexT particleConstantsIndex;
@@ -246,6 +247,9 @@ public:
     static const ModelInstance::Transformable& GetModelTransformables();
     /// Get if model is loaded
     static bool IsLoaded(const Graphics::GraphicsEntityId id);
+
+    /// How many nodes have their object data in this frame's object buffer. A node added later in the frame can't be drawn yet
+    static SizeT NumFrameObjects;
 
     static Threading::Interlocked::AtomicCounter ConstantsUpdateCounter;
     static Threading::Interlocked::AtomicCounter TransformsUpdateCounter;

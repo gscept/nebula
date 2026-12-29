@@ -130,6 +130,7 @@ InitInstance(VkInstance instance)
     _IMP_VK(vkCmdSetStencilWriteMask);
     _IMP_VK(vkCmdSetStencilReference);
     _IMP_VK(vkCmdSetPrimitiveTopology);
+    _IMP_VK(vkCmdSetFrontFace);
     _IMP_VK(vkCmdSetPrimitiveRestartEnable);
     _IMP_VK(vkCmdSetVertexInputEXT);
 
@@ -321,6 +322,7 @@ _DEF_VK(vkCmdSetStencilCompareMask);
 _DEF_VK(vkCmdSetStencilWriteMask);
 _DEF_VK(vkCmdSetStencilReference);
 _DEF_VK(vkCmdSetPrimitiveTopology);
+_DEF_VK(vkCmdSetFrontFace);
 _DEF_VK(vkCmdSetPrimitiveRestartEnable);
 _DEF_VK(vkCmdSetVertexInputEXT);
 

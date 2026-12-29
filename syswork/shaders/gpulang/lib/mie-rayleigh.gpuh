@@ -53,8 +53,9 @@ SunIntensity(zenithAngle : f32) f32
 
 //------------------------------------------------------------------------------
 /**
+    The light of the sky in the direction p, with the light from lp, and separately that of the sun's disc
 */
-CalculateAtmosphericScattering(p : f32x3, lp : f32x3) f32x3 
+CalculateSky(p : f32x3, lp : f32x3, out sunDisc : f32x3) f32x3
 {
 	const sunfade = 1.0 - clamp(1.0f - exp(lp.y), 0.0f, 1.0f);
 	const rayleighCoefficient = PerTickParams.RayleighFactor - (1.0f - sunfade);
@@ -78,11 +79,16 @@ CalculateAtmosphericScattering(p : f32x3, lp : f32x3) f32x3
 
 	const sunAngleDiameterCos = cos(PerTickParams.SunDiscSize);
 	const sundisk = smoothstep(sunAngleDiameterCos, sunAngleDiameterCos + 0.00002, cosTheta);
-	var l0 = f32x3(0.1f) * fex;
-	l0 += sunE * fex * sundisk;
-	var texColor = lin + l0;
-	texColor *= 0.04f;
-	texColor += f32x3(0.0f, 0.001f, 0.0025f) * 0.3f;
+	sunDisc = sunE * fex * sundisk * 0.04f;
+	return (lin + f32x3(0.1f) * fex) * 0.04f + f32x3(0.0f, 0.001f, 0.0025f) * 0.3f;
+}
 
-	return texColor;
+//------------------------------------------------------------------------------
+/**
+*/
+CalculateAtmosphericScattering(p : f32x3, lp : f32x3) f32x3 
+{
+	var sunDisc : f32x3;
+	const sky = CalculateSky(p, lp, sunDisc);
+	return sky + sunDisc;
 }

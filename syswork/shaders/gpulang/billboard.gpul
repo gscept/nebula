@@ -31,7 +31,8 @@ BillboardVS(
     out UV : f32x2
 ) void
 {
-    vertexExportCoordinates(ViewConstants.ViewProjection * ObjectUniforms.Model * f32x4(position, 0, 1));
+    const model = bufferLoad(Objects, GetObjectIndex()).Model;
+    vertexExportCoordinates(ViewConstants.ViewProjection * model * f32x4(position, 0, 1));
     UV = uv;
 }
 

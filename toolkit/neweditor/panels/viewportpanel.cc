@@ -997,6 +997,18 @@ ViewportPanel::DrawViewMenu()
         ImGui::SetItemTooltip("Alt + left tumbles, alt + middle tracks, alt + right dollies");
     }
 
+    ImGui::SeparatorText("Selection");
+    Core::CVar* hoverOutline = Core::CVarGet("ed_hover_outline");
+    if (hoverOutline != nullptr)
+    {
+        bool outline = Core::CVarReadInt(hoverOutline) > 0;
+        if (ImGui::Checkbox("Hover outline", &outline))
+        {
+            Core::CVarWriteInt(hoverOutline, outline ? 1 : 0);
+        }
+        ImGui::SetItemTooltip("Outlines the entity under the mouse, turning it off saves time in big levels");
+    }
+
     ImGui::SeparatorText("Look from");
     Editor::EditorCamera& cam = this->core->GetScene()->GetCamera();
     struct Side { const char* name; Math::vec3 direction; };

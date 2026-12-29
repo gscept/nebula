@@ -513,32 +513,14 @@ hermite(const vec3& v1, const vec3& t1, const vec3& v2, const vec3& t2, scalar s
 __forceinline scalar
 angle(const vec3& v0, const vec3& v1)
 {
-    f32x4 l0 = mul_f32x4(v0.vec, v0.vec);
-    l0 = add_f32x4(shuffle_f32x4(l0, l0, 0, 0, 0, 0),
-           add_f32x4(shuffle_f32x4(l0, l0, 1, 1, 1, 1), shuffle_f32x4(l0, l0, 2, 2, 2, 2)));
+    const scalar lengths = length(v0) * length(v1);
 
-    f32x4 l1 = mul_f32x4(v1.vec, v1.vec);
-    l1 = add_f32x4(shuffle_f32x4(l1, l1, 0, 0, 0, 0),
-           add_f32x4(shuffle_f32x4(l1, l1, 1, 1, 1, 1), shuffle_f32x4(l1, l1, 2, 2, 2, 2)));
-
-    f32x4 l = shuffle_f32x4(l0, l1, 0, 0, 0, 0);
-    l = rsqrt_f32x4(l);
-    l = mul_first_f32x4(shuffle_f32x4(l, l, 0, 0, 0, 0), shuffle_f32x4(l, l, 1, 1, 1, 1));
-
-
-    f32x4 dot = mul_f32x4(v0.vec, v1.vec);
-    dot = add_f32x4(shuffle_f32x4(dot, dot, 0, 0, 0, 0),
-            add_f32x4(shuffle_f32x4(dot, dot, 1, 1, 1, 1),
-              add_f32x4(shuffle_f32x4(dot, dot, 2, 2, 2, 2), shuffle_f32x4(dot, dot, 3, 3, 3, 3))));
-
-    dot = mul_first_f32x4(dot, l);
-
-    dot = max_first_f32x4(dot, _minus1);
-    dot = min_first_f32x4(dot, _plus1);
-
-    scalar cangle;
-    store_f32(dot, &cangle);
-    return acos(cangle);
+    // a vector without a length has no direction to measure from
+    if (lengths == 0.0f)
+    {
+        return 0.0f;
+    }
+    return Math::acos(Math::clamp(dot(v0, v1) / lengths, -1.0f, 1.0f));
 }
 
 //------------------------------------------------------------------------------
@@ -585,7 +567,11 @@ clamp(const vec3& clamp, const vec3& min, const vec3& max)
 __forceinline vec3
 normalize(const vec3& v)
 {
-    if (v == vec3(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq(v) == 0.0f)
+    {
+        return v;
+    }
     
     f32x4 t = div_f32x4(v.vec, splat_f32x4(sqrt(dot_f32x3(v.vec, v.vec))));
     return vec3(t);
@@ -597,7 +583,11 @@ normalize(const vec3& v)
 __forceinline vec3
 normalizeapprox(const vec3& v)
 {
-    if (v == vec3(0)) return v;
+    // the squared length of a tiny vector is 0 as well
+    if (lengthsq(v) == 0.0f)
+    {
+        return v;
+    }
     f32x4 t = splat_f32x4(1.0f / sqrt(dot_f32x3(v.vec, v.vec)));
     return mul_f32x4(v.vec, set_last_f32x4(t, 0));
 }
@@ -728,7 +718,7 @@ nearequal(const vec3& v0, const vec3& v1, float epsilon)
     temp = _mm_sub_ps(temp, delta);
     temp = _mm_max_ps(temp, delta);
     temp = _mm_cmple_ps(temp, eps);
-    return (_mm_movemask_ps(temp) & 0x7) != 0;
+    return (_mm_movemask_ps(temp) & 0x7) == 0x7;
 }
 
 //------------------------------------------------------------------------------
@@ -752,7 +742,7 @@ nearequal(const vec3& v0, const vec3& v1, const vec3& epsilon)
 __forceinline vec3
 less(const vec3& v0, const vec3& v1)
 {
-    return _mm_min_ps(_mm_cmplt_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmplt_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
@@ -761,7 +751,7 @@ less(const vec3& v0, const vec3& v1)
 __forceinline vec3
 greater(const vec3& v0, const vec3& v1)
 {
-    return _mm_min_ps(_mm_cmpgt_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmpgt_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
@@ -770,7 +760,7 @@ greater(const vec3& v0, const vec3& v1)
 __forceinline vec3
 equal(const vec3& v0, const vec3& v1)
 {
-    return _mm_min_ps(_mm_cmpeq_ps(v0.vec, v1.vec), _plus1);
+    return _mm_and_ps(_mm_cmpeq_ps(v0.vec, v1.vec), _plus1);
 }
 
 //------------------------------------------------------------------------------
