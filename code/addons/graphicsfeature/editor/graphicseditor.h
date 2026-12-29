@@ -57,8 +57,10 @@ public:
     static Graphics::GraphicsEntityId GetViewportLight();
     /// the camera the panel drives, the camera effects are set on it
     static Graphics::GraphicsEntityId GetViewportCamera();
-    /// true while the canvas draws with the game's shading, where the shading modes and the camera
-    /// effects show. The canvas always draws with the editor's script for now, so this is false
+    /// the view the canvas shows, invalid while there is no panel
+    static Graphics::ViewId GetViewportView();
+    /// true while the canvas draws with the game's shading, where the camera effects show. The canvas
+    /// always draws with the editor's script for now, so this is false
     static bool ShowsFullPipeline();
 
 protected:

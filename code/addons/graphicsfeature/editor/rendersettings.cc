@@ -19,7 +19,7 @@
 #include "resources/resourceserver.h"
 #include "renderutil/drawfullscreenquad.h"
 #include "materials/material.h"
-#include "frame/default.h"
+#include "frame/editorview.h"
 #include "frame/preview.h"
 #include "gpulang/render/system_shaders/editor/editor_wireframe.h"
 #include "imgui.h"
@@ -56,9 +56,8 @@ CoreGraphics::ShaderProgramId WireframeStaticProgram = CoreGraphics::InvalidShad
 
 //------------------------------------------------------------------------------
 /**
-    Runs in the Wireframe subgraph of the game's frame script, which draws after tonemapping. The
-    meshes are drawn with the Wireframe batch of their material template. Only the viewport's
-    Rendering view draws it, the game's own frames never do
+    Runs in the Wireframe subgraph of the viewport's and the asset preview's frame scripts, which
+    draw it after tonemapping. The meshes are drawn with the Wireframe batch of their material template
 */
 void
 DrawWireframe(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
@@ -66,11 +65,10 @@ DrawWireframe(const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueT
     if (WireframeStaticProgram == CoreGraphics::InvalidShaderProgramId)
         return;
 
-    // the viewport's Rendering view and the asset preview each have their own shading. The game's
-    // own frames are always lit
+    // the viewport and the asset preview each have their own shading
     const Graphics::ViewId view = Graphics::GraphicsServer::Instance()->GetCurrentView();
     int shading = ShadingLit;
-    if (view == GraphicsFeatureUnit::Instance()->GetDefaultView() && GraphicsViewportPanel::ShowsFullPipeline())
+    if (view == GraphicsViewportPanel::GetViewportView())
         shading = settings.shading;
     else if (AssetPreview* preview = AssetPreview::Peek(); preview != nullptr && view == preview->GetView())
         shading = preview->GetShading();
@@ -125,17 +123,14 @@ SetAperture(const IO::Path& texture)
 void
 DrawViewportSettings(const char* viewMode)
 {
-    const bool full = Util::String(viewMode) == "rendering";
-
     ImGui::SeparatorText("Shading");
-    ImGui::BeginDisabled(!full);
     ImGui::RadioButton("Lit", &settings.shading, ShadingLit);
     ImGui::SameLine();
     ImGui::RadioButton("Wireframe", &settings.shading, ShadingWireframe);
     ImGui::SameLine();
     ImGui::RadioButton("Lit wireframe", &settings.shading, ShadingLitWireframe);
-    ImGui::EndDisabled();
 
+    const bool full = GraphicsViewportPanel::ShowsFullPipeline();
     ImGui::SeparatorText("Camera");
     ImGui::BeginDisabled(!full);
     ImGui::Checkbox("Depth of field", &settings.depthOfField);
@@ -172,7 +167,7 @@ DrawViewportSettings(const char* viewMode)
     }
     ImGui::EndDisabled();
     if (!full)
-        ImGui::TextDisabled("Shading and camera effects show in the Rendering view");
+        ImGui::TextDisabled("The viewport doesn't draw camera effects yet");
 }
 
 } // namespace
@@ -218,8 +213,8 @@ SetupWireframe()
         }
     }
     // the pipelines are made when the batch draws, the callback keeps the missing callback warning away
-    FrameScript_default::RegisterSubgraph_Wireframe_Render(&DrawWireframe);
-    FrameScript_default::RegisterSubgraphPipelines_Wireframe_Render([](const CoreGraphics::RenderPassId pass) {});
+    FrameScript_editorview::RegisterSubgraph_Wireframe_Render(&DrawWireframe);
+    FrameScript_editorview::RegisterSubgraphPipelines_Wireframe_Render([](const CoreGraphics::RenderPassId pass) {});
     // the asset preview's script has the subgraph too, with the preview's own shading
     FrameScript_preview::RegisterSubgraph_Wireframe_Render(&DrawWireframe);
     FrameScript_preview::RegisterSubgraphPipelines_Wireframe_Render([](const CoreGraphics::RenderPassId pass) {});

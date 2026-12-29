@@ -25,6 +25,7 @@
 #include "clustering/clustercontext.h"
 #include "lighting/lightcontext.h"
 #include "models/modelcontext.h"
+#include "terrain/terraincontext.h"
 #include "graphics/environmentcontext.h"
 #include "visibility/visibilitycontext.h"
 #include "debug/debugdraw.h"
@@ -216,13 +217,62 @@ GraphicsViewportPanel::GetViewportCamera()
 
 //------------------------------------------------------------------------------
 /**
+*/
+Graphics::ViewId
+GraphicsViewportPanel::GetViewportView()
+{
+    return GraphicsViewportPanel::instance != nullptr ? GraphicsViewportPanel::instance->view : Graphics::InvalidViewId;
+}
+
+//------------------------------------------------------------------------------
+/**
     The canvas draws with the editor's script in every view mode for now, so the game's shading and
-    the shading modes never show on it. The wireframe and unlit modes stay off.
+    the camera effects never show on it.
 */
 bool
 GraphicsViewportPanel::ShowsFullPipeline()
 {
     return false;
+}
+
+//------------------------------------------------------------------------------
+/**
+    The editor's frame script draws the terrain like the game's does, with pipelines for its own passes
+*/
+static void
+SetupTerrain()
+{
+    using ::Terrain::TerrainContext;
+    static CoreGraphics::PipelineId prepassPipeline = CoreGraphics::InvalidPipelineId;
+    static CoreGraphics::PipelineId resolvePipeline = CoreGraphics::InvalidPipelineId;
+
+    FrameScript_editorview::RegisterSubgraphPipelines_TerrainPrepass_Render([](const CoreGraphics::RenderPassId pass)
+    {
+        if (prepassPipeline != CoreGraphics::InvalidPipelineId)
+        {
+            CoreGraphics::DestroyGraphicsPipeline(prepassPipeline);
+        }
+        prepassPipeline = TerrainContext::CreatePrepassPipeline(pass);
+    });
+    FrameScript_editorview::RegisterSubgraphSync_TerrainPrepass_Render(TerrainContext::SyncPrepass);
+    FrameScript_editorview::RegisterSubgraph_TerrainPrepass_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+    {
+        TerrainContext::DrawPrepass(cmdBuf, prepassPipeline, bufferIndex);
+    });
+
+    FrameScript_editorview::RegisterSubgraphPipelines_TerrainResolve_Render([](const CoreGraphics::RenderPassId pass)
+    {
+        if (resolvePipeline != CoreGraphics::InvalidPipelineId)
+        {
+            CoreGraphics::DestroyGraphicsPipeline(resolvePipeline);
+        }
+        resolvePipeline = TerrainContext::CreateResolvePipeline(pass);
+    });
+    FrameScript_editorview::RegisterSubgraphSync_TerrainResolve_Render(TerrainContext::SyncResolve);
+    FrameScript_editorview::RegisterSubgraph_TerrainResolve_Render([](const CoreGraphics::CmdBufferId cmdBuf, const CoreGraphics::QueueType queue, const Math::rectangle<int>& viewport, const IndexT frame, const IndexT bufferIndex)
+    {
+        TerrainContext::DrawResolve(cmdBuf, resolvePipeline, bufferIndex);
+    });
 }
 
 //------------------------------------------------------------------------------
@@ -237,6 +287,7 @@ GraphicsViewportPanel::~GraphicsViewportPanel()
     {
         Lighting::LightContext::SetShadowCascadeView(Graphics::InvalidViewId);
         Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
+        ::Terrain::TerrainContext::SetView(Graphics::InvalidViewId, CoreGraphics::InvalidTextureId);
         Graphics::GraphicsServer::Instance()->DiscardView(this->view);
     }
 
@@ -333,8 +384,9 @@ GraphicsViewportPanel::OnSetup()
     if (!ok)
         return false;
 
-    FrameScript_editorview::SetupPipelines();
+    SetupTerrain();
     SetupWireframe();
+    FrameScript_editorview::SetupPipelines();
     return true;
 }
 
@@ -362,8 +414,11 @@ GraphicsViewportPanel::OnTarget(int width, int height)
     Graphics::ViewSetViewport(this->view, Math::rectangle<int>(0, 0, width, height));
     Graphics::ViewEnable(this->view);
 
-    // The light lists have to be the ones of the view the canvas shows
-    Clustering::ClusterContext::SetView(GraphicsViewportPanel::ShowsFullPipeline() ? Graphics::InvalidViewId : this->view);
+    const bool sceneVisible = GraphicsViewportPanel::ShowsFullPipeline();
+    // The light lists have to be the ones of the view the canvas shows, and the terrain is only drawn by one view
+    const Graphics::ViewId shownView = sceneVisible ? Graphics::InvalidViewId : this->view;
+    Clustering::ClusterContext::SetView(shownView);
+    ::Terrain::TerrainContext::SetView(shownView, FrameScript_editorview::Texture_TerrainPosBufferEditor());
 
     const CoreGraphics::TextureId output = FrameScript_editorview::Texture_EditorOutput();
     if (output == CoreGraphics::InvalidTextureId)
@@ -543,6 +598,7 @@ GraphicsViewportPanel::OnCanvasClosed()
     if (this->view != Graphics::InvalidViewId)
         Graphics::ViewDisable(this->view);
     Clustering::ClusterContext::SetView(Graphics::InvalidViewId);
+    ::Terrain::TerrainContext::SetView(Graphics::InvalidViewId, CoreGraphics::InvalidTextureId);
 }
 
 //------------------------------------------------------------------------------

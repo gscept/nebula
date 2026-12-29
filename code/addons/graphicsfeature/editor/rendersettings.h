@@ -4,10 +4,9 @@
     @file rendersettings.h
     How the editor's viewport draws the scene, the render side of its View popup.
 
-    - shading: lit, wireframe over a dark background, or the wireframe over the lit scene. The
-      wireframe is drawn by the game's frame script, so it shows in the Rendering view
-    - depth of field on the viewport's camera, which the game's frame script applies, so it shows in
-      the Rendering view as well
+    - shading: lit, wireframe over a dark background, or the wireframe over the lit scene
+    - depth of field on the viewport's camera. The game's frame script applies it, which the viewport
+      doesn't show for now
 
     The settings are the editor's, they are not saved with a scene.
 
@@ -21,9 +20,9 @@
 namespace GraphicsFeature
 {
 
-/// add the settings to the viewport's View popup and the wireframe to the game's frame script
+/// add the settings to the viewport's View popup
 void RegisterRenderSettings();
-/// load the wireframe shader and draw it in the game's frame script, once the graphics server is up
+/// load the wireframe shader and draw it in the frame scripts of the viewport and the asset preview, once the graphics server is up
 void SetupWireframe();
 /// take them back
 void ClearRenderSettings();
