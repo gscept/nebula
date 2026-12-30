@@ -13,13 +13,14 @@ nebula_idl_generate_cs_target(
     ${NROOT}/code/application/basegamefeature/components/basegamefeature.json
 )
 
-SET(NEBULAENGINE_CS_FILES
-    **/*.cs
+file(GLOB_RECURSE NEBULAENGINE_CS_FILES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/NebulaEngine/*.cs
 )
+list(FILTER NEBULAENGINE_CS_FILES EXCLUDE REGEX "/obj/")
 
 nebula_dotnet_project(
     NAME NebulaEngine
-    PROJECT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/NebulaEngine/
+    PROJECT_DIR ${CMAKE_CURRENT_BINARY_DIR}/dotnet/NebulaEngine
     OUTPUT_DIR ${FIPS_PROJECT_DEPLOY_DIR}
     RUNTIME_TEMPLATE ${NROOT}/code/addons/nsharp/NebulaEngine/runtimeconfig.template.json
     SOURCES ${NEBULAENGINE_CS_FILES}
