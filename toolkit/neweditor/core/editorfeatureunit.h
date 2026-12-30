@@ -20,6 +20,7 @@
 #include "core/ptr.h"
 #include "core/refcounted.h"
 #include "game/featureunit.h"
+#include "neweditor/console/automationhandler.h"
 #include "util/array.h"
 #include "util/string.h"
 
@@ -29,7 +30,6 @@ namespace Editor
 class EditorCore;
 class EditorConsoleHandler;
 class CommandScript;
-class AutomationHandler;
 
 //------------------------------------------------------------------------------
 /**
@@ -46,6 +46,9 @@ public:
     void OnDeactivate() override;
     void OnBeginFrame() override;
 
+    /// set the host callback used by automation screenshot requests
+    void SetScreenshotCapture(const ScreenshotCapture& capture);
+
 private:
     /// console command for play-in-editor
     void CommandPie(const Util::Array<Util::String>& args);
@@ -61,6 +64,7 @@ private:
     Ptr<EditorConsoleHandler> consoleHandler;
     Ptr<CommandScript> script;
     Ptr<AutomationHandler> automation;
+    ScreenshotCapture screenshotCapture;
 };
 
 } // namespace Editor

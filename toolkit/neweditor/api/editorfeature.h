@@ -31,6 +31,7 @@
 #include "game/componentid.h"
 #include "game/entity.h"
 #include "io/path.h"
+#include "neweditor/api/screenshot.h"
 #include "util/array.h"
 #include "util/blob.h"
 #include "util/delegate.h"
@@ -247,6 +248,12 @@ public:
     /// registry does not draw a section for one, and an entity cannot be given one.
     static bool IsRuntimeComponent(Game::ComponentId component);
 
+    /// The active renderer supplies screenshot capture. The owner lets a renderer
+    /// unregister only its own callback when it goes away.
+    static void SetScreenshotCapture(const ScreenshotCapture& capture, const void* owner);
+    static void ClearScreenshotCapture(const void* owner);
+    static ScreenshotCapture GetScreenshotCapture();
+
     /// The core gives the shell at Open. A static part that nothing injected reads the shell here.
     static void SetShell(Shell* shell);
     static Shell* GetShell();
@@ -267,6 +274,8 @@ private:
     static Util::Array<EditorAssetDrop> assetDrops;
     static Util::Array<Util::Delegate<bool(const ToolView&)>> viewportInputs;
     static Util::Array<Util::Delegate<void(const char*)>> viewportSettings;
+    static ScreenshotCapture screenshotCapture;
+    static const void* screenshotCaptureOwner;
     static Shell* shell;
 };
 

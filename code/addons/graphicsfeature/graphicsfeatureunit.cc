@@ -29,8 +29,10 @@
 #include "decals/decalcontext.h"
 #include "debug/framescriptinspector.h"
 #if WITH_NEBULA_EDITOR
+#include "coregraphics/graphicsdevice.h"
 #include "graphicsfeature/editor/graphicseditor.h"
 #include "graphicsfeature/editor/framebenchmark.h"
+#include "io/stream.h"
 #include "neweditor/api/editorfeature.h"
 #endif
 #include "terrain/terraincontext.h"
@@ -132,6 +134,8 @@ GraphicsFeatureUnit::OnAttach()
         Game::GetComponentId<AreaLightRuntime>(),
         Game::GetComponentId<DirectionalLightRuntime>() });
     RegisterEditorContributions();
+    Editor::EditorFeatureRegistry::SetScreenshotCapture(
+        Editor::ScreenshotCapture::FromMethod<GraphicsFeatureUnit, &GraphicsFeatureUnit::RequestScreenshotResponse>(this), this);
 #endif
 }
 
@@ -373,6 +377,8 @@ void
 GraphicsFeatureUnit::OnDeactivate()
 {
 #if WITH_NEBULA_EDITOR
+    this->CompleteScreenshotRequests(false);
+    Editor::EditorFeatureRegistry::ClearScreenshotCapture(this);
     // The delegates are taken back before the contexts they draw through go away. The panel itself is
     // released by the editor, which has to be deactivated before this feature for that to be in order
     ClearEditorContributions();
@@ -493,6 +499,46 @@ GraphicsFeatureUnit::OnFrame()
     this->gfxServer->Render();
 }
 
+#if WITH_NEBULA_EDITOR
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsFeatureUnit::RequestScreenshotResponse(const Ptr<Http::HttpRequest>& request)
+{
+    if (request.isvalid() && !request->Handled())
+        this->pendingScreenshotRequests.Append(request);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+GraphicsFeatureUnit::CompleteScreenshotRequests(bool capture)
+{
+    for (IndexT i = 0; i < this->pendingScreenshotRequests.Size(); i++)
+    {
+        Ptr<Http::HttpRequest> request = this->pendingScreenshotRequests[i];
+        if (request->Handled())
+            continue;
+
+        bool captured = false;
+        if (capture && !this->windowless && this->mainWindow != CoreGraphics::InvalidWindowId)
+        {
+            const Ptr<IO::Stream>& stream = request->GetResponseContentStream();
+            captured = CoreGraphics::SaveScreenshot(CoreGraphics::ImageFileFormat::PNG, stream) == CoreGraphics::ImageFileFormat::PNG;
+            if (captured)
+                stream->SetMediaType(IO::MediaType("image/png"));
+        }
+
+        request->SetStatus(captured ? Http::HttpStatus::OK :
+            (capture ? Http::HttpStatus::InternalServerError : Http::HttpStatus::ServiceUnavailable));
+        request->SetHandled(true);
+    }
+    this->pendingScreenshotRequests.Clear();
+}
+#endif
+
 //------------------------------------------------------------------------------
 /**
 */
@@ -503,6 +549,9 @@ GraphicsFeatureUnit::OnEndFrame()
 
     if (this->windowless)
     {
+#if WITH_NEBULA_EDITOR
+        this->CompleteScreenshotRequests(false);
+#endif
         // nothing was drawn to finish or present, but inputs still close their frame
         this->inputServer->EndFrame();
         return;
@@ -510,6 +559,9 @@ GraphicsFeatureUnit::OnEndFrame()
 
     // Finish up the frame and present the current framebuffer
     this->gfxServer->EndFrame();
+#if WITH_NEBULA_EDITOR
+    this->CompleteScreenshotRequests(true);
+#endif
     N_MARKER_BEGIN(Present, App);
     const auto& windows = Graphics::GraphicsServer::Instance()->GetWindows();
     for (const auto& window : windows)

@@ -45,6 +45,17 @@ EditorFeatureUnit::~EditorFeatureUnit()
 
 //------------------------------------------------------------------------------
 /**
+*/
+void
+EditorFeatureUnit::SetScreenshotCapture(const ScreenshotCapture& capture)
+{
+    this->screenshotCapture = capture;
+    if (this->automation.isvalid())
+        this->automation->SetScreenshotCapture(capture);
+}
+
+//------------------------------------------------------------------------------
+/**
     The value that follows a flag. CommandLineArgs::GetString() reads past the end of the argument
     list when a flag has no value, so this walks the arguments itself.
 */
@@ -163,6 +174,10 @@ EditorFeatureUnit::OnActivate()
     {
         this->automation = AutomationHandler::Create();
         this->automation->Setup(this->core, automationToken);
+        ScreenshotCapture capture = this->screenshotCapture;
+        if (!capture.IsValid())
+            capture = EditorFeatureRegistry::GetScreenshotCapture();
+        this->automation->SetScreenshotCapture(capture);
         this->core->SetEchoLog(true);
         Http::HttpServerProxy::Instance()->AttachRequestHandler(this->automation.upcast<Http::HttpRequestHandler>());
         this->core->Log(LogMessageType::N_SYSTEM, "Automation is on");

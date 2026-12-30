@@ -33,6 +33,7 @@
 //------------------------------------------------------------------------------
 #include "http/httprequesthandler.h"
 #include "input/inputevent.h"
+#include "neweditor/api/screenshot.h"
 #include "timing/timer.h"
 #include "util/array.h"
 #include "util/dictionary.h"
@@ -52,6 +53,8 @@ public:
 
     /// only requests with this token are taken
     void Setup(Shell* core, const Util::String& token);
+    /// set the host callback used for screenshot requests
+    void SetScreenshotCapture(const ScreenshotCapture& capture);
     /// drop the requests that are not answered yet
     void Discard();
 
@@ -87,6 +90,7 @@ private:
 
     Shell* core;
     Util::String token;
+    ScreenshotCapture screenshotCapture;
     Util::Array<Job> jobs;
     bool started;
     Timing::Timer timer;

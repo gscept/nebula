@@ -4,10 +4,10 @@
 //------------------------------------------------------------------------------
 #include "foundation/stdneb.h"
 #include "neweditor/console/automationhandler.h"
+#include "neweditor/api/editorfeature.h"
 #include "neweditor/api/shell.h"
 #include "neweditor/base/editorlog.h"
 #include "appgame/gameapplication.h"
-#include "coregraphics/graphicsdevice.h"
 #include "imgui.h"
 #include "input/inputserver.h"
 #include "io/jsonwriter.h"
@@ -62,6 +62,15 @@ AutomationHandler::Setup(Shell* core, const Util::String& token)
 /**
 */
 void
+AutomationHandler::SetScreenshotCapture(const ScreenshotCapture& capture)
+{
+    this->screenshotCapture = capture;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
 AutomationHandler::Discard()
 {
     for (IndexT i = 0; i < this->jobs.Size(); i++)
@@ -95,12 +104,19 @@ AutomationHandler::HandleRequest(const Ptr<Http::HttpRequest>& request)
         job.verb = path[1];
     }
 
-    // captured here, between two frames, like the display page does it
+    // The renderer captures after the frame has been drawn and completes the response then.
     if (job.verb == "screenshot")
     {
-        const CoreGraphics::ImageFileFormat::Code format =
-            CoreGraphics::SaveScreenshot(CoreGraphics::ImageFileFormat::PNG, request->GetResponseContentStream());
-        request->SetStatus(format == CoreGraphics::ImageFileFormat::PNG ? Http::HttpStatus::OK : Http::HttpStatus::InternalServerError);
+        ScreenshotCapture capture = this->screenshotCapture;
+        if (!capture.IsValid())
+            capture = EditorFeatureRegistry::GetScreenshotCapture();
+        if (!capture.IsValid())
+        {
+            request->SetStatus(Http::HttpStatus::ServiceUnavailable);
+            return;
+        }
+        request->SetDeferred(true);
+        capture(request);
         return;
     }
 

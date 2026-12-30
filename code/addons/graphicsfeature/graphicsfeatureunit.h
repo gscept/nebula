@@ -10,6 +10,10 @@
     (C) 2018-2020 Individual contributors, see AUTHORS file
 */
 #include "game/featureunit.h"
+#if WITH_NEBULA_EDITOR
+#include "http/httprequest.h"
+#include "util/array.h"
+#endif
 #include "graphics/graphicsserver.h"
 #include "graphics/view.h"
 #include "input/inputserver.h"
@@ -53,6 +57,11 @@ public:
     /// called at the end of the feature trigger cycle
     void OnEndFrame() override;
 
+#if WITH_NEBULA_EDITOR
+    /// queue a deferred automation screenshot request
+    void RequestScreenshotResponse(const Ptr<Http::HttpRequest>& request);
+#endif
+
     /// called when game debug visualization is on
     void OnRenderDebug() override;
 
@@ -81,6 +90,12 @@ public:
     Graphics::GraphicsEntityId globalLight;
 
 private:
+#if WITH_NEBULA_EDITOR
+    /// finish all deferred automation screenshot requests
+    void CompleteScreenshotRequests(bool capture);
+    Util::Array<Ptr<Http::HttpRequest>> pendingScreenshotRequests;
+#endif
+
     IO::URI defaultFrameScript;
     Util::StringAtom title;
     Graphics::ViewId defaultView;

@@ -23,6 +23,8 @@ Util::Array<EditorUnsavedWork> EditorFeatureRegistry::unsavedWork;
 Util::Array<EditorAssetDrop> EditorFeatureRegistry::assetDrops;
 Util::Array<Util::Delegate<bool(const ToolView&)>> EditorFeatureRegistry::viewportInputs;
 Util::Array<Util::Delegate<void(const char*)>> EditorFeatureRegistry::viewportSettings;
+ScreenshotCapture EditorFeatureRegistry::screenshotCapture;
+const void* EditorFeatureRegistry::screenshotCaptureOwner = nullptr;
 Shell* EditorFeatureRegistry::shell = nullptr;
 
 //------------------------------------------------------------------------------
@@ -394,6 +396,40 @@ EditorFeatureRegistry::IsRuntimeComponent(Game::ComponentId component)
 
 //------------------------------------------------------------------------------
 /**
+*/
+void
+EditorFeatureRegistry::SetScreenshotCapture(const ScreenshotCapture& capture, const void* owner)
+{
+    n_assert(capture.IsValid());
+    n_assert(owner != nullptr);
+    EditorFeatureRegistry::screenshotCapture = capture;
+    EditorFeatureRegistry::screenshotCaptureOwner = owner;
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+EditorFeatureRegistry::ClearScreenshotCapture(const void* owner)
+{
+    if (EditorFeatureRegistry::screenshotCaptureOwner == owner)
+    {
+        EditorFeatureRegistry::screenshotCapture = ScreenshotCapture();
+        EditorFeatureRegistry::screenshotCaptureOwner = nullptr;
+    }
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+ScreenshotCapture
+EditorFeatureRegistry::GetScreenshotCapture()
+{
+    return EditorFeatureRegistry::screenshotCapture;
+}
+
+//------------------------------------------------------------------------------
+/**
     The core gives the shell at Open. A static part that nothing injected uses it.
 */
 void
@@ -431,6 +467,8 @@ EditorFeatureRegistry::Clear()
     EditorFeatureRegistry::assetDrops.Clear();
     EditorFeatureRegistry::viewportInputs.Clear();
     EditorFeatureRegistry::viewportSettings.Clear();
+    EditorFeatureRegistry::screenshotCapture = ScreenshotCapture();
+    EditorFeatureRegistry::screenshotCaptureOwner = nullptr;
     EditorFeatureRegistry::shell = nullptr;
 }
 
