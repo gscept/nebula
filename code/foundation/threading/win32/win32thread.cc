@@ -134,22 +134,26 @@ Win32Thread::EmitWakeupSignal()
     thread to actually quit. If the thread code runs in a loop it should use the 
     IsStopRequested() method to see if the thread object wants it to shutdown. 
     If so DoWork() should simply return.
+    The thread may already have returned from DoWork() on its own, in that case
+    this only releases the thread handle.
 */
 void
 Win32Thread::Stop()
 {
-    n_assert(this->IsRunning());
     n_assert(0 != this->threadHandle);
 
-    // signal the thread to stop
-    this->stopRequestEvent.Signal();
+    if (this->IsRunning())
+    {
+        // signal the thread to stop
+        this->stopRequestEvent.Signal();
 
-    // call the wakeup-thread method, may be derived in a subclass
-    // if the threads needs to be woken up, it is important that this
-    // method is called AFTER the stopRequestEvent is signalled!
-    this->EmitWakeupSignal();
+        // call the wakeup-thread method, may be derived in a subclass
+        // if the threads needs to be woken up, it is important that this
+        // method is called AFTER the stopRequestEvent is signalled!
+        this->EmitWakeupSignal();
+    }
 
-    // wait for the thread to terminate
+    // wait for the thread to terminate, returns immediately if it already has
     WaitForSingleObject(this->threadHandle, INFINITE);
     CloseHandle(this->threadHandle);
     this->threadHandle = 0;
