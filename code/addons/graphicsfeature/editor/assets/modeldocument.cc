@@ -69,6 +69,8 @@ struct ModelDocumentState
     /// what the preview's model and character load is tagged with, so the document can let go of it
     Util::StringAtom previewTag;
     bool previewLoaded = false;
+    /// what the preview is looked at with
+    AssetPreviewCamera camera;
     bool framed = false;
     bool shown = false;
 
@@ -861,7 +863,7 @@ ModelDocument::Draw()
         const Math::bbox box = Models::ModelContext::ComputeBoundingBox(state->preview);
         if (box.pmin != box.pmax)
         {
-            preview->Frame(box);
+            state->camera.Frame(box);
             state->framed = true;
         }
     }
@@ -884,7 +886,7 @@ ModelDocument::Draw()
         if (preview != nullptr)
         {
             const Graphics::GraphicsEntityId entity = state->preview;
-            preview->Draw(ImVec2(ImGui::GetContentRegionAvail().x, height),
+            preview->Draw(state->camera, ImVec2(ImGui::GetContentRegionAvail().x, height),
                 [state, entity, skeleton, &maskWeights](ImDrawList* drawList, const Math::mat4& viewProjection, const ImVec2& min, const ImVec2& max)
                 {
                     if (!state->showSkeleton || skeleton == Characters::InvalidSkeletonId)

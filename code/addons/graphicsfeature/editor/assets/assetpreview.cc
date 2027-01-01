@@ -43,8 +43,6 @@ AssetPreview::AssetPreview() :
     hasTextureId(false),
     knob(Resources::InvalidResourceId),
     enabled(false),
-    fieldOfView(DefaultFieldOfView),
-    orthographic(false),
     shading(0)
 {
     // empty
@@ -135,7 +133,7 @@ AssetPreview::Setup()
 
     this->camera = Graphics::CreateEntity();
     Graphics::CameraContext::RegisterEntity(this->camera);
-    Graphics::CameraContext::SetupProjectionFov(this->camera, 1.0f, Math::deg2rad(this->fieldOfView), NearPlane, FarPlane, Stage);
+    Graphics::CameraContext::SetupProjectionFov(this->camera, 1.0f, Math::deg2rad(DefaultFieldOfView), NearPlane, FarPlane, Stage);
     Visibility::ObserverContext::RegisterEntity(this->camera);
     Visibility::ObserverContext::Setup(this->camera, Visibility::VisibilityEntityType::Camera, Stage);
     Graphics::ViewSetCamera(this->view, this->camera);
@@ -159,13 +157,6 @@ AssetPreview::Setup()
     data.useAlpha = 0;
     this->textureId = Dynui::AllocateImguiTextureId(data);
     this->hasTextureId = true;
-
-    // looking at the origin from a little above, where a material knob or a small model sits
-    this->orbit.rotx = Math::deg2rad(-20.0f);
-    this->orbit.roty = Math::deg2rad(30.0f);
-    this->orbit.Update(Editor::EditorCameraInput(), 0.0f);
-    this->orbit.SetPivot(Math::vec3(0.0f), 3.0f);
-    this->orbit.position = this->orbit.targetPosition;
     return true;
 }
 
@@ -222,7 +213,7 @@ AssetPreview::GetMaterialKnob()
     if (this->knob == Resources::InvalidResourceId)
     {
         // a system mesh, it is there when the editor is, so it is loaded right away
-        this->knob = Resources::CreateResource(":material_knob:msh"_path, "preview", nullptr, nullptr, { .immediate = true, .stream = false });
+        this->knob = Resources::CreateResource("system:material_knob:msh"_path, "preview", nullptr, nullptr, { .immediate = true, .stream = false });
     }
     return CoreGraphics::MeshResourceGetMesh(CoreGraphics::MeshResourceId(this->knob), 0);
 }
@@ -231,7 +222,7 @@ AssetPreview::GetMaterialKnob()
 /**
 */
 void
-AssetPreview::Draw(const ImVec2& size, const Overlay& overlay)
+AssetPreview::Draw(AssetPreviewCamera& previewCamera, const ImVec2& size, const Overlay& overlay)
 {
     const ImVec2 area(Math::max(size.x, 1.0f), Math::max(size.y, 1.0f));
 
@@ -251,6 +242,19 @@ AssetPreview::Draw(const ImVec2& size, const Overlay& overlay)
     const bool active = ImGui::IsItemActive();
     const ImGuiIO& io = ImGui::GetIO();
 
+    const float aspect = area.x / area.y;
+    if (previewCamera.framePending)
+    {
+        const Math::vector extents = previewCamera.frameBox.extents();
+        const float radius = Math::max(length(Math::vec3(extents.x, extents.y, extents.z)), 0.1f);
+        // far enough that a sphere around the box fits the field of view, across an image that is higher than it is wide
+        const float halfHeight = Math::tan(Math::deg2rad(previewCamera.fieldOfView) * 0.5f);
+        const float halfAngle = Math::atan(halfHeight * Math::min(aspect, 1.0f));
+        previewCamera.orbit.SetPivot(xyz(previewCamera.frameBox.center()), radius / Math::sin(halfAngle));
+        previewCamera.orbit.position = previewCamera.orbit.targetPosition;
+        previewCamera.framePending = false;
+    }
+
     Editor::EditorCameraInput input;
     if (active && ImGui::IsMouseDown(ImGuiMouseButton_Left))
         input.orbit = Math::vec2(io.MouseDelta.x, io.MouseDelta.y);
@@ -259,21 +263,20 @@ AssetPreview::Draw(const ImVec2& size, const Overlay& overlay)
     if (hovered && io.MouseWheel != 0.0f)
     {
         // a step that is a part of the distance, so it feels the same close up and far away
-        input.zoom = io.MouseWheel * Math::max(this->orbit.distance * 0.1f, 0.05f);
+        input.zoom = io.MouseWheel * Math::max(previewCamera.orbit.distance * 0.1f, 0.05f);
     }
-    this->orbit.Update(input, io.DeltaTime);
+    previewCamera.orbit.Update(input, io.DeltaTime);
 
-    Graphics::CameraContext::SetView(this->camera, this->orbit.view);
-    const float aspect = area.x / area.y;
-    if (this->orthographic)
+    Graphics::CameraContext::SetView(this->camera, previewCamera.orbit.view);
+    if (previewCamera.orthographic)
     {
         // the height the field of view shows at the pivot, so switching keeps what is framed there
-        const float height = 2.0f * this->orbit.distance * Math::tan(Math::deg2rad(this->fieldOfView) * 0.5f);
+        const float height = 2.0f * previewCamera.orbit.distance * Math::tan(Math::deg2rad(previewCamera.fieldOfView) * 0.5f);
         Graphics::CameraContext::SetupOrthographic(this->camera, height * aspect, height, NearPlane, FarPlane, Stage);
     }
     else
     {
-        Graphics::CameraContext::SetupProjectionFov(this->camera, aspect, Math::deg2rad(this->fieldOfView), NearPlane, FarPlane, Stage);
+        Graphics::CameraContext::SetupProjectionFov(this->camera, aspect, Math::deg2rad(previewCamera.fieldOfView), NearPlane, FarPlane, Stage);
     }
 
     // the scene renders later in the frame, so the image is the one the previous frame produced
@@ -283,7 +286,7 @@ AssetPreview::Draw(const ImVec2& size, const Overlay& overlay)
 
     // the button sits over the image's corner, and the layout goes on below the image
     const ImVec2 after = ImGui::GetCursorScreenPos();
-    this->DrawViewMenu(min);
+    this->DrawViewMenu(previewCamera, min);
     // ImGui wants an item where the cursor is put back, the layout goes on from it
     ImGui::SetCursorScreenPos(after);
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
@@ -293,7 +296,7 @@ AssetPreview::Draw(const ImVec2& size, const Overlay& overlay)
 /**
 */
 void
-AssetPreview::DrawViewMenu(const ImVec2& min)
+AssetPreview::DrawViewMenu(AssetPreviewCamera& previewCamera, const ImVec2& min)
 {
     const ImGuiStyle& style = ImGui::GetStyle();
     ImGui::SetCursorScreenPos(ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y));
@@ -304,13 +307,13 @@ AssetPreview::DrawViewMenu(const ImVec2& min)
     if (ImGui::BeginPopup("##previewview"))
     {
         ImGui::SeparatorText("Projection");
-        if (ImGui::RadioButton("Perspective", !this->orthographic))
-            this->orthographic = false;
+        if (ImGui::RadioButton("Perspective", !previewCamera.orthographic))
+            previewCamera.orthographic = false;
         ImGui::SameLine();
-        if (ImGui::RadioButton("Orthographic", this->orthographic))
-            this->orthographic = true;
+        if (ImGui::RadioButton("Orthographic", previewCamera.orthographic))
+            previewCamera.orthographic = true;
         ImGui::SetNextItemWidth(180.0f);
-        ImGui::SliderFloat("Field of view", &this->fieldOfView, 10.0f, 150.0f, "%.0f deg");
+        ImGui::SliderFloat("Field of view", &previewCamera.fieldOfView, 10.0f, 150.0f, "%.0f deg");
 
         ImGui::SeparatorText("Look from");
         struct Side { const char* name; Math::vec3 direction; };
@@ -324,7 +327,7 @@ AssetPreview::DrawViewMenu(const ImVec2& min)
             if (i % 3 != 0)
                 ImGui::SameLine();
             if (ImGui::Button(sides[i].name, ImVec2(60.0f, 0.0f)))
-                this->orbit.LookFrom(sides[i].direction);
+                previewCamera.orbit.LookFrom(sides[i].direction);
         }
 
         ImGui::SeparatorText("Shading");
@@ -372,16 +375,26 @@ AssetPreview::Hide()
 //------------------------------------------------------------------------------
 /**
 */
-void
-AssetPreview::Frame(const Math::bbox& box)
+AssetPreviewCamera::AssetPreviewCamera() :
+    fieldOfView(DefaultFieldOfView),
+    orthographic(false),
+    framePending(false)
 {
-    const Math::vec3 center = xyz(box.center());
-    const Math::vector extents = box.extents();
-    const float radius = Math::max(length(Math::vec3(extents.x, extents.y, extents.z)), 0.1f);
-    // far enough that a sphere around the box fits the field of view
-    const float distance = radius / Math::sin(Math::deg2rad(this->fieldOfView) * 0.5f);
-    this->orbit.SetPivot(center, distance);
-    this->orbit.position = this->orbit.targetPosition;
+    // the update works out where the angles make the camera look, which the pivot is set along
+    this->orbit.rotx = Math::deg2rad(-20.0f);
+    this->orbit.roty = Math::deg2rad(30.0f);
+    this->orbit.Update(Editor::EditorCameraInput(), 0.0f);
+    this->orbit.SetPivot(Math::vec3(0.0f), 3.0f, true);
+}
+
+//------------------------------------------------------------------------------
+/**
+*/
+void
+AssetPreviewCamera::Frame(const Math::bbox& box)
+{
+    this->frameBox = box;
+    this->framePending = true;
 }
 
 } // namespace GraphicsFeature

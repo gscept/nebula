@@ -283,12 +283,20 @@ MaterialDocument::Loaded(Resources::ResourceId id)
     AssetPreview* preview = AssetPreview::Get();
     if (preview != nullptr)
     {
+        // the mesh lies on its back, this puts the knob on its ring with the indent in the sphere towards +x
+        const Math::mat4 upright = Math::rotationx(Math::deg2rad(90.0f));
         this->previewObject = Graphics::CreateEntity();
         Models::ModelContext::RegisterEntity(this->previewObject);
-        Models::ModelContext::Setup(this->previewObject, Math::mat4(), this->material, preview->GetMaterialKnob(), 0, this->shown ? AssetPreview::Stage : 0);
+        Models::ModelContext::Setup(this->previewObject, upright, this->material, preview->GetMaterialKnob(), 0, this->shown ? AssetPreview::Stage : 0);
         Models::ModelContext::SetAlwaysVisible(this->previewObject);
         Visibility::ObservableContext::RegisterEntity(this->previewObject);
         Visibility::ObservableContext::Setup(this->previewObject, Visibility::VisibilityEntityType::Model);
+        // the box is the mesh's own, the one of the entity isn't there until the models were updated
+        Math::bbox box = CoreGraphics::MeshGetPrimitiveGroups(preview->GetMaterialKnob())[0].GetBoundingBox();
+        box.affine_transform(upright);
+        // looking into the indent from a little above and to the side, which is also where the light comes from
+        this->previewCamera.orbit.LookAt(Math::vec3(0.85f, 0.35f, 0.4f), Math::vec3(0.0f));
+        this->previewCamera.Frame(box);
     }
 
     this->SetReady();
@@ -463,9 +471,13 @@ MaterialDocument::Draw()
         ImGui::TableNextColumn();
         AssetPreview* preview = AssetPreview::Get();
         if (preview != nullptr)
-            preview->Draw(ImVec2(ImGui::GetContentRegionAvail().x, height));
+        {
+            preview->Draw(this->previewCamera, ImVec2(ImGui::GetContentRegionAvail().x, height));
+        }
         else
+        {
             ImGui::TextDisabled("The preview could not be made");
+        }
 
         ImGui::TableNextColumn();
         if (ImGui::BeginChild("parameters", ImVec2(0.0f, height)))
