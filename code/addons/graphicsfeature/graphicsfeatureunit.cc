@@ -78,12 +78,12 @@ __ImplementSingleton(GraphicsFeatureUnit);
 */
 GraphicsFeatureUnit::GraphicsFeatureUnit() :
     defaultFrameScript("frame:vkdefault.json"_uri)
-    , title("GraphicsFeatureUnit")
     , defaultView(Graphics::InvalidViewId)
     , mainWindow(CoreGraphics::InvalidWindowId)
     , windowless(false)
 {
     __ConstructSingleton;
+    title = App::Application::Instance()->GetAppTitle().AsCharPtr();
 }
 
 //------------------------------------------------------------------------------
