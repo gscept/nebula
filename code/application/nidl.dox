@@ -1,27 +1,28 @@
 /**
 @page NebulaIDL Nebula IDL
 
-The Nebula Intermediate Definition Language (NIDL) can be used to generate C++ code for Properties.
-
-NIDL uses JSON but also supports comments using `// `.
+The Nebula Intermediate Definition Language (NIDL) generates C++ component and shared-struct declarations, serialization and inspection support, and optionally C# mirrors. Input files are JSON, usually with a .json extension, and support comments using `// `.
 
 @section NebulaIDLHeaders Generated headers
 
-When generating code from NIDL files, the files are placed in the `fips-build/{PROJECT}/{FIPS-CONFIG}/nidl` directory. In C++ code, you can include them as if they were placed in the same directory as the .nidl file.
+Generated native headers and sources are placed below `fips-build/{PROJECT}/{FIPS-CONFIG}/nidl/{TARGET}`, preserving the source directory layout. The build adds the NIDL include roots, so generated types can be included through paths such as `graphicsfeature/components/camera.h`.
 
 Example: \n
-NIDL file: `nebula-demo/code/properties/movement.nidl` \n
+NIDL file: `code/addons/graphicsfeature/components/camera.json` \n
 C++ include: 
 @code{.cpp}
-#include "properties/movement.h"
+#include "graphicsfeature/components/camera.h"
 @endcode
+
+Build integration is provided by `nebula_idl_compile(...)`. NIDL generates the types and support code; a feature still registers each component with @ref Game::FeatureUnit::RegisterComponentType "RegisterComponentType()" to give it a component id and lifecycle behavior. When C# generation is enabled, the build can also generate managed mirrors of the same definitions.
 
 @section NebulaIDLSchema NIDL files
 
 1. @ref NIDLNamespace
 2. @ref NIDLIncludes
 3. @ref NIDLEnumeratedTypes
-4. @ref NIDLProperties
+4. @ref NIDLStructs
+5. @ref NIDLComponents
 
 @subsection NIDLNamespace Namespace
 
@@ -56,57 +57,70 @@ Includes any header specified within the generated files.
 }
 @endcode
 
-Declares enumerated types. These can be used as types within properties.
+Declares enumerated types. These can be used as field types within components and shared structs.
 
-@bug    When used as types in properties, the namespace has to be prepended: "Namespace::EnumType".
+@bug    When used as field types, the namespace has to be prepended: "Namespace::EnumType".
 
-@subsection NIDLProperties Properties
+@subsection NIDLComponents Components
+
+Current component files use a top-level `components` object. Each entry declares a named component struct; an empty object declares a marker component with no fields.
 
 @code{.json}
-"properties": {
-    "Health": "float", // just a regular type
-    "Stats": { // struct
-        "Strength": "float",
-        "IQ": "int",
-        "isLarge": {
-            "_type_": "bool",
-            "_default_": false
+{
+    "namespace": "Game",
+    "components": {
+        "Health": {
+            "value": {
+                "type": "float",
+                "default": 100.0,
+                "description": "Remaining health."
+            }
+        },
+        "Movable": {}
+    }
+}
+@endcode
+
+A field can use shorthand such as `"field": "float"`, or a detailed object with `type`, `default`, and `description`. Detailed fields also support `hideInInspector`, `resourceType`, and the inspector hints `min`, `max`, and `step`. Component-level metadata such as `_allowArray_` and `category` is understood by the generator.
+
+@subsection NIDLStructs Shared Structs
+
+The top-level `structs` object declares shared data types used by components, queries, or events. These are not entity components themselves; they provide reusable field layouts.
+
+@code{.json}
+{
+    "structs": {
+        "Hit": {
+            "entity": {
+                "type": "entity",
+                "description": "Entity associated with the hit."
+            },
+            "distance": {
+                "type": "float",
+                "default": 0.0
+            }
         }
-    },
-    "Target": { // detailed type, not aggregate/struct
-        "_type_": "Game::Entity",
-        "_default_": -1,
-        "_desc_": "Target entity to attack."
-    },
-    "Movable": "_flag_" // a flag type, will not allocate memory per instance and cannot have a value.
+    }
 }
 @endcode
 
-@subsubsection NIDLPropertiesLayout Layout
+@subsubsection NIDLFieldLayout Field Layout
 
-- typedef property
+- Shorthand field:
 @code{.js}
-NAME: Type
+fieldName: Type
 @endcode
 
-- POD struct property:
+- Detailed field:
 @code{.js}
-NAME: {
-    fieldName: Type,
-    fieldName: Type,
+fieldName: {
+    type: Type,
+    default: DefaultValue,
+    description: Description
 }
 @endcode
 
-`Type` can either be:
-    - A string or object that declares the type or struct
-    - A object that contains either:
-        - Special fields
-            - "_type_": A string or object that declares the type or struct
-            - "_default_": A default value
-            - "_desc_": A string comment that describes the property
-        - or multiple `Type`s, denoting a struct type.
-
-Properties are compiled into C++ structs that can be serialized and deserialized easily. Properties can be added to categories and used to store entities states.
+`Type` can name a built-in type, an enumerated type, a shared struct, or an included C++ type. Generated components are C++ structs with serialization and inspection support, and can be stored in MemDb entity tables.
 
 Built in scalar-types are:
 
@@ -131,14 +145,19 @@ Built in non-scalar types are:
 
 Additional types are:
 
-- `_flag_` - Create a flag type property that will not allocate memory per instance and cannot have a value. This is useful for categorizing entities, for example Static vs Dynamic entities.
-- `Enumerated type` - Any enumerated type defined in a NIDL file can be used as type.
+- Empty component - Declares a marker component with no per-instance fields, useful for tags such as Static or Dynamic.
+- `entity` - A Game::Entity reference.
+- `color` - A color value.
+- `scalar` - The engine's scalar math type.
+- `bitfield16`, `bitfield32`, `bitfield64` - Compact flag sets mapped to Util::BitField<16>, Util::BitField<32>, and Util::BitField<64>.
+- `std::array<type, N>` - A fixed-size array with N elements, for example `std::array<Math::vec3, 32>`.
+- `Enumerated type` - Any enumerated type defined in a NIDL file can be used as a field type.
 - `C++ type`
-    - Any included C++ headers types can be used as type. Note that C++ type must be trivially destructible and trivially copyable.
+    - Types from included C++ headers can be used. They must be trivially destructible and trivially copyable.
     - The type serializers must be manually created. Check the generated NIDL headers and source files for examples (`fips-build/{PROJECT}/{FIPS-CONFIG}/nidl`).
     - It is required that the type includes its namespace.
 
-The `_default_` value can be specified as:
+The `default` value can be specified as:
 
 | type          | value                            |
 | ------------- | --------------------------------:|
@@ -150,7 +169,7 @@ The `_default_` value can be specified as:
 | point         | `[1.0, 2.0, 3.0]`                |
 | quat          | `[0.0, 0.0, 0.0, 1.0]`           |
 | mat4          | `[1,0,0,0,0,1,...]` (16 floats)  |
-| resource      | `"mdl:system/placeholder.n3"`    |
+| resource      | `"audio:system/placeholder.wav"` |
 | Enum Type     | Integer or String                |
 
 

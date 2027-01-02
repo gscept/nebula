@@ -1,0 +1,62 @@
+/**
+@page Debugging Debugging and Automation
+
+@section DebuggingOverview Overview
+
+Nebula provides several complementary ways to inspect and control a running
+application. They are useful for tuning behavior, understanding rendering and
+engine state, reproducing problems, and automating repeatable checks without
+changing the application for each investigation.
+
+@section DebuggingCVars Console Variables
+
+Console variables expose runtime settings to code, the editor console, and debug
+interfaces. They make it possible to try different configurations, enable
+diagnostic paths, and compare behavior while the application is running.
+See @ref Core::CVar "Core::CVar", @ref Core::CVarCreate "Core::CVarCreate()",
+and @ref Core::CVarReadInt "Core::CVarReadInt()" for the API.
+
+@section DebuggingHttp HTTP Debugging
+
+HTTP request handlers expose application information through web pages and data
+endpoints. This is useful for inspecting profiling information, resources,
+renderer targets, logs, and other runtime state from a browser or another tool.
+
+Connect via http://127.0.0.1:2100/.
+
+The following are some of the subsections available, and what they provide:
+
+- Console - show console log
+- Core - show debug information about Core subsystem
+- CVars - show all console variables and their current values
+- Game - inspect game worlds, entities, processors and the component database
+- IO - show debug information about IO subsystem
+- Render - show render targets, profiling and counters
+- Memory - show memory debug information
+- Profiling - show profiling (debug) subsystem information
+- Threads - display running threads 
+
+See @ref Http "the HTTP subsystem",
+@ref Http::HttpRequestHandler "HttpRequestHandler", and
+@ref Http::HttpServerProxy "HttpServerProxy" for the API.
+
+@section DebuggingAutomation Automation
+
+The automation interface allows external tools to drive an application
+programmatically. Commands, input, logs, screenshots, and waits can be combined
+into repeatable scenarios. This is useful for regression tests, demos, and
+investigating issues that are difficult to reproduce interactively.
+See @ref Editor::AutomationHandler "Editor::AutomationHandler" for the API.
+
+@section DebuggingEditorCommands Editor Commands
+
+The editor's command registry gives features a common way to expose actions to
+the console, command palette, keybinds, and scripts. Command files can sequence
+those actions over time, making interactive workflows easier to reproduce.
+See @ref Editor::EditorCommandSystem "EditorCommandSystem",
+@ref Editor::CommandScript "CommandScript", and
+@ref Editor::EditorKeybinds "EditorKeybinds" for the API. Undoable edit commands
+are a separate facility for scene changes and history; see
+@ref Editor::EditCommand "EditCommand" and
+@ref Editor::EditCommandManager "EditCommandManager".
+*/

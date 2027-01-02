@@ -1,116 +1,94 @@
 /**
 @page NebulaApplication Application
 
-The nebula application layer provides high level application utilities, such as gameplay systems.
+The application layer is the place where the engine's pieces are assembled into
+a running application. GameApplication creates and drives Game::GameServer, and
+attached features supply the capabilities the application needs, such as gameplay,
+rendering, physics, audio, or UI. The important idea is that the application does
+not need to know how each subsystem stores or processes its data; features expose
+their lifecycle and frame callbacks, and the server coordinates them.
 
-@section NebulaApplicationGameSystem Game system
+@section NebulaApplicationGameSystem Game System
 
-Nebula uses a database oriented approach to storing game entities and their respective properties.
+@ref Game::GameServer owns and starts the game worlds and their attached
+@ref Game::FeatureUnit instances. A @ref Game::World is the container for a
+simulation: it holds entities, their components, processors, and a frame pipeline.
+The base game feature registers the core component types and supplies time
+management, while applications attach additional features as their needs grow.
 
-The entity system currently consists of a couple of databases, the most important one being the world database. \n
-The world database contains all entity data for active entities. \n
-Properties are what define the entities' data. When an entity is created with a unique combination of properties, a new table will be created in the world database. These tables are referred to as entity "Categories". \n
-Entity behaviour and logic is expressed via "managers" and "processors" that query the database for entities that fulfill certain property requirements, and then process each entity based on their properties states.
+@subsection NebulaApplicationGameSystemWorlds Worlds and Entities
 
-@subsection NebulaApplicationGameSystemEntities Entities, Blueprints and Templates
+A world has its own @ref MemDb::Database. Game::Entity is an identifier containing
+world, generation, and index information; it is not the entity's data. The data
+lives in components, which makes an entity a handle to a collection of state
+rather than a large object with behavior built in.
 
-Entities are simply integer identifiers that are mapped to a category, and row within the category table.
-Entities are commonly created by instantiating data-driven blueprints and/or templates. \n
-Blueprints are essentially category descriptions that just describe a named collection of properties. \n
-Templates are derived from blueprints and describe specific property values for an instantiation of a entity. \n
-Lets take an example: \n
-    We declare an "Orc" blueprint that consists of four properties: Position, Health, Stats and Target.
-    - example_blueprints.json:
-    \code{.json}
-    {
-        "blueprints": {
-            "Orc": {
-                "desc": "A mean and green orc.",
-                "properties": [
-                    "Position",
-                    "Health",
-                    "Stats",
-                    "Target"
-                ]
-            }
-        }
-    }
-    \endcode
-    
-    Each and every instantiation of this Orc would have the same values (default set by the property definition) but we might want to have multiple different types of orcs. This is where we can use templates.
-    - templates/Orc/orc_soldier.json:
-    \code{.json}
-    {
-        "blueprint": "Orc",
-        "properties": {
-            "Health": 100
-            "Stats": {
-                "Strength": 75.0,
-                "IQ": 85
-            }
-        }
-    }
-    \endcode
-    - templates/Orc/orc_brute.json:
-    \code{.json}
-    {
-        "blueprint": "Orc",
-        "properties": {
-            "Health": 250
-            "Stats": {
-                "Strength": 120.0,
-                "IQ": 44,
-                "isLarge": true
-            }
-        }
-    }
-    \endcode
+Entities with the same component signature are stored in the same MemDb table.
+This is a data-oriented design choice: processors can iterate over a table and
+access component data contiguously, instead of following a separate object for
+every entity. Adding or removing a component can migrate an entity to another
+table, so the table a processor sees reflects the entity's current capabilities.
+World management can stage entity and component changes and apply them at frame
+boundaries. Worlds also distinguish editor mode from play mode, allowing tools to
+inspect or edit a world without running gameplay.
 
-    Instantiating these templates will automatically set the defined properties to a specific value. \n
-    Note that we don't need to overwrite all default property values in our templates. \n
+@subsection NebulaApplicationGameSystemComponents Components
 
-@subsection NebulaApplicationGameSystemProperties Properties
+Components are plain data types used to describe entity state. They can be
+declared in JSON/NIDL and registered by a feature with
+@ref Game::FeatureUnit::RegisterComponentType "RegisterComponentType()". Core
+components include Game::Entity, Game::Position, Game::Orientation, and
+Game::Scale.
 
-Properties are the main way to describe an entity's state. \n
-Properties are usually declared and defined via .nidl files (Nebula intermediate definition language) and compiled into C++ code via an IDL compiler. \n
-All properties must be [trivially destructible](http://www.cplusplus.com/reference/type_traits/is_trivially_destructible/) and [trivially copyable](http://www.cplusplus.com/reference/type_traits/is_trivially_copyable/).
-Note that it can still define a constructor or have initilizers in the declaration.
-The NIDL specification can be found here:
-@subpage NebulaIDL \n
+The meaningful distinction is between state and behavior. A component describes
+what is true about an entity, while a processor describes what the system does
+with that state. Registration can also provide initialization and decay callbacks,
+and distinguish authored state from runtime-only state, so resource ownership and
+cleanup do not have to be inferred by every system. See @subpage NebulaIDL for the
+definition and code-generation workflow.
 
-Properties can also be created explicitly via the \ref api.h "Game API's" \ref Game::CreateProperty() "CreateProperty" function or the MemDb::TypeRegistry::Register (typesafe) function.
-When explicitly creating a property, you can choose to flag the property with various flags. These flags can for example alter the lifetime of the property, allowing certain managers to clean up external resources before an entity is fully destroyed.
+@subsection NebulaApplicationGameSystemProcessors Processors and Frame Pipeline
 
-@see Game::PropertyCreateInfo
-@see Game::PropertyFlags
-@see MemDb::TypeRegistry::Register
+@ref Game::Processor is both a query and a unit of behavior. Its filter describes
+which entities it cares about, and its callback describes what should happen to
+those entities. ProcessorBuilder supports required and excluded components,
+modified-only queries, ordering, asynchronous execution, and editor/play phases.
+This makes it possible to express a system as a clear set of conditions instead
+of manually iterating over every entity in the world.
 
+Processors are scheduled through the world's @ref Game::FramePipeline and its
+frame events. The pipeline defines when work runs, in what order, and whether it
+can run asynchronously or on fixed time steps. The frame pipeline is therefore the
+bridge between the data-oriented world and the application's frame loop.
 
-@subsection NebulaApplicationGameManagers Game Managers
+@subsection NebulaApplicationGameSystemFeatures Features and Managers
 
-Managers are defined via a simple function API.
-They are meant to care about "specific global stuff" and should be defined by applications to implement globals aspects of the application (mainly global game play related).
-Managers should be created and triggered by \ref Game::FeatureUnit "game features". Their frame event functions are invoked when the gameserver triggers the game feature.
+@ref Game::FeatureUnit encapsulates a subsystem and receives attachment,
+activation, world, and frame lifecycle callbacks. Feature units can own managers
+for global services and register the component types they use. Managers are useful
+for functionality that belongs to the feature as a whole, while processors handle
+work over matching entities.
 
-@see Game::ManagerAPI
+GameApplication attaches the base game feature and application features, then
+drives them through OnBeginFrame(), OnFrame(), and OnEndFrame(). This keeps the
+application's composition explicit: each feature contributes a capability, and
+the server provides the common lifecycle.
 
-@subsection NebulaApplicationBaseGameFeature Base Game Feature
+@subsection NebulaApplicationGameSystemScenes Scenes and Serialization
 
-The BaseGameFeature is integral to the Nebula entity system and sets up the \ref Game::EntityManager "entity", \ref Game::BlueprintManager "blueprint" and \ref Game::TimeManager "time" managers.
-These managers supply the runtime with the core management needed for the entity system, and this feature should most likely always be attached to the \ref Game::GameServer "game server" upon application startup.
+@ref Game::PackedScene represents a compiled scene that can be preloaded and
+instantiated into a world. A packed scene is a reusable snapshot of entity groups,
+not just a collection of files; entity references are remapped when the scene is
+instantiated so each instance gets its own consistent object graph. Worlds can
+also export scenes.
 
-@subsection NebulaApplicationGraphicsFeature Graphics Feature
+Component serialization and inspection are generated from component definitions,
+keeping authored scene data and editor tooling aligned with the runtime
+representation. This is what lets a scene be authored in the editor and then be
+instantiated by the game without maintaining a separate runtime model.
 
-The GraphicsFeature automatically sets up the core rendering subsystem and initializes tons of boilerplate so that you won't have to.
-The feature also creates a number of useful properties and managers that allow you to easily render models, animations, particles etc.
+@section NebulaApplicationSeeAlso See also
 
-@subsection NebulaApplicationSeeAlso See also
-@subpage api.h \n
-@subpage Game \n
-@subpage BaseGameFeature \n
-@subpage GraphicsFeature \n
-@subpage PhysicsFeature \n
-@subpage MemDb \n
-@subpage BaseGameComponents \n
-
+@ref Game::World, @ref Game::GameServer, @ref Game::FeatureUnit,
+@ref Game::Processor, and @ref MemDb::Database provide the main API entry points.
 */
