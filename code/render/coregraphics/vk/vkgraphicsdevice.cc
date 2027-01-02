@@ -1588,7 +1588,13 @@ DestroyGraphicsDevice()
     state.queueHandler.WaitIdle(TransferQueueType);
     state.queueHandler.WaitIdle(SparseQueueType);
 
-    Vulkan::ClearPending();
+    // What was deleted last can wait in the list of any frame. The GPU is done with all of them, and the
+    // swapchains and surfaces have to go before the device and the instance
+    for (IndexT i = 0; i < state.maxNumBufferedFrames; i++)
+    {
+        state.currentBufferedFrameIndex = i;
+        Vulkan::ClearPending();
+    }
 
     // wait for queues and run all pending commands
     state.queueHandler.Discard();
@@ -2652,7 +2658,8 @@ NewFrame()
 CoreGraphics::ImageFileFormat::Code
 SaveScreenshot(CoreGraphics::ImageFileFormat::Code fmt, const Ptr<IO::Stream>& outStream)
 {
-    return CoreGraphics::SaveScreenshot(fmt, outStream, Math::rectangle<int>(), 0, 0);
+    // an empty rectangle captures the whole window
+    return CoreGraphics::SaveScreenshot(fmt, outStream, Math::rectangle<int>(0, 0, 0, 0), 0, 0);
 }
 
 //------------------------------------------------------------------------------

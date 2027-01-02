@@ -23,6 +23,7 @@
 //------------------------------------------------------------------------------
 #if WITH_NEBULA_EDITOR
 #include "editorassets/assetdocument.h"
+#include "graphicsfeature/editor/assets/assetpreview.h"
 #include "graphicsfeature/editor/assets/particlewidgets.h"
 #include "graphics/graphicsentity.h"
 #include "resources/resourceid.h"
@@ -104,6 +105,7 @@ private:
     Util::Blob committed;
     Resources::ResourceId resource;
     Graphics::GraphicsEntityId previewObject;
+    AssetPreviewCamera previewCamera;
     Util::Array<CurveViews> views;
     IndexT selected;
     bool shown;

@@ -66,7 +66,7 @@ public:
     void OnRenderDebug() override;
 
     /// Set window title
-    void SetWindowTitle(const Util::StringAtom& title);
+    void SetWindowTitle(const Util::String& title);
 
     /// run without a window and without a view to render into: the graphics contexts, the device
     /// and the component registrations all come up, only the window and its main view stay away.
@@ -97,7 +97,7 @@ private:
 #endif
 
     IO::URI defaultFrameScript;
-    Util::StringAtom title;
+    Util::String title;
     Graphics::ViewId defaultView;
 
     Ptr<Graphics::GraphicsServer> gfxServer;
@@ -129,12 +129,12 @@ GraphicsFeature::GraphicsFeatureUnit::SetGraphicsDebugging(bool value)
 /**
 */
 inline void 
-GraphicsFeatureUnit::SetWindowTitle(const Util::StringAtom& title)
+GraphicsFeatureUnit::SetWindowTitle(const Util::String& title)
 {
     this->title = title;
     if (this->mainWindow != CoreGraphics::InvalidWindowId)
     {
-        CoreGraphics::WindowSetTitle(this->mainWindow, title.AsString());
+        CoreGraphics::WindowSetTitle(this->mainWindow, title);
     }
 }
 

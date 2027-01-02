@@ -42,6 +42,29 @@
 namespace GraphicsFeature
 {
 
+//------------------------------------------------------------------------------
+/**
+    How a document looks at what it shows. Each document has its own and hands it to the preview when
+    it draws, so a tab that comes back to the front is seen the way it was left.
+*/
+struct AssetPreviewCamera
+{
+    /// looks at the origin from a little above
+    AssetPreviewCamera();
+
+    /// look at a box from where the camera is turned to, far enough away to see all of it. The next draw
+    /// moves the camera, how far away that is depends on the shape of the image
+    void Frame(const Math::bbox& box);
+
+    Editor::EditorCamera orbit;
+    /// the vertical field of view, in degrees
+    float fieldOfView;
+    bool orthographic;
+    /// the box Frame was asked to look at, until the preview was drawn with it
+    Math::bbox frameBox;
+    bool framePending;
+};
+
 class AssetPreview : public Core::RefCounted
 {
     __DeclareClass(AssetPreview)
@@ -63,12 +86,11 @@ public:
     /// image's corners
     using Overlay = std::function<void(ImDrawList* drawList, const Math::mat4& viewProjection, const ImVec2& min, const ImVec2& max)>;
 
-    /// draw the preview at the given size in the current window, and take the camera gestures over it
-    void Draw(const ImVec2& size, const Overlay& overlay = nullptr);
+    /// draw the preview at the given size in the current window seen by a document's camera, which takes
+    /// the gestures over it
+    void Draw(AssetPreviewCamera& previewCamera, const ImVec2& size, const Overlay& overlay = nullptr);
     /// stop rendering, the document that showed the preview went behind another tab
     void Hide();
-    /// look at a box from where the camera is turned to, far enough away to see all of it
-    void Frame(const Math::bbox& box);
     /// the knob materials are shown on
     CoreGraphics::MeshId GetMaterialKnob();
     /// the view the preview renders, the wireframe pass asks which one it draws for
@@ -83,7 +105,7 @@ private:
     void Discard();
     /// the View button over the image's corner and its popup: the projection, the sides to look
     /// from and the shading
-    void DrawViewMenu(const ImVec2& min);
+    void DrawViewMenu(AssetPreviewCamera& previewCamera, const ImVec2& min);
 
     static Ptr<AssetPreview> instance;
 
@@ -94,10 +116,7 @@ private:
     Ids::Id32 textureId;
     bool hasTextureId;
     Resources::ResourceId knob;
-    Editor::EditorCamera orbit;
     bool enabled;
-    float fieldOfView;
-    bool orthographic;
     int shading;
 };
 

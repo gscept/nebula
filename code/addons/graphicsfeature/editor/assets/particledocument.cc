@@ -314,7 +314,7 @@ ParticleDocument::Loaded(Resources::ResourceId id)
         Particles::ParticleContext::Setup(this->previewObject, this->asset, this->shown ? AssetPreview::Stage : 0);
         Particles::ParticleContext::SetSpeed(this->previewObject, this->work.preview_speed);
         Particles::ParticleContext::Play(this->previewObject, Particles::ParticleContext::RestartIfPlaying);
-        preview->Frame(Math::bbox(Math::point(0.0f, 1.0f, 0.0f), Math::vector(1.5f)));
+        this->previewCamera.Frame(Math::bbox(Math::point(0.0f, 1.0f, 0.0f), Math::vector(1.5f)));
     }
     this->SetReady();
 }
@@ -527,7 +527,7 @@ ParticleDocument::Draw()
         AssetPreview* preview = AssetPreview::Get();
         if (preview != nullptr)
         {
-            preview->Draw(ImVec2(ImGui::GetContentRegionAvail().x, height),
+            preview->Draw(this->previewCamera, ImVec2(ImGui::GetContentRegionAvail().x, height),
                 [this](ImDrawList* drawList, const Math::mat4& viewProjection, const ImVec2& min, const ImVec2& max)
                 {
                     this->DrawShape(drawList, viewProjection, min, max);

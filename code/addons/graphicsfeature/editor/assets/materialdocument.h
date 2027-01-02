@@ -21,6 +21,7 @@
 //------------------------------------------------------------------------------
 #if WITH_NEBULA_EDITOR
 #include "editorassets/assetdocument.h"
+#include "graphicsfeature/editor/assets/assetpreview.h"
 #include "dynui/imguicontext.h"
 #include "graphics/graphicsentity.h"
 #include "materials/material.h"
@@ -92,6 +93,7 @@ private:
     Resources::ResourceId resource;
     Materials::MaterialId material;
     Graphics::GraphicsEntityId previewObject;
+    AssetPreviewCamera previewCamera;
     Util::Array<Slot> slots;
     /// the values as the last command left them, what a drag is undone to
     Util::Array<ubyte> committed;

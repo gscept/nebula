@@ -124,11 +124,11 @@ MeshBuilderSaver::PackImport(const Util::Array<MeshBuilder*>& meshes, const Util
     };
     for (auto& builder : meshes)
     {
-        meshResource->meshes.push_back(std::move(meshSaver(builder)));
+        meshResource->meshes.push_back(meshSaver(builder));
     }
     for (auto& builder : physicsMeshes)
     {
-        meshResource->physics_meshes.push_back(std::move(meshSaver(builder)));
+        meshResource->physics_meshes.push_back(meshSaver(builder));
     }
     return meshResource;
 }
